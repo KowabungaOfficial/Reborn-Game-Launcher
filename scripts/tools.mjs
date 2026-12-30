@@ -7,7 +7,7 @@ import { gunzipSync } from 'node:zlib'
 
 const RCLONE = '1.76.1'
 const SEVEN = '26.03'
-const KOFFI = '3.5.1' // calls Windows functions, for the battery levels
+const KOFFI = '3.6.0' // calls Windows functions, for the battery levels and for controllers while a game runs
 // Downloads from Epic, GOG and Amazon. Programs of their own (GPL-3), only started by the launcher.
 const SHOPS = [
   { name: 'legendary', base: 'https://github.com/legendary-gl/legendary/releases/download/0.21.1/', win32: 'legendary_windows_x64.exe', linux: 'legendary_linux_x64' },

@@ -130,6 +130,8 @@ export async function start(g: Game, spec: LaunchSpec, env: Env, open: Opener, p
   if (spec.kind === 'url') { await open.url(spec.url); return null }
   if (spec.kind === 'appx') { spawn('explorer.exe', [`shell:AppsFolder\\${spec.aumid}`], { detached: true, stdio: 'ignore' }).unref(); return null }
   const o = parseLaunchOptions(g.launchOptions ?? '')
+  // Steam hands these to a shell, which knows what ~ is.
+  o.before = o.before.map((x) => (/^~\//.test(x) ? path.join(env.home, x.slice(2)) : x))
   const cwd = spec.cwd || path.dirname(spec.exe)
   const vars = cleanEnv({ ...proton?.env, ...o.env })
   const cmd = [...o.before, ...(proton?.cmd ?? []), spec.exe]

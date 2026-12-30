@@ -8,6 +8,8 @@ import { downloadOf, DownloadButtons, Meter, progressLine } from '../parts/downl
 import { ModPanel } from '../parts/offers'
 import { PlayingNow } from '../parts/people'
 import { Trophies } from '../parts/trophies'
+import { Artwork } from '../parts/artwork'
+import { hasTool, withTool } from '../../shared/launch'
 import { ProtonSelect, useProtonName } from '../parts/proton'
 
 export function GamePage({ id }: { id: string }) {
@@ -21,7 +23,7 @@ export function GamePage({ id }: { id: string }) {
   const places = useLoad(() => api.locations(id), [id, stamp, s.saveData.ready, s.games.length])
   const [placeRev, setPlaceRev] = useState(0)
   const custom = useLoad(() => api.locations(id), [placeRev])
-  const [uninstall, setUninstall] = useState(false)
+  const [uninstall, setUninstall] = useState(false), [art, setArt] = useState<'cover' | 'hero'>()
   useEffect(() => { if (!g) go({ page: 'library' }) }, [!g])
   // Games that aren't installed only get their large picture when someone looks at them.
   useEffect(() => { if (g?.away && !g.hero) new Image().src = `art://hero/${encodeURIComponent(id)}` }, [id, g?.away])
@@ -42,7 +44,8 @@ export function GamePage({ id }: { id: string }) {
           <h1>{g.title}</h1>
           <p>{playtime(g.minutes, g.lastPlayed)}{g.lastPlayed ? `, last ${ago(g.lastPlayed)}` : ''}. {g.missing ? (g.system ? 'Its file is gone.' : 'Not installed any more.') : g.away ? `In your ${fromName(g)} account, not installed.` : g.system ? `${fromName(g)}${plays ? `, plays with ${plays}` : ''}.` : `From ${fromName(g)}.`}</p>
           {g.trophies && <p className="with-icon"><Icon name="trophy" />{g.trophies.unlocked} of {g.trophies.total} achievements</p>}
-          {g.deck && (s.device.name || g.deck !== 'unsupported') && <p className={`deck-note ${g.deck}`}><Icon name={g.deck === 'verified' ? 'check' : g.deck === 'playable' ? 'info' : 'close'} />{g.deck === 'verified' ? 'Verified on Steam Deck' : g.deck === 'playable' ? 'Playable on Steam Deck' : 'Not supported on Steam Deck, says Valve'}</p>}
+          {g.deck && ((s.device.name && !s.device.handheld) || g.deck !== 'unsupported') && <p className={`deck-note ${g.deck}`}><Icon name={g.deck === 'verified' ? 'check' : g.deck === 'playable' ? 'info' : 'close'} />{g.deck === 'verified' ? `Verified on Steam Deck${s.device.handheld && s.device.name !== 'Steam Deck' ? ', so it suits a handheld' : ''}` : g.deck === 'playable' ? 'Playable on Steam Deck' : 'Not supported on Steam Deck, says Valve'}</p>}
+          {s.platform === 'linux' && <ProtonDbLine id={id} />}
           <PlayingNow id={id} />
           {down && <div className="game-down"><div><small className={down.status === 'failed' ? 'bad' : ''}>{progressLine(down)}</small>{down.status !== 'waiting' && down.status !== 'failed' && !(down.status === 'paused' && down.message) && <Meter d={down} />}</div><DownloadButtons d={down} /></div>}
           {g.opensIn && (down?.status === 'failed' || (down?.status === 'paused' && down.message)) && <p className="quiet-note"><button className="link" onClick={() => void api.openElsewhere(id).catch(fail)}>Open {g.opensIn}</button></p>}
@@ -88,8 +91,9 @@ export function GamePage({ id }: { id: string }) {
         {g.system && console && <div className="row"><div><b>Emulator</b><p className="help">For this game only.</p></div><PlayerSelect system={g.system} players={console.players} value={g.player} auto={auto ? `Same as the others: ${auto}` : undefined} onChange={(v) => void api.setPlayer(g.system!, v, id).catch(fail)} /></div>}
         {g.rom && <div className="row"><div><b>File</b><p className="help path">{g.rom}</p></div></div>}
         {(g.directExe || g.needsExe) && <div className="row"><div><b>Program</b><p className="help path">{g.directExe ?? 'Not chosen yet'}</p></div><button className="secondary" onClick={() => setPickExe(true)}>Change</button></div>}
-        {(g.directExe || g.system) && <LaunchField value={g.launchOptions} onSave={(launchOptions) => update({ launchOptions })} linux={s.platform === 'linux'} />}
-        <div className="row"><div><b>Cover</b></div><button className="secondary" onClick={() => void api.setCover(id).catch(fail)}>Choose a picture</button></div>
+        {(g.directExe || g.system) && <LaunchField value={g.launchOptions} onSave={(launchOptions) => update({ launchOptions })} linux={s.platform === 'linux'} key={g.launchOptions} />}
+        {(g.directExe || g.system) && s.platform === 'linux' && <StartWith value={g.launchOptions} onSave={(launchOptions) => update({ launchOptions })} />}
+        <div className="row"><div><b>Pictures</b><p className="help">From SteamGridDB, or a file of your own.</p></div><div className="actions"><button className="secondary" onClick={() => setArt('cover')}>Cover</button><button className="secondary" onClick={() => setArt('hero')}>Background</button></div></div>
         {g.own && <div className="row"><div><b>Game files</b><p className="help">Compares every file with the store’s, and gets what is damaged or missing.</p></div><button className="secondary" disabled={!!down || running} onClick={() => void api.refreshGame(id, 'repair').catch(fail)}>Check the files</button></div>}
         {g.uninstalls && <div className="row"><div><b>Uninstall</b><p className="help">Deletes the game from this PC. It stays in your account{g.source === 'steam' ? '. Steam has to close for a moment' : g.source === 'battlenet' ? '. Battle.net’s own window asks once more' : ''}.</p></div><button className="secondary" disabled={!!down || !!s.run} onClick={() => setUninstall(true)}>Uninstall</button></div>}
         {s.device.steam !== undefined && g.source !== 'steam' && !g.away && !g.missing && <div className="row"><div><b>Steam’s library</b><p className="help">{g.inSteam ? 'Steam has an entry for this game. It starts here, with its saves and hours.' : 'Adds this game to Steam, so it can be started in Gaming Mode. It still starts here, with its saves and hours.'}</p></div>{g.inSteam ? <span className="slot-now">Added</span> : <button className="secondary" onClick={() => void api.steamAdd(id).catch(fail)}>Add to Steam</button>}</div>}
@@ -97,6 +101,7 @@ export function GamePage({ id }: { id: string }) {
         {(g.missing || ['folder', 'manual', 'emulator'].includes(g.source) || (g.away && (g.source === 'gamejolt' || g.source === 'itch'))) && <div className="row"><div><b>Remove from library</b><p className="help">{g.away ? `If it belongs to your account at ${fromName(g)}, it comes back.` : 'The game and its saves stay where they are.'}</p></div><button className="secondary" onClick={() => setRemove(true)}>Remove</button></div>}
       </div>
 
+      {art && <Artwork g={g} kind={art} onClose={() => setArt(undefined)} />}
       {uninstall && <Uninstall g={g} onClose={() => setUninstall(false)} />}
       {pickExe && <PickExe id={id} onClose={() => setPickExe(false)} />}
       {remove && <Dialog title={`Remove ${g.title}?`} onClose={() => setRemove(false)} actions={<button className="primary" onClick={() => void api.removeGame(id).then(() => go({ page: 'library' }), fail)}>Remove from library</button>}><p>It disappears from Reborn Game Launcher only. Nothing is uninstalled, and saves stay on this PC and in the cloud.</p></Dialog>}
@@ -141,6 +146,21 @@ function LaunchField({ value, onSave, linux }: { value: string; onSave(v: string
   const [v, set] = useState(value)
   return <label className="field"><span>Launch options</span><input spellCheck={false} value={v} placeholder={linux ? 'gamemoderun %command% -windowed' : '-windowed'} onChange={(e) => set(e.target.value)} onBlur={() => v !== value && onSave(v)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
     <small className="faint">Written like in Steam. %command% stands for the game.</small></label>
+}
+
+/** Linux: helpers that run along with the game. They end up in the launch options, so both always say the same. */
+function StartWith({ value, onSave }: { value: string; onSave(v: string): void }) {
+  const t = useLoad(() => api.linuxTools(), [])
+  if (!t?.tools.length) return null
+  return <><h3>Start it with</h3>{t.tools.map((x) => <Switch key={x.id} label={x.name} help={x.about} on={hasTool(value, x.token)} onChange={(on) => onSave(withTool(value, x.token, on))} />)}</>
+}
+
+const TIERS: Record<string, string> = { platinum: 'Platinum', gold: 'Gold', silver: 'Silver', bronze: 'Bronze', borked: 'Doesn’t work', native: 'Runs on Linux itself', pending: 'Too few reports yet' }
+/** Linux: what other players say about it with Proton. */
+function ProtonDbLine({ id }: { id: string }) {
+  const { fail } = useUi(), p = useLoad(() => api.protonDb(id), [id])
+  if (!p) return null
+  return <p className={`protondb ${p.tier}`}><button className="link" title="Open its page on ProtonDB" onClick={() => void api.openLink(`https://www.protondb.com/app/${p.app}`).catch(fail)}><i aria-hidden="true" />ProtonDB: {TIERS[p.tier]}</button><small className="faint">{p.now && TIERS[p.now] ? `Lately ${TIERS[p.now]}, ` : ''}{p.total.toLocaleString()} {p.total === 1 ? 'report' : 'reports'}</small></p>
 }
 
 /** Linux: which Proton runs the game, and what has to be installed along with it. */

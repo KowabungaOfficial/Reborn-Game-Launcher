@@ -74,7 +74,6 @@ export function AccountSettings() {
   return <>
     <p className="help">You sign in on each store’s own page. The launcher never sees your password, and what the store hands over is kept encrypted on this PC.</p>
     <Accounts />
-    {named.length > 1 && <div className="row"><div><b>Name and picture</b><p className="help">What the launcher shows for you.</p></div><Select label="Name and picture" value={s.me.from} options={named.map((a) => ({ value: a.id, label: a.user!, note: a.name }))} onChange={(v) => void api.setSettings({ profileFrom: v as AccountId }).catch(fail)} /></div>}
     {named.length > 0 && <Switch label="Messages and invites" on={st.chat} help="Chat with friends from Steam, Epic, GOG, Xbox, Game Jolt and Riot in one place, and invite them to games. Riot also needs its own switch below." onChange={(v) => void api.setSettings({ chat: v }).catch(fail)} />}
     {named.some((a) => a.id === 'gog' || a.id === 'epic') && <Switch label="Show friends what I play" on={st.sharePlaying} help="Your friends on GOG and Epic Games see the game you play here. Steam shows its own games by itself." onChange={(v) => void api.setSettings({ sharePlaying: v }).catch(fail)} />}
     {named.some((a) => a.id === 'xbox') && <Switch label="Show everything in PC Game Pass" on={st.gamePass} help="Xbox only tells which games you played. This adds all games that a PC Game Pass has in it right now, ready to download." onChange={(v) => void api.setSettings({ gamePass: v }).catch(fail)} />}

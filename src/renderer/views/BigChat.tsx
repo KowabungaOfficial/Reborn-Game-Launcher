@@ -1,3 +1,4 @@
+import { QUICK } from '../../shared/quick'
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
 import { api, useUi } from '../lib'
 import { focus, steer, type Press } from '../gamepad'
@@ -6,7 +7,6 @@ import { ChatHead, Messages, OnlyThere, PersonLine, useChat, usePeople, Writer }
 import { SERVICE } from '../parts/people'
 
 export interface BigChatPad { press(p: Press): void }
-const QUICK = ['Sure, let’s play!', 'Give me 5 minutes', 'Not right now', 'On my way', 'GG']
 
 /** The conversations in fullscreen: people on the left, messages on the right. */
 export function BigChat({ pad, friend, held, pick, close }: { pad: Ref<BigChatPad>; friend?: string; held: boolean; pick(id: string): void; close(): void }) {

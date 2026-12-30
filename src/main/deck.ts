@@ -63,6 +63,37 @@ export class Ratings {
   }
 }
 
+export type Tier = 'platinum' | 'gold' | 'silver' | 'bronze' | 'borked' | 'native' | 'pending'
+export interface Reports { app: string; tier: Tier; /** What the newest reports say, when that is something else. */ now?: Tier; total: number }
+
+/** How well a Steam game runs with Proton, from the people who report it on protondb.com. Asked for one game at a time, when its page opens. */
+export class ProtonDb {
+  private known: Record<string, [tier: string, now: string, total: number, at: number]> = {}
+  private busy = new Map<string, Promise<void>>()
+  constructor(private file: string, private fetch: Fetch) {}
+  async init() { this.known = (await readJson(this.file)) ?? {} }
+  async of(app: string): Promise<Reports | null> {
+    if (!/^\d{1,10}$/.test(app)) return null
+    const k = this.known[app]
+    if (!k || Date.now() - k[3] > 7 * DAY) {
+      let p = this.busy.get(app)
+      if (!p) this.busy.set(app, (p = this.look(app).finally(() => this.busy.delete(app))))
+      // What was known last week will do for now.
+      if (!k) await p
+    }
+    const [tier, now, total] = this.known[app] ?? ['', '', 0]
+    return /^(platinum|gold|silver|bronze|borked|native|pending)$/.test(tier) && total > 0 ? { app, tier: tier as Tier, now: now && now !== tier && now !== 'pending' ? (now as Tier) : undefined, total } : null
+  }
+  private async look(app: string) {
+    const r = await this.fetch(`https://www.protondb.com/api/v1/reports/summaries/${app}.json`, { signal: AbortSignal.timeout(15_000) }).catch(() => null)
+    // 404: nobody has reported this game yet.
+    const j: any = r?.ok ? await r.json().catch(() => null) : r?.status === 404 ? {} : null
+    if (!j) return
+    this.known[app] = [String(j.tier ?? ''), String(j.trendingTier ?? ''), Number(j.total) || 0, Date.now()]
+    await writeAtomic(this.file, JSON.stringify(this.known)).catch(() => {})
+  }
+}
+
 /** Drives besides the one with the home folder: an SD card, a second disk. */
 export async function otherDrives(): Promise<string[]> {
   const rows = (await fs.readFile('/proc/mounts', 'utf8').catch(() => '')).split('\n').map((l) => l.split(' ')), out: string[] = []

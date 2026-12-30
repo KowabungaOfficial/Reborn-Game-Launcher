@@ -12,6 +12,8 @@ export interface Ui {
   play(id: string): void
   addGames(what: 'folder' | 'one' | 'installers' | 'emulator', dir?: string): void
   chooseSave(id: string): void
+  /** Name and picture. */
+  editProfile(): void
   /** Opens the download dialog, or starts right away when the person wants that. */
   get(id: string): void
   browse: Browse
@@ -94,7 +96,7 @@ export function useWindow(ref: RefObject<HTMLElement | null>, count: number, cho
 }
 
 /** Pictures from the web come through the launcher, which keeps them. */
-export const web = (url: string) => `art://web/${encodeURIComponent(url)}`
+export const web = (url: string) => (url.startsWith('art://') ? url : `art://web/${encodeURIComponent(url)}`)
 
 export type View = 'details' | 'grid' | 'list'
 export type Sort = 'recent' | 'name' | 'time' | 'added'

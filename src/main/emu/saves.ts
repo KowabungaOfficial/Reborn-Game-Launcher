@@ -4,7 +4,8 @@ import { slugify, normTitle } from '../../shared/util'
 import type { EmuGame } from '../../shared/types'
 import type { Env } from '../env'
 import { exists, isDir, isInside, list, readText } from '../fsx'
-import { raPath, setting, type EmulatorApp } from './apps'
+import { system } from '../../shared/systems'
+import { raPath, RETRODECK, setting, type EmulatorApp } from './apps'
 import { cleanName } from './scan'
 
 /** Reads a folder. Looking through many games at once uses one that remembers. */
@@ -109,6 +110,14 @@ export async function saverFor(app: EmulatorApp, env: Env): Promise<Saver> {
 
   switch (app.def.id) {
     case 'retroarch': return retroarch()
+    // Its RetroArch keeps saves in a folder for each console. Those are the same files as RetroArch's elsewhere, so they share a history.
+    case 'retrodeck': return (g) => {
+      const m = RETRODECK.exec(g.opens)
+      if (!m) return watched()(g)
+      const saves = path.join(m[1]!, 'saves', m[2]!), stem = stemOf(g), dirs = { saves }
+      // Other emulators in it, such as PCSX2, have memory cards there. Those are noticed when they change.
+      return { slug: `${g.saveName}-${g.system}-${system(g.system)?.cores ? 'retroarch' : 'retrodeck'}`, dirs, stem, watch: [{ root: saves, token: 'saves', unit: 2 }], hits: async (ls) => [...new Set([...(await named(saves, stem, (n) => !NOT_A_SAVE.test(n), 2, ls)), ...(await learnt(g, dirs)())])] }
+    }
     case 'mgba': return byName(await clean(setting(path.join(at, 'config.ini'), 'savegamePath')))
     case 'melonds': return byName((await clean(setting(path.join(at, 'melonDS.toml'), 'SaveFilePath'))) ?? (await clean(setting(path.join(at, 'melonDS.ini'), 'SaveFilePath'))))
     case 'snes9x': return byName(win ? path.join(beside, 'Saves') : path.join(at, 'sram'))

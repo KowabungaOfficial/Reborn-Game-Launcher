@@ -1,4 +1,4 @@
-import { setFront, steer, useGamepad } from './gamepad'
+import { setFront, setSwitching, steer, useGamepad, typeInto } from './gamepad'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AppState, ConflictInfo, Toast } from '../shared/types'
 import { ago, api, bytes, UiContext, useBrowse, when, type Route, type Ui } from './lib'
@@ -20,6 +20,7 @@ import { Big } from './views/Big'
 import { watchPads } from './pads'
 import { Chat } from './views/Chat'
 import { InviteCard } from './parts/chat'
+import { ProfileDialog } from './parts/people'
 import { PadKeys, StageFrame } from './parts/keys'
 import { Chooser } from './parts/chooser'
 
@@ -34,6 +35,7 @@ export function App() {
   const [helperFor, setHelperFor] = useState<{ id: string; name: string }>()
   const [emuFor, setEmuFor] = useState<{ id: string; system: string; names: string[] }>()
   const [getting, setGetting] = useState<string>()
+  const [naming, setNaming] = useState(false)
   const search = useRef<HTMLInputElement>(null)
   const reach = useRef<(id: string) => void>(() => {}), start = useRef<(id: string) => void>(() => {}), where = useRef<(r: Route) => void>(() => {})
   const scroller = useRef<HTMLElement>(null)
@@ -46,7 +48,8 @@ export function App() {
   const fail = useCallback((e: unknown) => toast({ id: Math.random(), kind: 'bad', text: e instanceof Error ? e.message : String(e) }), [toast])
 
   useEffect(() => api.onFront(setFront), [])
-  useEffect(() => { void api.state().then(setS); const a = api.onState((n) => setS((p) => (n.games && n.friends ? { ...n, games: n.games, friends: n.friends } : p && { ...n, games: n.games ?? p.games, friends: n.friends ?? p.friends }))), b = api.onToast(toast), c = api.onAsk((x) => { if (x.installers) setAdding({ what: 'installers' }); if (x.get) reach.current(x.get); if (x.play) start.current(x.play); if (x.chat) where.current({ page: 'chat', friend: x.chat }) }); return () => { a(); b(); c() } }, [toast])
+  useEffect(() => setSwitching(s?.platform === 'win32' && s.run?.phase === 'running'), [s?.platform, s?.run?.phase])
+  useEffect(() => { void api.state().then(setS); const a = api.onState((n) => setS((p) => (n.games && n.friends ? { ...n, games: n.games, friends: n.friends } : p && { ...n, games: n.games ?? p.games, friends: n.friends ?? p.friends }))), b = api.onToast(toast), c = api.onAsk((x) => { if (x.installers) setAdding({ what: 'installers' }); if (x.get) reach.current(x.get); if (x.play) start.current(x.play); if (x.chat) where.current({ page: 'chat', friend: x.chat }); if (x.game) where.current({ page: 'game', id: x.game }) }); return () => { a(); b(); c() } }, [toast])
   useEffect(() => {
     if (!s) return
     const mq = matchMedia('(prefers-color-scheme: light)')
@@ -56,16 +59,16 @@ export function App() {
     return () => mq.removeEventListener('change', set)
   }, [s?.settings.theme])
   // Fullscreen shows everything larger, so it can be read from a sofa.
-  const big = !!s?.fullscreen && s.setupDone, gaming = !!s?.device.gaming
+  const big = !!s?.fullscreen && s.setupDone, gaming = !!s?.device.gaming, held = !!s?.device.handheld && !!s.fullscreen
   useEffect(() => {
     const root = document.documentElement
     const set = () => { root.toggleAttribute('data-big', big); 
       // A handheld's screen is small and close: everything on it is a little larger there. Connected to a TV it isn't.
-      const near = gaming && Math.min(innerWidth, innerHeight * 1.6) < 1400
-      root.style.setProperty('--zoom', String(big || gaming ? Math.max(near ? 1.18 : 1, Math.min(innerWidth / 1500, innerHeight / 820)) : 1)); root.style.setProperty('--near', near ? '1.16' : '1') }
+      const near = (gaming || held) && Math.min(innerWidth, innerHeight * 1.6) < 1400
+      root.style.setProperty('--zoom', String(big || gaming || held ? Math.max(near ? 1.18 : 1, Math.min(innerWidth / 1500, innerHeight / 820)) : 1)); root.style.setProperty('--near', near ? '1.16' : '1') }
     set(); addEventListener('resize', set)
     return () => removeEventListener('resize', set)
-  }, [big, gaming])
+  }, [big, gaming, held])
   const wantBatteries = !!s?.settings.batteries, full = useRef(true)
   full.current = s?.settings.padFullReports ?? true
   useEffect(() => { if (wantBatteries && s) return watchPads(s.platform === 'linux', () => full.current) }, [wantBatteries, s?.platform])
@@ -90,6 +93,14 @@ export function App() {
     addEventListener('click', down as (e: Event) => void)
     return () => removeEventListener('click', down as (e: Event) => void)
   }, [alone])
+  // On a Windows handheld it opens the launcher's own keys, because Windows' keyboard hides half of a small screen.
+  useEffect(() => {
+    if (!held) return
+    const field = (e: Event) => { const t = e.target; return (e as PointerEvent).pointerType === 'touch' && !document.querySelector('.screen-keys') && (t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && !/^(checkbox|radio|range|file)$/.test(t.type))) ? t : undefined }
+    const down = (e: Event) => { const t = field(e); if (t) t.inputMode = 'none' }, click = (e: Event) => { const t = field(e); if (t) typeInto(t) }
+    addEventListener('pointerdown', down, true); addEventListener('click', click)
+    return () => { removeEventListener('pointerdown', down, true); removeEventListener('click', click) }
+  }, [held])
   useEffect(() => { const h = (e: Event) => toast({ id: Math.random(), kind: 'good', text: (e as CustomEvent<string>).detail }); addEventListener('say', h); return () => removeEventListener('say', h) }, [toast])
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -136,13 +147,13 @@ export function App() {
   start.current = (id) => void play(id)
 
   const ui = useMemo<Ui | null>(() => s ? {
-    s, fail, browse, go: setRoute, play: (id) => void play(id), get: (id) => void get(id), addGames: (what, dir) => setAdding({ what, dir }),
+    s, fail, browse, go: setRoute, play: (id) => void play(id), get: (id) => void get(id), addGames: (what, dir) => setAdding({ what, dir }), editProfile: () => setNaming(true),
     chooseSave: (id) => void api.conflict(id).then((c) => c && setConflict({ info: c, playing: false }), fail),
   } : null, [s, fail, play, get, browse])
   if (!s || !ui) return null
 
   // Questions wait until nothing else is open and no game is running.
-  const free = !adding && !getting && !exeFor && !helperFor && !emuFor && !conflict && !s.run
+  const free = !naming && !adding && !getting && !exeFor && !helperFor && !emuFor && !conflict && !s.run
   const offer = s.mods.find((m) => `${m.gameId} ${m.id}` === s.modAsk)
   return (
     <UiContext value={ui}>
@@ -152,6 +163,7 @@ export function App() {
           : route.page === 'game' ? <GamePage id={route.id} key={route.id} /> : route.page === 'saves' ? <Saves /> : route.page === 'profile' ? <Profile /> : route.page === 'chat' ? <Chat friend={route.friend} /> : route.page === 'stores' ? <Shops store={route.store} url={route.url} key={`${route.store}${route.url}`} /> : <SettingsPage section={route.section} />}
       </main></>}
       <RunBar />
+      {naming && <ProfileDialog onClose={() => setNaming(false)} />}
       {adding?.what === 'folder' && <FolderScan dir={adding.dir} onClose={() => setAdding(undefined)} />}
       {adding?.what === 'one' && <AddOne onClose={() => setAdding(undefined)} />}
       {adding?.what === 'installers' && <Installs onClose={() => setAdding(undefined)} />}

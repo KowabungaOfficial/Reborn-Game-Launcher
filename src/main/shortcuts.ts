@@ -48,6 +48,7 @@ export interface Shortcut { title: string; /** The game's id. Nothing: the launc
 export const gameArg = (id: string) => `--play=${Buffer.from(id, 'utf8').toString('base64url')}`
 export const argGame = (argv: string[]) => { const a = argv.find((x) => x.startsWith('--play=')); return a ? Buffer.from(a.slice(7), 'base64url').toString('utf8') || undefined : undefined }
 
+export interface InSteam { launcher: boolean; id?: number; games: Map<string, number> }
 export interface ShortcutHost {
   env: Env
   /** The program that Steam has to start. It stays in the same place through updates. */
@@ -80,15 +81,16 @@ export class Shortcuts {
     return exe.replace(/^"|"$/g, '') === this.h.exe && (s.game ? args.includes(this.options(s)) : !args.includes('--play='))
   }
 
-  /** Which games Steam has already, and whether it has the launcher. */
-  async have(): Promise<{ launcher: boolean; games: Set<string> }> {
-    const out = { launcher: false, games: new Set<string>() }, dir = this.folder
+  /** Which games Steam has already, and whether it has the launcher, each with its number there. */
+  async have(): Promise<InSteam> {
+    const out: InSteam = { launcher: false, games: new Map() }, dir = this.folder
     for (const f of await this.lists()) for (const [, e] of rowsOf(await this.read(f).catch(() => []))) {
       if (!Array.isArray(e)) continue
       const args = String(value(e, 'launchoptions') ?? ''), from = String(value(e, 'shortcutpath') ?? ''), exe = String(value(e, 'exe') ?? '').replace(/^"|"$/g, '')
       if (exe !== this.h.exe && !from.startsWith(dir)) continue
       const g = argGame(args.split(/\s+/)) ?? (from.startsWith(dir) && path.basename(from).startsWith('game-') ? Buffer.from(path.basename(from, '.desktop').slice(5), 'base64url').toString('utf8') : undefined)
-      if (g) out.games.add(g); else out.launcher = true
+      const id = Number(value(e, 'appid') ?? 0) >>> 0
+      if (g) out.games.set(g, id); else { out.launcher = true; out.id = id || undefined }
     }
     return out
   }

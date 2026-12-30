@@ -1,6 +1,6 @@
 # Reborn Game Launcher
 
-A game launcher for Windows, Linux and the Steam Deck. It shows the games of all your stores in one library, downloads and starts them,
+A game launcher for Windows, Linux, the Steam Deck and Windows handhelds. It shows the games of all your stores in one library, downloads and starts them,
 lets you chat with your friends and invite them, shows your achievements and hours, and keeps your saves in the cloud
 you choose.
 
@@ -54,6 +54,8 @@ may show "Windows protected your PC": choose **More info**, then **Run anyway**.
 USB stick, and start the program in it. More [below](#portable-version).
 
 **Steam Deck:** use the AppImage in Desktop Mode, then add it to Steam. More [below](#steam-deck).
+
+**Windows handhelds**, such as the ROG Ally, Legion Go or MSI Claw: use the Windows setup. More [below](#windows-handhelds).
 
 On the first start the launcher asks which stores to use, whether you want to sign in to them, and where your saves should go.
 
@@ -258,6 +260,10 @@ The library
   App can put a Play button under each cover. With the keyboard: arrows, Enter to play, I for its page.
 - **Games that aren't installed** are dimmed. The filter can show only installed games, or only the others.
 - **The bell** shows what waits for you: a new version, two different saves, new stores, mod updates.
+- **Your name and picture:** you start as "Player". The **Change name** button next to it is there once, and later both are in Settings,
+  Profile. The picture can be a file of yours or the one from an account. The name of the PC, which tells your saves apart, is there too.
+- **Artwork:** a game's page can change its cover and background, with a picture of yours or one from [SteamGridDB](https://www.steamgriddb.com).
+  For that, connect your free SteamGridDB account in Settings, App.
 
 
 Fullscreen
@@ -297,12 +303,54 @@ This also works on Bazzite and other systems with Steam's Gaming Mode.
   larger, except on a TV. Links open in Steam's own browser, and a tap on a text field opens Steam's keyboard. Closing it really closes it.
 - **Single games in Steam:** a game's page has **Add to Steam** too. Steam then starts the game through the launcher, with its saves, hours
   and the right Proton, and shows its cover.
-- **Ratings:** a game's page says if Valve calls it Verified or Playable on the Steam Deck, also for copies from other stores. The filter in
-  fullscreen can show only those.
+- **Ratings:** a game's page says if Valve calls it Verified or Playable on the Steam Deck, and how well it runs for the players on
+  [ProtonDB](https://www.protondb.com), also for copies from other stores. The filter in fullscreen can show only games made for the Deck.
+- **Start it with:** if [GameMode](https://github.com/FeralInteractive/gamemode), [MangoHud](https://github.com/flightlessmango/MangoHud),
+  [vkPost](https://github.com/KowabungaOfficial/vkPost), [vkBasalt](https://github.com/DadSchoorse/vkBasalt) or the Decky plugins for frame
+  generation (LSFG-VK, and OptiScaler from Decky Framegen) are on the system, a game's page has a switch for each. This works on any Linux PC.
+- **EmuDeck and RetroDECK:** their games are added from Settings, Steam Deck in one step, and the saves in RetroDECK's folders are backed up too.
 - **SD card:** it is in the list of folders when you download a game.
 - **Sleep:** time asleep doesn't count as played, and downloads carry on afterwards.
 - **Sign-ins** work in both modes. Gaming Mode has no keyring, so on such a device their key is in a file that only your user can read.
 - **SteamOS stays as it is:** its system is read-only, and nothing in the launcher needs a password there.
+
+### Decky Loader
+
+The launcher has a plugin for [Decky Loader](https://decky.xyz). In Steam's side menu, the one behind the **...** button, it starts your games,
+shows the downloads, backs up your saves, and has your chats and invites, also in the middle of a game. New messages appear over the
+game.
+
+1. Without Decky: Settings, Steam Deck, Decky Loader, **Get it** in Desktop Mode. That starts Decky's own installer, which asks for your password.
+2. Settings, Steam Deck, **Install** next to the launcher's plugin puts `Reborn-Game-Launcher-Decky.zip` into Downloads.
+3. In the side menu, open Decky (the plug), then the gear. Turn on **Developer mode** under General.
+4. Under Developer, **Install Plugin from ZIP File**, **Browse**, and choose the file. Decky warns that it didn't check this plugin,
+   because it isn't in Decky's own store.
+
+Later versions of the plugin are offered in the plugin itself. It only talks to the launcher on the same device, through a file that only your user
+can open.
+
+
+Windows handhelds
+-------
+
+ROG Ally, ROG Xbox Ally, Legion Go, MSI Claw, AYANEO, GPD Win, OneXPlayer, Zotac Zone, a Steam Deck with Windows and others are recognised by
+the name their maker gave them. On these, the launcher:
+
+- opens in its **fullscreen view**, first start included, with larger text. Everything works with the controller.
+- opens its own **letters** when you tap a text field, instead of the Windows keyboard that hides half the screen.
+- shows **Valve's ratings** for the Steam Deck, because they also tell if a game suits a small screen and a controller.
+- offers an **SD card** and other drives when you download a game.
+- can **turn off or restart** the handheld from its menu.
+
+Settings has a page with the handheld's name:
+
+- **Open the launcher when Windows starts** makes it the first thing you see.
+- **Open the launcher over a game:** hold LB, RB and View for half a second, for example to answer a message, and again to go back. Pause the game
+  first, since it may still react to the controller. On other Windows PCs this switch is in Settings, App.
+
+**Xbox mode** (also called full screen experience) only offers a few launchers as its home app, and others can't add themselves.
+In that mode the launcher works like any other app. [AnyFSE](https://github.com/ashpynov/AnyFSE), a free program by others, says it can make any program the
+home app. That hasn't been tried with this launcher.
 
 
 Batteries
@@ -429,7 +477,7 @@ Credits
 -------
 
 [rclone](https://rclone.org) (MIT) does the uploads, [7-Zip](https://www.7-zip.org) (LGPL, with the unRAR restriction) opens
-archives, [Koffi](https://koffi.dev) (MIT) asks Windows for the battery levels, the font is
+archives, [Koffi](https://koffi.dev) (MIT) asks Windows for the battery levels and the controller, the font is
 [Geist](https://github.com/vercel/geist-font) (OFL).
 
 These programs, unchanged and started as programs of their own, download games. All three are under the GPL 3:
@@ -453,7 +501,10 @@ For the other stores, friends and achievements it was learned from [ZOOM Platfor
 How the chats work was learned from [node-steam-user](https://github.com/DoctorMcKay/node-steam-user) (MIT), [SteamTracking's
 protocol files](https://github.com/SteamDatabase/Protobufs), [fnbr.js](https://github.com/fnbrjs/fnbr.js) (MIT) and
 [xbox-webapi](https://github.com/OpenXbox/xbox-webapi-python) (MIT), and what the Steam Deck needs from
-[umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) (GPL 3) and [SDL](https://github.com/libsdl-org/SDL) (zlib).
+[umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) (GPL 3), [SDL](https://github.com/libsdl-org/SDL) (zlib) and
+[Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) (GPL 2). How handhelds name themselves was looked up in
+[InputPlumber](https://github.com/ShadowBlip/InputPlumber) (GPL 3). Ratings come from [ProtonDB](https://www.protondb.com), covers from
+[SteamGridDB](https://www.steamgriddb.com).
 
 Reborn Game Launcher isn't made, endorsed or supported by Valve, Epic Games, GOG, EA, Ubisoft, Blizzard, Microsoft, Rockstar Games, Riot Games,
 Amazon, ZOOM Platform, Game Jolt, itch.io, Humble Bundle or RetroAchievements.

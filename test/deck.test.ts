@@ -81,9 +81,9 @@ describe('Steam’s library', () => {
     const id = rows[2]![1].appid >>> 0
     expect(id).toBeGreaterThan(0x80000000)
     expect((await fs.readdir(path.join(user, 'grid'))).filter((f) => f.startsWith(String(id))).sort()).toEqual([`${id}.jpg`, `${id}p.jpg`])
-    expect(await s.have()).toEqual({ launcher: true, games: new Set(['epic:Lantern']) })
+    { const h = await s.have(); expect(h.launcher).toBe(true); expect(h.id).toBeGreaterThan(0x80000000); expect([...h.games.keys()]).toEqual(['epic:Lantern']) }
     await s.remove({ game: 'epic:Lantern' })
-    expect(await s.have()).toEqual({ launcher: true, games: new Set() })
+    expect(await s.have()).toMatchObject({ launcher: true, games: new Map() })
     expect((readBinary(await fs.readFile(file))[0]![1] as Entry[])).toHaveLength(2)
   })
   it('asks Steam itself while that is open', async () => {
@@ -102,7 +102,7 @@ describe('Steam’s library', () => {
     })
     await s.add({ title: 'Ashen Lighthouse', game: 'epic:Lantern', hero: cover })
     expect(links).toHaveLength(1)
-    expect((await s.have()).games).toEqual(new Set(['epic:Lantern']))
+    expect([...(await s.have()).games.keys()]).toEqual(['epic:Lantern'])
     expect((await fs.readdir(path.join(user, 'grid'))).sort()).toEqual(['2294967296.jpg', '2294967296_hero.jpg'])
     await expect(s.remove({ game: 'epic:Lantern' })).rejects.toThrow('Steam is open')
   })

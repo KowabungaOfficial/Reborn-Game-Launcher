@@ -1,0 +1,9 @@
+{
+  "name": "reborn-game-launcher-decky",
+  "version": "1.0.0",
+  "description": "Reborn Game Launcher in the Steam Deck's side menu.",
+  "type": "module",
+  "license": "MIT",
+  "author": "KowabungaOfficial",
+  "homepage": "https://github.com/KowabungaOfficial/Reborn-Game-Launcher"
+}

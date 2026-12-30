@@ -89,21 +89,23 @@ export class Chats {
   }
 
   /** The conversation comes on the screen. */
-  async enter(id: string): Promise<ChatView> {
+  enter(id: string): ChatView { this.open = id; return this.load(id, false) }
+  /** It comes on the screen somewhere else, in the Steam Deck's side menu: that counts as read too. */
+  glance(id: string): ChatView { return this.load(id, true) }
+  private load(id: string, sure: boolean): ChatView {
     const [from, ref] = split(id), t = this.of(id), talk = this.h.talk(from)
-    this.open = id
     if (talk && !t.loading && Date.now() - (t.loaded ?? 0) > 45_000) {
       t.loading = (async () => {
         try { const lines = await talk.history(ref); t.error = undefined; t.loaded = Date.now(); t.more = !!talk.older && lines.length >= 30; this.put(id, lines) } catch (e) { t.error = errorText(e) }
-      })().finally(() => { t.loading = undefined; this.h.tell(id); this.seen(id) })
+      })().finally(() => { t.loading = undefined; this.h.tell(id); this.seen(id, sure) })
     }
-    this.seen(id)
+    this.seen(id, sure)
     return this.view(id)
   }
   hide(id?: string) { if (!id || this.open === id) this.open = undefined }
   /** Everything in the open conversation counts as read while the launcher is in front. */
-  seen(id = this.open) {
-    if (!id || id !== this.open || !this.h.inFront()) return
+  seen(id = this.open, sure = false) {
+    if (!id || (!sure && (id !== this.open || !this.h.inFront()))) return
     const t = this.of(id), [from, ref] = split(id), last = t.lines.at(-1)
     // What isn't on the screen yet wasn't read.
     if (!t.unread || t.loading) return

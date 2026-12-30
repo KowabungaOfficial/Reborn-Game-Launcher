@@ -2,12 +2,12 @@ import type { CSSProperties } from 'react'
 import { providerById } from '../../shared/providers'
 import { ago, api, hours, useLoad, useTick, useUi } from '../lib'
 import { Avatar, useMe } from '../parts/people'
-import { Cover } from '../parts/bits'
+import { Cover, Icon } from '../parts/bits'
 import { Badge } from '../parts/trophies'
 
 /** You: how long you played, what you unlocked, and since when all of it is safe. */
 export function Profile({ open }: { /** Fullscreen: what happens when a game is chosen. There are no links to other pages then. */ open?(id: string): void } = {}) {
-  const { s, go } = useUi()
+  const { s, go, editProfile } = useUi()
   const me = useMe()
   const show = open ?? ((id: string) => go({ page: 'game', id }))
   useTick(60_000)
@@ -20,6 +20,7 @@ export function Profile({ open }: { /** Fullscreen: what happens when a game is 
       <header className="profile-head">
         <Avatar name={me.name} src={me.avatar} state={me.state} size="big" />
         <div><h1>{me.name}</h1><p className={me.playing ? 'good' : ''}>{me.playing ? `Playing ${me.playing}${s.me.since ? `, started ${ago(s.me.since)}` : ''}` : me.signed ? 'Online' : 'Sign in to a store to see your friends and achievements here.'}</p></div>
+        <button className="secondary" onClick={editProfile}><Icon name="pen" />Edit</button>
         {!me.signed && !open && <button className="primary" onClick={() => go({ page: 'settings', section: 'accounts' })}>Add accounts</button>}
       </header>
       {p && <>

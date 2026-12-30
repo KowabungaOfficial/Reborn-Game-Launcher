@@ -23,6 +23,8 @@ export interface EmulatorDef {
   appimage?: RegExp
   /** File types it can't open although its system uses them. */
   not?: string[]
+  /** Only plays games that lie in its own folder. */
+  only?: RegExp
   /** Opens a list of discs, so that they can be changed while playing. */
   m3u?: boolean
   args(rom: string, system: string, id: string | undefined, win: boolean): string[]
@@ -33,11 +35,15 @@ const ARES: Record<string, string> = {
   sms: 'Master System', gg: 'Game Gear', sg1000: 'SG-1000', pce: 'PC Engine', pcecd: 'PC Engine CD', ngp: 'Neo Geo Pocket', ngpc: 'Neo Geo Pocket Color', ws: 'WonderSwan', wsc: 'WonderSwan Color', coleco: 'ColecoVision', ps1: 'PlayStation', msx: 'MSX',
 }
 const ZIPS = ['zip', '7z']
+/** RetroDECK's own folder for games. What stands after it is the console. */
+export const RETRODECK = /^(.*[\\/]retrodeck)[\\/]roms[\\/]([^\\/]+)[\\/]/i
 const yuzuLike = (id: string, name: string, flatpak: string[] = []): EmulatorDef => ({
   id, name, systems: ['switch'], win: new RegExp(`^${id}\\.exe$`, 'i'), bin: [id], flatpak, appimage: new RegExp(`^${id}[-_.].*\\.appimage$`, 'i'), args: (r) => ['-f', '-g', r],
 })
 
 export const EMULATORS: EmulatorDef[] = [
+  // It has an emulator for every console and picks one by the folder that the game is in.
+  { id: 'retrodeck', name: 'RetroDECK', systems: SYSTEMS.map((s) => s.id), win: /$^/, flatpak: ['net.retrodeck.retrodeck'], only: RETRODECK, m3u: false, args: (r) => [r] },
   { id: 'retroarch', name: 'RetroArch', systems: [], win: /^retroarch\.exe$/i, bin: ['retroarch', 'retroarch.sh'], flatpak: ['org.libretro.RetroArch'], appimage: /^retroarch.*\.appimage$/i, m3u: true, args: (r) => ['-f', r] },
   { id: 'dolphin', name: 'Dolphin', systems: ['gc', 'wii'], win: /^dolphin\.exe$/i, bin: ['dolphin-emu'], flatpak: ['org.DolphinEmu.dolphin-emu'], appimage: /^dolphin.*\.appimage$/i, m3u: true, args: (r) => ['--batch', '--config=Dolphin.Display.Fullscreen=True', `--exec=${r}`] },
   { id: 'primehack', name: 'PrimeHack', systems: ['wii', 'gc'], win: /^primehack\.exe$/i, bin: ['primehack'], flatpak: ['io.github.shiiion.primehack'], appimage: /^primehack.*\.appimage$/i, m3u: true, args: (r) => ['--batch', '--config=Dolphin.Display.Fullscreen=True', `--exec=${r}`] },

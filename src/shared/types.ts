@@ -1,5 +1,7 @@
 import type { Distro } from './linux'
 
+import type { LaunchTool } from './launch'
+
 export type StoreId =
   | 'steam' | 'epic' | 'gog' | 'gog-offline' | 'ea' | 'origin' | 'ubisoft' | 'battlenet' | 'xbox'
   | 'rockstar' | 'amazon' | 'zoom' | 'gamejolt' | 'itch' | 'riot' | 'humble'
@@ -302,6 +304,8 @@ export interface Settings {
   startFullscreen: boolean
   /** A Play button under each cover. Clicking the cover plays either way. */
   playButtons: boolean
+  /** Windows: LB, RB and View bring the launcher over a game, and back. Unset: only on handhelds. */
+  overGame?: boolean
   /** Battery icons of wireless devices, at the top right. */
   batteries: boolean
   /** Switch PlayStation controllers to full Bluetooth reports, which hold their battery. */
@@ -325,8 +329,14 @@ export interface Settings {
   riotLocal: boolean
   /** Whose achievements in World of Warcraft are shown. */
   wow?: { region: string; realm: string; name: string }
-  /** Name at the top right: from this account. */
+  /** Name and picture come from this account, as long as the person hasn't chosen their own. */
   profileFrom?: AccountId
+  /** What the person calls themselves here. */
+  profileName?: string
+  /** A picture of their own (the number is its age), none at all, or the one of an account. */
+  profilePicture?: number | 'none' | AccountId
+  /** The button next to the name was used. It only shows once; afterwards the settings have it. */
+  nameAsked: boolean
 }
 
 export interface AccountView {
@@ -386,7 +396,7 @@ export interface ChooserView { title: string; folder: boolean; many: boolean; at
 export interface ChooserList { path: string; up?: string; places: { name: string; path: string }[]; rows: { name: string; dir: boolean; size?: number }[] }
 /** An invite that just came in. */
 export interface InviteNotice { id: string; friend: string; name: string; avatar?: string; title: string; gameId?: string; joins: boolean; line?: string; at: number }
-export interface MeView { name: string; avatar?: string; from?: AccountId; playing?: string; since?: number }
+export interface MeView { name: string; /** What stands there without a name of one's own. */ usual: string; avatar?: string; from?: AccountId; playing?: string; since?: number }
 
 export interface TrophyView { id: string; name: string; about?: string; icon?: string; gray?: string; at?: number; done: boolean; hidden?: boolean; rarity?: number; points?: number; share?: number }
 export interface TrophyList { from: AccountId; at: number; items: TrophyView[]; note?: string; page?: string }
@@ -588,7 +598,10 @@ export interface AppState {
   stage: StageView | null
   chooser: ChooserView | null
   /** `name`: a Steam Deck or something like it. `gaming`: Steam's fullscreen session, without a desktop. `steam`: the launcher is in Steam's library. */
-  device: { name?: string; gaming: boolean; steam?: boolean }
+  /** `handheld`: a Windows PC with a small screen and a controller built in. `xboxMode`: Windows shows no desktop right now. */
+  device: { name?: string; gaming: boolean; steam?: boolean; handheld?: boolean; xboxMode?: boolean }
+  /** SteamGridDB has a key. */
+  griddb: boolean
   invites: InviteNotice[]
   downloads: DownloadView[]
   fetches: FetchView[]
@@ -620,6 +633,15 @@ export interface RomChoice { off: string[]; players: Record<string, string>; ski
 
 export type PlayResult = { ok: true } | { ok: false; error: string } | { ok: false; conflict: ConflictInfo } | { ok: false; needsExe: true } | { ok: false; needsEmulator: string; names: string[] } | { ok: false; needsInstall: true } | { ok: false; needsHelper: string }
 
+export interface LinuxTools {
+  tools: LaunchTool[]
+  /** Only on a PC that can run Steam's Gaming Mode. `zip`: the version of the plugin in this launcher. */
+  decky?: { here: boolean; version?: string; plugin?: string; zip: string }
+  /** Ready-made emulator setups with games in them. */
+  emulation: { name: string; path: string; added: boolean }[]
+}
+export interface GridLook { games: { id: number; name: string; year?: number }[]; game?: number; pictures: { id: number; url: string; thumb: string; by?: string; width: number; height: number }[] }
+
 export interface Toast { id: number; kind: 'info' | 'good' | 'bad'; text: string }
 
 export interface Api {
@@ -647,7 +669,8 @@ export interface Api {
   listExes(gameId: string): Promise<FolderCandidate['exes']>
   updateGame(id: string, patch: Partial<Pick<Game, 'customTitle' | 'favorite' | 'hidden' | 'launchOptions' | 'winePrefix' | 'proton' | 'saveAuto' | 'savePull'>>): Promise<void>
   setExe(id: string, exe: string): Promise<void>
-  setCover(id: string): Promise<void>
+  /** From a file on this PC. */
+  setCover(id: string, kind?: 'cover' | 'hero'): Promise<void>
   removeGame(id: string): Promise<void>
   play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<PlayResult>
   endSession(): Promise<void>
@@ -752,6 +775,28 @@ export interface Api {
   fetchClear(id: string): Promise<void>
   trophies(id: string, fresh?: boolean): Promise<TrophyList | null>
   profile(): Promise<ProfileView>
+  /** An empty name goes back to the usual one. */
+  setProfile(p: { name?: string; picture?: AccountId | 'none' }): Promise<void>
+  /** The person picks a picture of their own. */
+  pickPicture(): Promise<void>
+  /** What other PCs call this one, for example in the list of saves. */
+  setDeviceName(name: string): Promise<void>
+  /** Linux: how well the game runs with Proton, from protondb.com. */
+  protonDb(id: string): Promise<{ app: string; tier: 'platinum' | 'gold' | 'silver' | 'bronze' | 'borked' | 'native' | 'pending'; now?: string; total: number } | null>
+  /** Linux: what games can be started with here, and what belongs to a Steam Deck. */
+  linuxTools(): Promise<LinuxTools>
+  /** Desktop Mode: runs Decky Loader's own installer, which asks for the password itself. */
+  deckyGet(): Promise<void>
+  /** Puts the launcher's plugin into Downloads, where Decky can pick it up. Returns the file. */
+  deckyZip(): Promise<string>
+  /** SteamGridDB. Without a key: the person gets one on its page, in a small window. */
+  gridConnect(key?: string): Promise<void>
+  gridForget(): Promise<void>
+  /** Games there with this name, and the pictures of the first one, or of `game`. */
+  gridLook(id: string, kind: 'cover' | 'hero', game?: number, words?: string): Promise<GridLook>
+  gridUse(id: string, kind: 'cover' | 'hero', url: string): Promise<void>
+  /** Windows handhelds: finishes saving, closes the launcher and turns the PC off. */
+  power(how: 'off' | 'restart'): Promise<void>
   quit(): Promise<void>
   /** `games` is null when they are the same as before. */
   onState(cb: (s: Omit<AppState, 'games' | 'friends'> & { games: GameView[] | null; friends: FriendView[] | null }) => void): () => void
@@ -761,5 +806,5 @@ export interface Api {
   /** The launcher's window came to the front, or another one did. */
   onFront(cb: (front: boolean) => void): () => void
   /** The launcher itself opens something: a game to download, or the list of installers. */
-  onAsk(cb: (a: { get?: string; installers?: boolean; chat?: string; play?: string }) => void): () => void
+  onAsk(cb: (a: { get?: string; installers?: boolean; chat?: string; play?: string; game?: string }) => void): () => void
 }

@@ -52,10 +52,11 @@ export class Covers {
     return changed
   }
 
-  async setCustom(g: Game, from: string) {
-    await this.copy(from, this.file(g.id, 'cover'))
-    g.cover = Date.now()
-    g.customCover = true
+  /** A file on this PC, or a picture that was just downloaded. */
+  async setCustom(g: Game, from: string | Buffer, kind: 'cover' | 'hero' = 'cover') {
+    if (typeof from === 'string') await this.copy(from, this.file(g.id, kind)); else await writeAtomic(this.file(g.id, kind), from)
+    g[kind] = Date.now()
+    if (kind === 'cover') g.customCover = true
   }
 
   async forget(id: string) {

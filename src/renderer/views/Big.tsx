@@ -4,7 +4,7 @@ import { api, type Route, byText, fromKey, fromName, played, sourceName, sources
 import { steer, useGamepad, type Brand, type Press } from '../gamepad'
 import { Batteries } from '../parts/Batteries'
 import { downloadOf, DownloadList, Meter, progressLine, shortLine } from '../parts/downloads'
-import { Avatar, Friends, useMe } from '../parts/people'
+import { Avatar, Friends, NameButton, useMe } from '../parts/people'
 import { Cover, Icon, saveLine } from '../parts/bits'
 import { GamePage } from './Game'
 import { Profile } from './Profile'
@@ -19,14 +19,14 @@ const LETTERS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#']
 const letterOf = (t: string) => { const c = t.normalize('NFD')[0]?.toUpperCase() ?? '#'; return /[A-Z]/.test(c) ? c : '#' }
 /** The launcher's order, so that numbers come last like on the strip of letters. */
 const byName = (a: GameView, b: GameView) => Number(letterOf(a.title) === '#') - Number(letterOf(b.title) === '#') || byText(a.title, b.title)
-type Layer = 'details' | 'options' | 'search' | 'filter' | 'menu' | 'show' | 'friends' | 'downloads' | 'profile' | 'stores' | 'chat' | 'settings' | 'saves' | 'add'
+type Layer = 'details' | 'options' | 'search' | 'filter' | 'menu' | 'show' | 'friends' | 'downloads' | 'profile' | 'stores' | 'chat' | 'settings' | 'saves' | 'add' | 'power'
 
 /** Friends from these can only be written to in their store's own app. */
 const APPS_ONLY = /^(ea|ubisoft|rockstar):/
 
 /** The view for a TV, a handheld or a controller. */
 export function Big({ route }: { route: Route }) {
-  const { s, play, fail, addGames } = useUi()
+  const { s, play, fail, addGames, editProfile } = useUi()
   const [tab, setTab] = useState<Tab>('all')
   const [from, setFrom] = useState('all')
   const [have, setHave] = useState<Have>('all')
@@ -145,7 +145,7 @@ export function Big({ route }: { route: Route }) {
     <div className={`tv${quiet ? ' quiet' : ''}`} ref={root}>
       <Backdrop g={g} />
       <header className="big-bar">
-        <button className="big-me" tabIndex={-1} aria-label={`${me.name}, ${me.line}. Friends${unread ? `, ${unread} unread` : ''}`} onClick={() => setLayer('friends')}>{!!unread && <i className="badge unread">{unread}</i>}<Avatar name={me.name} src={me.avatar} state={me.state} /><span><b>{me.name}</b><small className={me.playing ? 'good' : ''}>{me.line}</small></span></button>
+        <div className="big-start"><button className="big-me" tabIndex={-1} aria-label={`${me.name}, ${me.line}. Friends${unread ? `, ${unread} unread` : ''}`} onClick={() => setLayer('friends')}>{!!unread && <i className="badge unread">{unread}</i>}<Avatar name={me.name} src={me.avatar} state={me.state} /><span><b>{me.name}</b><small className={me.playing ? 'good' : ''}>{me.line}</small></span></button><NameButton big /></div>
         <Clock />
         <div className="big-end"><Batteries big /><button className="tool" tabIndex={-1} aria-label={waiting ? `Menu, ${waiting} waiting` : 'Menu'} onClick={() => setLayer('menu')}><Icon name="more" />{!!waiting && <span className="badge">{waiting}</span>}</button></div>
       </header>
@@ -189,6 +189,7 @@ export function Big({ route }: { route: Route }) {
         {layer === 'filter' && <div className="big-panel"><h2>Show games from</h2>{here.some((x) => x.away) && ([['all', 'Installed and not installed'], ['here', 'Only installed'], ['away', 'Only not installed']] as const).map(([v, label]) => <button key={`have-${v}`} aria-pressed={have === v} onClick={() => { setHave(v); setSel(undefined); setLayer(undefined) }}><Icon name={have === v ? 'check' : 'download'} />{label}</button>)}{[['all', 'Everywhere'], ...(s.device.name && here.some((x) => x.deck) ? [['deck', 'Verified or playable on Steam Deck']] : []), ...sourcesOf(here).map((x) => [x, sourceName(x)])].map(([id, label]) => <button key={id} aria-pressed={from === id} data-first={from === id || undefined} onClick={() => { setFrom(id!); setSel(undefined); setLayer(undefined) }}><Icon name={from === id ? 'check' : 'controller'} />{label}</button>)}</div>}
         {layer === 'menu' && <div className="big-panel"><h2>Reborn Game Launcher</h2>
           {s.update.status === 'available' && <button onClick={() => { setLayer(undefined); void api.updateCheck().catch(fail) }}><Icon name="download" />Update to {s.update.version}</button>}
+          {!s.settings.nameAsked && <button onClick={() => { setLayer(undefined); void api.setSettings({ nameAsked: true }).catch(fail); editProfile() }}><Icon name="pen" />Change your name and picture</button>}
           <button onClick={() => setLayer('friends')}><Icon name="people" />Friends{s.friends.some((f) => f.state === 'playing') ? `, ${s.friends.filter((f) => f.state === 'playing').length} playing` : ''}</button>
           <button onClick={() => chat()}><Icon name="chat" />Messages{unread ? `, ${unread} unread` : ''}</button>
           <button onClick={() => { setShopMode(brand ? 'list' : 'page'); setLayer('stores') }}><Icon name="shop" />Stores</button>
@@ -199,7 +200,12 @@ export function Big({ route }: { route: Route }) {
           <button onClick={() => setLayer('saves')}><Icon name="list" />Saves</button>
           <button onClick={() => { setSection(undefined); setLayer('settings') }}><Icon name="gear" />Settings</button>
           {!s.device.gaming && <button onClick={() => void api.fullscreen(false).catch(fail)}><Icon name="details" />Leave fullscreen</button>}
-          <button onClick={() => void api.quit()}><Icon name="power" />Close Reborn Game Launcher</button></div>}
+          <button onClick={() => void api.quit()}><Icon name="close" />Close Reborn Game Launcher</button>
+          {s.device.handheld && <button onClick={() => setLayer('power')}><Icon name="power" />Turn off or restart</button>}</div>}
+        {layer === 'power' && <div className="big-panel"><h2>{s.device.name === 'this handheld' ? 'Handheld' : s.device.name}</h2>
+          <button onClick={() => void api.power('off').catch(fail)}><Icon name="power" />Turn off</button>
+          <button onClick={() => void api.power('restart').catch(fail)}><Icon name="reload" />Restart</button>
+          <button onClick={() => setLayer('menu')}><Icon name="back" />Back</button></div>}
         {layer === 'search' && <Keys query={query} setQuery={(f) => { setQuery(f); setSel(undefined) }} done={() => setLayer(undefined)} pad={!!brand} />}
       </div>}
     </div>

@@ -31,6 +31,9 @@ export function pressed(raw: Pick<Gamepad, 'buttons' | 'axes'> & Partial<Pick<Ga
 let front = false
 /** The main process knows whether the launcher is in front. This page can't tell while a store's page has the focus, or just had it. */
 export const setFront = (v: boolean) => { front = v }
+/** Windows, while a game runs: LB and RB together belong to the switch between the game and the launcher. */
+let switching = false
+export const setSwitching = (v: boolean) => { switching = v }
 export const inFront = () => front || document.hasFocus()
 
 /** What lies on top of everything else gets the buttons first: keys on the screen, a sign-in page. */
@@ -43,6 +46,8 @@ export function onTop(on: (p: Press) => void) {
 type Field = HTMLInputElement | HTMLTextAreaElement
 let typing: ((e: Field) => void) | undefined
 export const setTyping = (f: typeof typing) => { typing = f }
+/** Opens the keys on the screen for a text field. */
+export const typeInto = (e: Field) => typing?.(e)
 const field = (e: Element | null): e is Field => e instanceof HTMLTextAreaElement || (e instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'range', 'file'].includes(e.type))
 
 /** Calls `on` for every press, and again while a direction is held. Quiet while another window, such as a game, is in front. */
@@ -53,6 +58,8 @@ export function useGamepad(active: boolean, on: (p: Press) => void, /** There is
   useEffect(() => {
     if (!active) return
     const held = new Map<string, number>()
+    // One of the two alone counts a moment later, once it's clear that the other one doesn't follow.
+    const alone = new Map<string, { at: number; k: Press }>()
     let frame = 0, blurredAt = 0
     const loop = () => {
       frame = requestAnimationFrame(loop)
@@ -62,12 +69,15 @@ export function useGamepad(active: boolean, on: (p: Press) => void, /** There is
       for (const p of navigator.getGamepads()) {
         if (!p?.connected) continue
         const now = pressed(p)
+        // Together they switch between the launcher and a game on Windows. That must not open the menu.
+        if (now.has('lb') && now.has('rb')) { now.delete('back'); alone.clear() }
+        for (const [key, w] of alone) if (t >= w.at || !now.has(w.k)) { alone.delete(key); (tops.at(-1) ?? call).current(w.k) }
         for (const k of now) {
           const key = `${p.index}${k}`, next = held.get(key)
           if (next === undefined) {
             held.set(key, t + 380)
             // A button that was pressed to leave a game must not press something here.
-            if (!away && t - blurredAt > 350) { setBrand(brandOf(p.id)); (tops.at(-1) ?? call).current(k) }
+            if (!away && t - blurredAt > 350) { setBrand(brandOf(p.id)); if (switching && (k === 'lb' || k === 'rb')) { if (!(now.has('lb') && now.has('rb'))) alone.set(key, { at: t + 90, k }) } else (tops.at(-1) ?? call).current(k) }
           } else if (REPEAT.has(k) && t >= next && !away) { held.set(key, t + 85); (tops.at(-1) ?? call).current(k) }
         }
         for (const key of [...held.keys()]) if (key.startsWith(String(p.index)) && !now.has(key.slice(String(p.index).length) as Press)) held.delete(key)
@@ -87,6 +97,12 @@ export function step(root: Element, dir: 'up' | 'down' | 'left' | 'right') {
   const cur = document.activeElement as HTMLElement | null
   if (!cur || !root.contains(cur) || !all.includes(cur)) return focus(all.find((e) => e.matches('[autofocus], .primary')) ?? all[0])
   const c = cur.getBoundingClientRect()
+  // Up and down stay on the page or in the list beside it; left and right change between them.
+  const beside = !!cur.closest('nav'), same = dir === 'up' || dir === 'down' ? all.filter((e) => !!e.closest('nav') === beside) : all
+  const best = nearest(same, cur, c, dir) ?? (same === all ? undefined : nearest(all, cur, c, dir))
+  focus(best)
+}
+function nearest(all: HTMLElement[], cur: HTMLElement, c: DOMRect, dir: 'up' | 'down' | 'left' | 'right') {
   let best: HTMLElement | undefined, score = Infinity
   for (const e of all) {
     if (e === cur) continue
@@ -96,7 +112,7 @@ export function step(root: Element, dir: 'up' | 'down' | 'left' | 'right') {
     const v = Math.max(0, ahead) + aside * 2.5
     if (v < score) { score = v; best = e }
   }
-  focus(best)
+  return best
 }
 const gap = (a1: number, a2: number, b1: number, b2: number) => Math.max(0, Math.max(a1, b1) - Math.min(a2, b2))
 export function focus(e?: HTMLElement | null) { e?.focus({ focusVisible: true } as FocusOptions); e?.scrollIntoView({ block: 'center', behavior: 'smooth' }) }

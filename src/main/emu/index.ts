@@ -183,7 +183,7 @@ export class Emulators {
   /** RetroArch opens zipped games, many others don't. */
   private fits(p: Player, g: Pick<EmuGame, 'rom' | 'packed'>) {
     const ext = path.extname(g.rom).slice(1).toLowerCase()
-    return !p.app.def.not?.includes(ext) && !(g.packed && p.app.def.id !== 'retroarch' && p.app.def.id !== 'other')
+    return !p.app.def.not?.includes(ext) && (!p.app.def.only || p.app.def.only.test(g.rom)) && !(g.packed && !['retroarch', 'retrodeck', 'other'].includes(p.app.def.id))
   }
   private memo = new Map<string, Player[]>()
   private memoFor: EmulatorApp[] = []
@@ -276,4 +276,4 @@ export class Emulators {
   }
 }
 /** Emulators that a person could install for a console. */
-export const namesFor = (sys: string) => [...EMULATORS.filter((e) => e.systems.includes(sys)).slice(0, 3).map((e) => e.name), ...(system(sys)?.cores ? ['RetroArch'] : [])]
+export const namesFor = (sys: string) => [...EMULATORS.filter((e) => !e.only && e.systems.includes(sys)).slice(0, 3).map((e) => e.name), ...(system(sys)?.cores ? ['RetroArch'] : [])]

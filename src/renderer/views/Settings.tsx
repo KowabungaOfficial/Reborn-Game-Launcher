@@ -4,6 +4,9 @@ import type { Settings } from '../../shared/types'
 import { ago, api, bytes, useUi } from '../lib'
 import { Dialog, Select, Switch } from '../parts/bits'
 import { AccountSettings } from '../parts/accounts'
+import { ProfileForm } from '../parts/people'
+import { DeckSettings } from '../parts/steamdeck'
+import { GridForm } from '../parts/artwork'
 import { LauncherSettings } from '../parts/launchers'
 import { EmulatorSettings } from '../parts/emulators'
 import { CloudForm } from '../parts/CloudForm'
@@ -18,7 +21,7 @@ export function SettingsPage({ section }: { section?: string }) {
   const root = useRef<HTMLElement>(null)
   useEffect(() => { if (section) root.current?.querySelector(`#${section}`)?.scrollIntoView({ block: 'start' }) }, [section])
   // The list on the left follows what is on screen.
-  const [at, setAt] = useState('accounts')
+  const [at, setAt] = useState('profile')
   useEffect(() => {
     const box = root.current!.parentElement!
     const follow = () => {
@@ -39,11 +42,18 @@ export function SettingsPage({ section }: { section?: string }) {
   const p = providerById(c.provider)
   const connected = (c.status === 'ready' || c.status === 'error') && !change
   const used = st.stores ?? []
-  const sections = [['accounts', 'Accounts'], ['cloud', 'Cloud backup'], ['games', 'Stores and folders'], ['downloads', 'Downloads'], ['launchers', 'Store launchers'], ['emulators', 'Emulators'], ['mods', 'Mods'], ...(s.proton ? [['proton', 'Proton']] : []), ['app', 'App']] as [string, string][]
+  const deck = s.platform === 'linux' && s.device.steam !== undefined, deckName = s.device.name === 'Steam Deck' ? 'Steam Deck' : 'Gaming Mode', heldName = s.device.name === 'this handheld' ? 'Handheld' : s.device.name!
+  const sections = [['profile', 'Profile'], ['accounts', 'Accounts'], ['cloud', 'Cloud backup'], ['games', 'Stores and folders'], ['downloads', 'Downloads'], ['launchers', 'Store launchers'], ['emulators', 'Emulators'], ['mods', 'Mods'], ...(s.proton ? [['proton', 'Proton']] : []), ...(deck ? [['deck', deckName]] : []), ...(s.device.handheld ? [['handheld', heldName]] : []), ['app', 'App']] as [string, string][]
   return (
     <section className="settings" ref={root}>
       <nav aria-label="Settings">{sections.map(([id, label]) => <a key={id} href={`#${id}`} aria-current={at === id || undefined} onClick={(e) => { e.preventDefault(); root.current?.querySelector(`#${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>{label}</a>)}</nav>
       <div className="settings-body">
+        <section id="profile" className="panel">
+          <h2>Profile</h2>
+          <ProfileForm />
+          <DeviceName value={s.deviceName} onSave={(n) => void api.setDeviceName(n).catch(fail)} />
+        </section>
+
         <section id="accounts" className="panel">
           <h2>Accounts</h2>
           <AccountSettings />
@@ -106,27 +116,58 @@ export function SettingsPage({ section }: { section?: string }) {
           <ProtonLibrary />
         </section>}
 
+        {deck && <section id="deck" className="panel">
+          <h2>{deckName}</h2>
+          <DeckSettings />
+        </section>}
+
+        {s.device.handheld && <section id="handheld" className="panel">
+          <h2>{heldName}</h2>
+          {!s.portable && <Switch label="Open the launcher when Windows starts" on={st.openAtLogin} help="In fullscreen, ready for the controller." onChange={(v) => set({ openAtLogin: v, ...(v ? { startFullscreen: true } : {}) })} />}
+          <Switch label="Open in fullscreen" on={st.startFullscreen} help="The big view that works with the controller. Turn it off to use the launcher as a window." onChange={(v) => set({ startFullscreen: v })} />
+          <OverGame on={st.overGame ?? true} onChange={(v) => set({ overGame: v })} />
+          <p className="quiet-note">Windows’ Xbox mode only offers a few launchers as its home app, and others can’t add themselves to it. The first switch gets you nearly the same: the launcher is what you see after the start.</p>
+        </section>}
+
         <section id="app" className="panel">
           <h2>App</h2>
           <div className="row"><b>Look</b><Select label="Look" value={st.theme} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'Same as system' }]} onChange={(v) => set({ theme: v as Settings['theme'] })} /></div>
           <Switch label="Show a Play button under each game" on={st.playButtons} help="Clicking a game’s artwork starts it either way." onChange={(v) => set({ playButtons: v })} />
-          {!s.device.gaming && <Switch label="Open in fullscreen" on={st.startFullscreen} help="The big view for a TV, a handheld or a controller. F11 switches at any time." onChange={(v) => set({ startFullscreen: v })} />}
+          {!s.device.gaming && !s.device.handheld && <Switch label="Open in fullscreen" on={st.startFullscreen} help="The big view for a TV, a handheld or a controller. F11 switches at any time." onChange={(v) => set({ startFullscreen: v })} />}
+          <GridRow />
           <Switch label="Show batteries of wireless devices" on={st.batteries} onChange={(v) => set({ batteries: v })} />
           {st.batteries && s.platform === 'win32' && <Switch label="Read PlayStation controllers over Bluetooth" on={st.padFullReports} help="They only tell their battery in their full mode, which Steam uses too. If an older game mixes up the buttons afterwards, turn this off and restart the controller." onChange={(v) => set({ padFullReports: v })} />}
-          {s.device.steam !== undefined && <div className="row"><div><b>Steam’s library</b><p className="help">{s.device.steam ? 'The launcher is in it. In Steam’s Gaming Mode you find it under Non-Steam.' : 'Puts the launcher into Steam, so it also opens in Steam’s Gaming Mode, as on a Steam Deck. Single games can be added on their own page.'}</p></div>{s.device.steam ? <span className="slot-now">Added</span> : <button className="secondary" onClick={() => void api.steamAdd().catch(fail)}>Add to Steam</button>}</div>}
+          {s.platform === 'win32' && !s.device.handheld && <OverGame on={st.overGame ?? false} onChange={(v) => set({ overGame: v })} />}
           {!s.device.gaming && <Switch label="Minimize when a game starts" on={st.minimizeOnPlay} onChange={(v) => set({ minimizeOnPlay: v })} />}
           {!s.device.gaming && <Switch label="Keep running in the tray when closed" on={st.closeToTray} onChange={(v) => set({ closeToTray: v })} />}
-          {!s.portable && !s.device.gaming && <Switch label="Open when I sign in to this PC" on={st.openAtLogin} onChange={(v) => set({ openAtLogin: v })} />}
+          {!s.portable && !s.device.gaming && !s.device.handheld && <Switch label="Open when I sign in to this PC" on={st.openAtLogin} onChange={(v) => set({ openAtLogin: v })} />}
           <Switch label="Tell me about new versions" on={st.updateNotices} onChange={(v) => set({ updateNotices: v })} />
           <div className="row"><div><b>Version {s.version}</b><p className={s.update.status === 'failed' ? 'bad' : 'help'}>{{ idle: '', checking: 'Looking on GitHub…', current: 'This is the newest version.', available: `${s.update.current} --> ${s.update.version}`, downloading: 'Downloading…', unpacking: 'Getting the new version ready…', restarting: 'Restarting…', failed: s.update.error }[s.update.status]}</p></div><button className="secondary" disabled={s.update.status === 'checking'} onClick={() => void api.updateCheck().catch(fail)}>Check for updates</button></div>
           {s.portable && <div className="row"><div><b>Portable version</b><p className="help">Everything is in the launcher’s own folder. Close it and copy the folder to take it along; each PC signs in to your cloud once.</p></div><button className="secondary" onClick={() => void api.openPath(s.portable!).catch(fail)}>Open its data</button></div>}
-          <p className="quiet-note">Save locations come from <button className="link" onClick={() => void api.openLink('https://www.pcgamingwiki.com')}>PCGamingWiki</button> through the <button className="link" onClick={() => void api.openLink('https://github.com/mtkennerly/ludusavi-manifest')}>Ludusavi manifest</button>. Uploads use <button className="link" onClick={() => void api.openLink('https://rclone.org')}>rclone</button>, archives open with <button className="link" onClick={() => void api.openLink('https://www.7-zip.org')}>7-Zip</button>. Box art of console games comes from <button className="link" onClick={() => void api.openLink('https://github.com/libretro-thumbnails')}>libretro-thumbnails</button>. Games are downloaded with <button className="link" onClick={() => void api.openLink('https://github.com/legendary-gl/legendary')}>legendary</button> (Epic), <button className="link" onClick={() => void api.openLink('https://github.com/Heroic-Games-Launcher/heroic-gogdl')}>gogdl</button> (GOG) and <button className="link" onClick={() => void api.openLink('https://github.com/imLinguin/nile')}>nile</button> (Amazon). Achievements of emulator games come from <button className="link" onClick={() => void api.openLink('https://retroachievements.org')}>RetroAchievements</button>.</p>
+          <p className="quiet-note">Save locations come from <button className="link" onClick={() => void api.openLink('https://www.pcgamingwiki.com')}>PCGamingWiki</button> through the <button className="link" onClick={() => void api.openLink('https://github.com/mtkennerly/ludusavi-manifest')}>Ludusavi manifest</button>. Uploads use <button className="link" onClick={() => void api.openLink('https://rclone.org')}>rclone</button>, archives open with <button className="link" onClick={() => void api.openLink('https://www.7-zip.org')}>7-Zip</button>. Box art of console games comes from <button className="link" onClick={() => void api.openLink('https://github.com/libretro-thumbnails')}>libretro-thumbnails</button>. Games are downloaded with <button className="link" onClick={() => void api.openLink('https://github.com/legendary-gl/legendary')}>legendary</button> (Epic), <button className="link" onClick={() => void api.openLink('https://github.com/Heroic-Games-Launcher/heroic-gogdl')}>gogdl</button> (GOG) and <button className="link" onClick={() => void api.openLink('https://github.com/imLinguin/nile')}>nile</button> (Amazon). Achievements of emulator games come from <button className="link" onClick={() => void api.openLink('https://retroachievements.org')}>RetroAchievements</button>. Covers by players come from <button className="link" onClick={() => void api.openLink('https://www.steamgriddb.com')}>SteamGridDB</button>{s.platform === 'linux' && <>, ratings of games with Proton from <button className="link" onClick={() => void api.openLink('https://www.protondb.com')}>ProtonDB</button></>}.</p>
         </section>
       </div>
       {stores && <ChooseStores onClose={() => setStores(false)} fail={fail} />}
       {off && <Dialog title={`Disconnect ${p?.name}?`} onClose={() => setOff(false)} actions={<button className="primary" onClick={() => { setOff(false); void api.cloudDisconnect().catch(fail) }}>Disconnect</button>}><p>Saves already in {p?.name} stay there. New ones are only kept on this PC until you connect a cloud again.</p></Dialog>}
     </section>
   )
+}
+
+/** What the lists of saves and hours call this PC. */
+function DeviceName({ value, onSave }: { value: string; onSave(v: string): void }) {
+  const [v, set] = useState(value)
+  useEffect(() => set(value), [value])
+  return <label className="field"><span>Name of this PC</span><input spellCheck={false} maxLength={40} value={v} onChange={(e) => set(e.target.value)} onBlur={() => v.trim() !== value && onSave(v)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} /><small className="faint">Your other PCs show it next to the saves that come from here.</small></label>
+}
+
+/** Windows: a way to the chats and the library in the middle of a game. */
+const OverGame = ({ on, onChange }: { on: boolean; onChange(v: boolean): void }) => <Switch label="Open the launcher over a game" on={on} help="Hold LB, RB and View on the controller for half a second, for example to answer a message. The same buttons bring you back. Pause the game first: it may still react to the controller." onChange={onChange} />
+
+/** Covers from other players. */
+function GridRow() {
+  const { s, fail } = useUi(), [open, setOpen] = useState(false)
+  return <div className="row"><div><b>SteamGridDB</b><p className="help">{s.griddb ? 'Connected. Change a cover or background on the game’s page, under Options.' : 'Covers and backgrounds made by players, to choose from on each game’s page.'}</p></div>
+    <button className="secondary" onClick={() => (s.griddb ? void api.gridForget().catch(fail) : setOpen(true))}>{s.griddb ? 'Disconnect' : 'Connect'}</button>{open && <GridForm onClose={() => setOpen(false)} />}</div>
 }
 
 const modName = (id: string) => id.split('-').map((w) => w[0]!.toUpperCase() + w.slice(1)).join(' ')

@@ -123,7 +123,8 @@ export class Protons {
     if (have?.length && !force && Date.now() - (this.checked[f.id] ?? 0) < 6 * HOUR) return have
     const r = await this.fetch(f.api, { headers: { Accept: 'application/json', 'User-Agent': 'Reborn-Game-Launcher' }, signal: AbortSignal.timeout(20_000) })
     if (!r.ok) throw new Error(r.status === 403 || r.status === 429 ? 'GitHub is limiting requests right now. Try again in an hour.' : `The list of ${f.name} versions could not be loaded (${r.status}).`)
-    const rows: any[] = await r.json()
+    const rows: any = await r.json().catch(() => null)
+    if (!Array.isArray(rows)) throw new Error(`The list of ${f.name} versions could not be read. Try again later.`)
     const out: ProtonRelease[] = []
     for (const x of rows) {
       if (x.draft) continue

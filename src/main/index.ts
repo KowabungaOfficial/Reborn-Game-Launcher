@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, session as webSession, shell, Tray } from 'electron'
 import { spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -16,7 +16,8 @@ import { Covers } from './covers'
 import { Emulators, namesFor, type Player } from './emu'
 import type { SavePlan } from './emu/saves'
 import { BoxArt } from './emu/art'
-import { deviceOf, hasGamingMode, KEYBOARD, otherDrives, Ratings } from './deck'
+import { findRomFolders } from './emu/folders'
+import { deviceOf, hasGamingMode, KEYBOARD, otherDrives, ProtonDb, Ratings } from './deck'
 import { cleanEnv, realEnv, run } from './env'
 import { findExes, scanGameFolder } from './exes'
 import { isDir, isFile, list, pathKey, readJson, readText, writeAtomic } from './fsx'
@@ -27,7 +28,7 @@ import { Library } from './library'
 import { Mods } from './mods'
 import { Online } from './online'
 import { askSignIn, forgetSignIn, keepSignIn, plainAgent } from './online/window'
-import { WebPictures } from './pictures'
+import { kind as pictureKind, WebPictures } from './pictures'
 import { bundledParts, downloadParts, makeSkeleton, PartInstaller, preparePrefix, runInPrefix, toWine, type Part } from './parts'
 import { follow, linuxProcesses, needsProton, start, type Session } from './play'
 import { prefixEnv } from './prefix'
@@ -37,7 +38,12 @@ import { Launchers } from './launchers'
 import { listFolder } from './chooser'
 import { Stage } from './stage'
 import { Shops } from './shops'
-import { argGame, Shortcuts, steamRuns, tellSteam } from './shortcuts'
+import { argGame, Shortcuts, steamRuns, tellSteam, type InSteam } from './shortcuts'
+import { DeckLink, linkDir, type LinkHost } from './link'
+import { Combo, handheldOf, openDesk, readPc, windowsDrives, type Desk } from './handheld'
+import { decky, launchTools, PLUGIN_ZIP } from './tools'
+import { GRIDDB_PARTITION, GridDb } from './griddb'
+import type { LinkChat, LinkState } from '../shared/link'
 import { raw, there, workDir } from './swap'
 import { Updater, type Kind } from './updater'
 import { OLD_NAME, prepareData } from './takeover'
@@ -49,7 +55,7 @@ import { steamLibraries, steamRoot } from './stores/steam'
 const DEV = !app.isPackaged
 const { dataDir, pcDir, portable, tookOver } = prepareData()
 /** A Steam Deck, and whether Steam's fullscreen session is all there is on the screen. */
-const device = deviceOf()
+const device: ReturnType<typeof deviceOf> & { handheld?: boolean; xboxMode?: boolean } = deviceOf()
 /** Steam (or a shortcut) started the launcher just for this game. */
 let solo = argGame(process.argv)
 const playingFile = path.join(pcDir, 'playing.json')
@@ -77,7 +83,7 @@ const DEFAULTS: Settings = {
   theme: 'dark', stores: null, askedStores: [], gameFolders: [], uploadAfterPlay: true, fetchBeforePlay: true, keep: 15,
   includeConfig: false, minimizeOnPlay: true, closeToTray: false, openAtLogin: false, cloudFolder: 'Reborn Game Launcher', proton: 'latest:ge',
   updateNotices: true, modOffers: true, modsMuted: [], startFullscreen: false, playButtons: false, batteries: true, padFullReports: true,
-  installDir: '', askInstall: true, autoUpdateGames: true, sharePlaying: true, chat: true, gamePass: false, riotLocal: false,
+  nameAsked: false, installDir: '', askInstall: true, autoUpdateGames: true, sharePlaying: true, chat: true, gamePass: false, riotLocal: false,
 }
 
 interface Stored { look?: number; settings: Settings; setupDone: boolean; device: { id: string; name: string }; cloud: CloudConfig | null; lastSync?: number; /** Portable: the cloud that was used last, on whichever PC. */ cloudName?: string; window?: { x: number; y: number; width: number; height: number; max?: boolean } }
@@ -118,7 +124,13 @@ let shortcuts: Shortcuts | null = null
 let bigView = true
 const stage = new Stage(() => win, () => push())
 /** What Steam's library has of ours. */
-let inSteam: { launcher: boolean; games: Set<string> } = { launcher: false, games: new Set() }
+let inSteam: InSteam = { launcher: false, games: new Map() }
+let protonDb: ProtonDb
+let gridDb: GridDb
+/** The line to the launcher's plugin in Decky Loader, once that is installed. */
+let link: DeckLink | null = null
+/** Windows: controllers and windows, as the system itself sees them. */
+let desk: Desk | null = null
 /** Mods answered with "No" are asked about again at the next start. */
 const modsAsked = new Set<string>()
 let cloud: CloudView = { status: 'off', folder: 'Reborn Game Launcher' }
@@ -140,6 +152,7 @@ let pushTook = 0
 let sentGames = ''
 let sentFriends = ''
 function push() {
+  link?.changed()
   pushTimer ??= setTimeout(() => {
     pushTimer = null
     if (!win) return
@@ -151,8 +164,12 @@ function push() {
   }, Math.max(60, Math.min(1000, pushTook * 4)))
 }
 let toastId = 0
-const ask = (a: { get?: string; installers?: boolean; chat?: string; play?: string }) => { if (win?.isMinimized()) win.restore(); win?.webContents.send('ask', a) }
-function toast(kind: Toast['kind'], text: string) { win?.webContents.send('toast', { id: ++toastId, kind, text } satisfies Toast) }
+const ask = (a: { get?: string; installers?: boolean; chat?: string; play?: string; game?: string }) => { if (win?.isMinimized()) win.restore(); win?.webContents.send('ask', a) }
+function toast(kind: Toast['kind'], text: string) {
+  win?.webContents.send('toast', { id: ++toastId, kind, text } satisfies Toast)
+  // Over a game in Gaming Mode, only Steam can show something.
+  if (device.gaming && runView?.phase === 'running') link?.note({ title: 'Reborn Game Launcher', text, kind })
+}
 
 const isEmu = (g: Game): g is Game & { emu: EmuGame } => !!g.emu
 const NO_PLAN: SavePlan = { slug: '', dirs: {}, hits: async () => [] }
@@ -202,7 +219,7 @@ function gameView(g: Game): GameView {
     away, canInstall: away && !g.needs, needs: g.needs, opensIn: away ? ({ ea: 'the EA app', ubisoft: 'Ubisoft Connect', battlenet: 'Battle.net', xbox: 'the Xbox app', rockstar: 'the Rockstar Games Launcher' } as Record<string, string>)[g.source] : undefined, own: !!g.own && !g.missing, outdated: !!g.newer && !g.missing, uninstalls: !g.missing && (!!g.own || g.source === 'steam' || (g.source === 'rockstar' && !!g.ids?.length) || (!LINUX && ['xbox', 'battlenet', 'riot'].includes(g.source))), trophies: web && { unlocked: web.unlocked, total: web.total },
     needsExe: !g.launch && !g.emu && !g.missing, system: g.emu?.system, rom: g.emu?.rom, player: g.emu?.player, noSaves: emu?.none, sharedSave: g.savePaths?.length ? undefined : emu?.shared, directExe: g.launch?.kind === 'exe' && !/galaxyclient|battle\.net\.exe/i.test(g.launch.exe) ? g.launch.exe : undefined, launchOptions: g.launchOptions ?? '', winePrefix: g.winePrefix,
     runner: needsProton(g, env) ? 'proton' : steamWindows ? 'steam' : undefined, proton: g.proton, steamTool: steamTools.get(g.id),
-    saveAuto: wantsAuto(g), savePull: wantsPull(g), steamCloud: steamCloud(g), deck: LINUX && !g.emu ? ratings.of(g.steamAppId ?? db.find(engineGame(g))?.steam) : undefined, inSteam: inSteam.games.has(g.id) || undefined, cover: g.emu || away ? `art://cover/${encodeURIComponent(g.id)}?v=${g.cover ?? 0}` : art('cover'), hero: art('hero'), save: engine.summary(engineGame(g)),
+    saveAuto: wantsAuto(g), savePull: wantsPull(g), steamCloud: steamCloud(g), deck: (LINUX || device.handheld) && !g.emu ? ratings.of(g.steamAppId ?? db.find(engineGame(g))?.steam) : undefined, inSteam: inSteam.games.has(g.id) || undefined, cover: g.emu || away ? `art://cover/${encodeURIComponent(g.id)}?v=${g.cover ?? 0}` : art('cover'), hero: art('hero'), save: engine.summary(engineGame(g)),
   }
 }
 
@@ -222,7 +239,7 @@ function state(): AppState {
     games: [...library.games.values()].map(gameView), cloud: { ...cloud, folder: stored.settings.cloudFolder, lastSync: stored.lastSync }, scanning, run: runView, bulk, saveData, emu: emus.view(),
     proton: protons ? { builds: protons.builds, families: FAMILIES.map(({ id, name, by, about }) => ({ id, name, by, about })), downloads: { ...downloads } } : undefined,
     install: installs.view(), batteries: stored.settings.batteries ? batteries.list : [], fullscreen: device.gaming ? bigView : win?.isFullScreen() ?? false, stage: stage.view(), chooser: choosing?.view ?? null,
-    me: online.me(), gamesDir: gamesDir(), accounts: online.views(), friends: online.friends, chats: online.chats.heads(), invites: online.chats.notices, device: { ...device, steam: shortcuts ? inSteam.launcher : undefined }, downloads: online.downloads.view(), fetches: shops?.views() ?? [], launchersRev,
+    me: online.me(), gamesDir: gamesDir(), griddb: gridDb.on, accounts: online.views(), friends: online.friends, chats: online.chats.heads(), invites: online.chats.notices, device: { ...device, steam: shortcuts ? inSteam.launcher : undefined }, downloads: online.downloads.view(), fetches: shops?.views() ?? [], launchersRev,
   }
 }
 
@@ -444,6 +461,7 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
     if (g.own) { note('Signing in to the game'); run = { ...run, launch: await online.launchOf(g) } }
     if (g.source === 'riot') toast('info', 'Press Play in the Riot Client. Riot wants that for every start.')
     const began = Date.now()
+    desk?.allow()
     const child = await start(run, run.launch!, env, { url: openUrl, file: (p) => shell.openPath(p) }, command)
     const names = new Set(g.emu ? [path.basename((run.launch as { exe: string }).exe).toLowerCase()] : (await findExes(g.installDir, g.title, env.platform, 6)).map((e) => path.basename(e.path).toLowerCase()))
     session = follow(run, child, env, names, () => {
@@ -466,7 +484,10 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
       if (g.emu) await emus.reread(player!.app).catch(() => {})
       if (seen) await noticed?.()
       await library.save()
-      if (stored.settings.minimizeOnPlay && seen && !device.gaming && !solo) win?.restore()
+      if (seen && !device.gaming && !solo && win && !quitting) {
+        // In fullscreen the controller has to work again right away. A window only comes back where it was.
+        if (!LINUX && win.isFullScreen()) void toFront(win).catch(() => {}); else if (stored.settings.minimizeOnPlay) win.restore()
+      }
       if (wantsAuto(g) && (stored.settings.uploadAfterPlay || cloud.status === 'off')) {
         runView = { gameId: id, phase: 'saving', since: Date.now() }
         push()
@@ -578,10 +599,10 @@ const handlers: Handlers = {
     await library.save()
     push()
   },
-  async setCover(id) {
-    const f = (await pick({ title: 'Choose a cover', properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['png', 'jpg', 'jpeg', 'webp', 'avif', 'gif'] }] }))[0]
+  async setCover(id, kind) {
+    const f = (await pick({ title: kind === 'hero' ? 'Choose a background' : 'Choose a cover', properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['png', 'jpg', 'jpeg', 'webp', 'avif', 'gif'] }] }))[0]
     if (!f) return
-    await covers.setCustom(game(id), f)
+    await covers.setCustom(game(id), f, kind === 'hero' ? 'hero' : 'cover')
     await library.save()
     push()
   },
@@ -639,7 +660,7 @@ const handlers: Handlers = {
   async setSettings(p) {
     const s = stored.settings
     const before = s.cloudFolder
-    for (const k of ['uploadAfterPlay', 'fetchBeforePlay', 'includeConfig', 'minimizeOnPlay', 'closeToTray', 'openAtLogin', 'updateNotices', 'modOffers', 'startFullscreen', 'playButtons', 'batteries', 'padFullReports', 'askInstall', 'autoUpdateGames', 'sharePlaying', 'gamePass', 'riotLocal', 'chat'] as const) if (typeof p[k] === 'boolean') s[k] = p[k]
+    for (const k of ['uploadAfterPlay', 'fetchBeforePlay', 'includeConfig', 'minimizeOnPlay', 'closeToTray', 'openAtLogin', 'updateNotices', 'modOffers', 'startFullscreen', 'playButtons', 'batteries', 'padFullReports', 'askInstall', 'autoUpdateGames', 'sharePlaying', 'gamePass', 'riotLocal', 'chat', 'nameAsked', 'overGame'] as const) if (typeof p[k] === 'boolean') s[k] = p[k]
     if (p.theme && ['system', 'dark', 'light'].includes(p.theme)) { s.theme = p.theme; nativeTheme.themeSource = p.theme; paintTitleBar() }
     if (typeof p.keep === 'number') s.keep = Math.min(100, Math.max(1, Math.round(p.keep)))
     if (typeof p.proton === 'string') s.proton = p.proton
@@ -798,7 +819,7 @@ const handlers: Handlers = {
   async shopTake(shop, ref) { if (!(shop === 'gamejolt' && /^\d+$/.test(ref)) && !(shop === 'itch' && /^https:\/\//.test(ref))) throw new Error('This game can’t be added from here.'); const id = await online.take(shop as 'gamejolt' | 'itch', ref); void fetchCovers(); return id },
   async shopLeft(shop, moved) { if (moved) online.visited(shop) },
   async fetchClear(id) { shops.act(id) },
-  chatOpen: (id) => online.chats.enter(String(id)),
+  chatOpen: async (id) => online.chats.enter(String(id)),
   async chatClose(id) { online.chats.hide(id && String(id)) },
   chatOlder: (id) => online.chats.older(String(id)),
   chatSend: (id, text) => online.chats.say(String(id), String(text)),
@@ -839,6 +860,45 @@ const handlers: Handlers = {
   async batteryRefresh() { await batteries.refresh() },
   async signIn(id, v) { await online.signIn(id, v); rate() },
   signOut: (id) => online.signOut(id),
+  async protonDb(id) { const g = LINUX ? library.games.get(id) : undefined, app = g && !g.emu ? steamIdOf(g) : undefined; return app ? protonDb.of(app) : null },
+  async linuxTools() {
+    if (!LINUX) return { tools: [], emulation: [] }
+    await lookForDecky()
+    const roms = await findRomFolders(env, []), d = device.name || hasGamingMode() || (await isDir(path.join(env.home, 'homebrew'))) ? { ...(await decky(env)), zip: pluginVersion } : undefined
+    return { tools: await launchTools(env), decky: d, emulation: roms.filter((r) => /^(EmuDeck|RetroDECK)$/.test(r.from)).map((r) => ({ name: r.from, path: r.path, added: emus.view().folders.some((f) => f === r.path) })) }
+  },
+  async deckyGet() {
+    if (!LINUX) throw new Error('Decky Loader is for Linux.')
+    if (device.gaming) throw new Error('Decky’s installer only works in Desktop Mode. Press the Steam button, choose Power, then Switch to Desktop, and open the launcher there.')
+    for (const p of ['zenity', 'jq', 'curl']) if (!(await run('which', [p]).catch(() => ''))) throw new Error(`Decky’s installer needs the program ${p}, which isn’t on this PC.`)
+    const r = await fetchNet(DECKY_SETUP, { signal: AbortSignal.timeout(60_000) }).catch(() => null), text = r?.ok ? await r.text() : ''
+    if (!text.startsWith('#!')) throw new Error('Decky’s installer couldn’t be downloaded. Try again later.')
+    const f = path.join(dataDir, 'tmp', 'decky-installer.sh')
+    await writeAtomic(f, text)
+    await new Promise<void>((ok, no) => { const p = spawn('bash', [f], { env: cleanEnv(), stdio: 'ignore' }); p.once('error', no); p.once('exit', () => ok()) })
+    await fs.rm(f, { force: true })
+    await lookForDecky()
+    if (!(await decky(env)).here) return
+    toast('good', 'Decky Loader is installed. You find it in Gaming Mode, behind the … button.')
+  },
+  async deckyZip() {
+    const to = path.join(env.home, 'Downloads', PLUGIN_ZIP)
+    await fs.mkdir(path.dirname(to), { recursive: true })
+    await writeAtomic(to, await fs.readFile(path.join(pluginDir, 'plugin.zip')))
+    return to
+  },
+  async gridConnect(key) { await gridDb.connect(key ? String(key) : undefined, (p) => askSignIn(win, p, alone() ? stage : undefined)); push() },
+  async gridForget() { await gridDb.forget(); await forgetSignIn(GRIDDB_PARTITION); push() },
+  async gridLook(id, kind, want, words) {
+    const g = game(id), games = await gridDb.games(words?.trim() || g.customTitle || g.title, words?.trim() ? undefined : steamIdOf(g)), at = want ?? games[0]?.id
+    return { games, game: at, pictures: at ? await gridDb.pictures(at, kind === 'hero' ? 'hero' : 'cover') : [] }
+  },
+  async gridUse(id, kind, url) {
+    const g = game(id), b = await gridDb.get(String(url))
+    await covers.setCustom(g, (kind === 'cover' && b.length > 900_000 && smallCover(b)) || b, kind === 'hero' ? 'hero' : 'cover')
+    await library.save()
+    push()
+  },
   rockstarSite: (on) => (on ? online.signInRockstar() : online.signOutRockstar()),
   launchers: () => launchers.view(),
   launcherGet: async (id) => launchers.get(id),
@@ -858,6 +918,36 @@ const handlers: Handlers = {
   download: (id, what) => online.downloads.act(id, what),
   trophies: (id, fresh) => online.trophyList(id, !!fresh),
   profile: () => online.profile(),
+  async setProfile(p) {
+    const s = stored.settings
+    if (typeof p.name === 'string') s.profileName = cleanText(p.name, 32) || undefined
+    if (p.picture === 'none' || online.views().some((a) => a.id === p.picture)) { s.profilePicture = p.picture; await fs.rm(ownPicture(), { force: true }) }
+    s.nameAsked = true
+    await saveStored()
+    push()
+  },
+  async pickPicture() {
+    const f = (await pick({ title: 'Choose your picture', properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'] }] }))[0]
+    if (!f) return
+    const raw = await fs.readFile(f), data = squarePicture(raw) ?? raw
+    if (pictureKind(data) === 'application/octet-stream') throw new Error('The launcher can’t read this picture. PNG and JPG files always work.')
+    if (data.length > 8_000_000) throw new Error('This picture is too large. Choose one below 8 MB.')
+    await writeAtomic(ownPicture(), data)
+    stored.settings.profilePicture = Date.now()
+    stored.settings.nameAsked = true
+    await saveStored()
+    push()
+  },
+  async setDeviceName(name) {
+    // The cloud and the saves hold on to this very object.
+    stored.device.name = cleanText(name, 40) || usualDevice()
+    await saveStored()
+    push()
+  },
+  async power(how) {
+    if (LINUX) return
+    void quitWhenIdle(() => { spawn('shutdown', [how === 'restart' ? '/r' : '/s', '/t', '0'], { detached: true, stdio: 'ignore', windowsHide: true }).on('error', () => {}).unref() })
+  },
   async quit() { void quitWhenIdle() },
   async shade(on) { shaded = !!on; paintTitleBar() },
   async updateCheck() { await updater.check(true) },
@@ -898,9 +988,10 @@ function rememberPlace() {
 }
 
 function createWindow() {
-  const big = stored.settings.startFullscreen || device.gaming || process.argv.includes('--fullscreen')
+  // A handheld is used with its controller from the first step on. Windows' own windows can't be.
+  const big = stored.settings.startFullscreen || device.gaming || device.xboxMode || process.argv.includes('--fullscreen')
   win = new BrowserWindow({
-    width: 1240, height: 800, ...(device.gaming ? { x: 0, y: 0, ...screen.getPrimaryDisplay().size } : lastPlace()), minWidth: 860, minHeight: 560, show: false, backgroundColor: BACK[look()], fullscreen: big && (stored.setupDone || device.gaming), title: 'Reborn Game Launcher', icon: iconPath(),
+    width: 1240, height: 800, ...(device.gaming ? { x: 0, y: 0, ...screen.getPrimaryDisplay().size } : lastPlace()), minWidth: 860, minHeight: 560, show: false, backgroundColor: BACK[look()], fullscreen: big && (stored.setupDone || device.gaming || device.handheld), title: 'Reborn Game Launcher', icon: iconPath(),
     titleBarStyle: 'hidden', titleBarOverlay: overlay(),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, webviewTag: true },
   })
@@ -927,7 +1018,7 @@ function createWindow() {
     updater.cancel()
     // Without a desktop there is nothing to come back from.
     if (device.gaming) { e.preventDefault(); void quitWhenIdle(); return }
-    if (stored.settings.closeToTray || runView || bulk || installs.busy || online.downloads.busy || launchers.working || shops.busy) { e.preventDefault(); win?.hide(); syncTray(true) }
+    if ((stored.settings.closeToTray && !desk?.xboxMode()) || runView || bulk || installs.busy || online.downloads.busy || launchers.working || shops.busy) { e.preventDefault(); win?.hide(); syncTray(true) }
   })
   win.on('closed', () => { win = null })
   sentGames = sentFriends = ''
@@ -940,6 +1031,16 @@ function smallCover(b: Buffer): Buffer | null {
   const k = Math.min(1, 720 / height, 720 / width)
   return (k < 1 ? i.resize({ width: Math.round(width * k), height: Math.round(height * k), quality: 'best' }) : i).toJPEG(86)
 }
+/** The middle of a picture, as a square. Other kinds than PNG and JPG are shown as they are. */
+function squarePicture(b: Buffer): Buffer | null {
+  const i = nativeImage.createFromBuffer(b), { width, height } = i.getSize(), n = Math.min(width, height)
+  if (!n) return null
+  const cut = i.crop({ x: Math.round((width - n) / 2), y: Math.round((height - n) / 2), width: n, height: n }), small = n > 384 ? cut.resize({ width: 384, height: 384, quality: 'best' }) : cut
+  return pictureKind(b) === 'image/png' ? small.toPNG() : small.toJPEG(90)
+}
+const ownPicture = () => path.join(dataDir, 'me.img')
+const cleanText = (t: unknown, most: number) => [...String(t).replace(/[\p{C}\s]+/gu, ' ').trim()].slice(0, most).join('').trim()
+const usualDevice = () => (process.env.RGL_DEVICE || os.hostname() || 'This PC') + (portable ? ' (portable)' : '')
 /** Pictures for the launcher's own place in Steam's library. */
 async function steamArt() { const at = path.join(__dirname, '..', 'renderer'), out: { cover?: string; hero?: string } = {}; for (const k of ['cover', 'hero'] as const) { const to = path.join(dataDir, `steam-${k}.jpg`); await fs.writeFile(to, await fs.readFile(path.join(at, `steam-${k}.jpg`))).then(() => { out[k] = to }, () => {}) } return out }
 const iconPath = () => path.join(__dirname, '..', 'renderer', 'icon.png')
@@ -956,16 +1057,18 @@ function syncTray(need = false) {
 }
 
 /** Finishes uploads before closing, so a save is never cut off halfway. */
-async function quitWhenIdle() {
+async function quitWhenIdle(last?: () => void) {
   quitting = true
   win?.hide()
-  await Promise.race([Promise.all([engine?.idle(), online?.stop()]), new Promise((r) => setTimeout(r, 120_000))])
+  await Promise.race([Promise.all([engine?.idle(), online?.stop(), link?.stop()]), new Promise((r) => setTimeout(r, 120_000))])
   await rc?.stop()
+  if (last) { last(); await new Promise((r) => setTimeout(r, 500)) }
   app.exit(0)
 }
 
 async function setLogin(on: boolean) {
-  if (!LINUX) return app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] })
+  // On a handheld it is what the person wants to see first, not something for the tray.
+  if (!LINUX) return app.setLoginItemSettings({ openAtLogin: on, args: device.handheld ? ['--fullscreen'] : ['--hidden'] })
   const f = path.join(env.xdgConfig, 'autostart', 'reborn-game-launcher.desktop')
   if (!on) return fs.rm(f, { force: true })
   await writeAtomic(f, `[Desktop Entry]\nType=Application\nName=Reborn Game Launcher\nExec="${process.env.APPIMAGE || process.execPath}" --hidden\nTerminal=false\n`)
@@ -1011,11 +1114,117 @@ function startGame(id: string) {
   if (!library.games.has(id)) { solo = undefined; toast('bad', 'This game is no longer in your library.'); return }
   ask({ play: id })
 }
+// ---------------------------------------------------------------- the plugin in Decky Loader
+
+const DECKY_SETUP = 'https://github.com/SteamDeckHomebrew/decky-installer/releases/latest/download/user_install_script.sh'
+const pluginDir = path.join(__dirname, '..', 'decky')
+let pluginVersion = '', pluginSum = ''
+const steamIdOf = (g: Game) => g.steamAppId ?? db.find(engineGame(g))?.steam
+const gameMinutes = (g: Game) => Math.round(Math.max(g.playedMinutes ?? 0, g.trackedMinutes, online.minutes(g).minutes))
+const played = (g: Game) => Math.max(g.lastPlayed ?? 0, g.trackedLast ?? 0, online.minutes(g).last ?? 0)
+
+/** The line only opens when there is a plugin that could use it. */
+async function lookForDecky() {
+  if (!pluginVersion) pluginVersion = (await readJson<{ version: string }>(path.join(pluginDir, 'version.json')))?.version ?? ''
+  if (!(await decky(env)).plugin || link) return
+  const l = new DeckLink({ home: env.home, state: linkState, act: linkActs })
+  try {
+    await fs.mkdir(path.join(l.dir, 'art'), { recursive: true, mode: 0o700 })
+    const zip = await fs.readFile(path.join(pluginDir, 'plugin.zip'))
+    pluginSum = createHash('sha256').update(zip).digest('hex')
+    await writeAtomic(path.join(l.dir, PLUGIN_ZIP), zip)
+    for (const k of ['cover', 'hero']) await fs.writeFile(path.join(l.dir, 'art', `steam-${k}.jpg`), await fs.readFile(path.join(__dirname, '..', 'renderer', `steam-${k}.jpg`))).catch(() => {})
+    await l.start()
+    link = l
+  } catch (e) { console.error('decky', errorText(e)) }
+}
+
+/** Small covers for Steam's side menu. */
+const linkArt = new Map<string, string>()
+async function drawLinkArt(l: DeckLink, g: Game) {
+  const key = `${g.id}/${g.cover ?? 0}`
+  linkArt.set(key, '')
+  const i = nativeImage.createFromBuffer(await fs.readFile(covers.file(g.id, 'cover')).catch(() => Buffer.alloc(0)))
+  if (i.isEmpty()) return
+  const name = `${createHash('sha256').update(key).digest('hex').slice(0, 20)}.jpg`
+  await writeAtomic(path.join(l.dir, 'art', name), i.resize({ width: 120, quality: 'good' }).toJPEG(82)).catch(() => {})
+  linkArt.set(key, name)
+  l.changed()
+}
+
+function linkState(): Omit<LinkState, 'v' | 'running'> {
+  const all = [...library.games.values()], here = all.filter((g) => !g.missing && !g.hidden && (!!g.launch || !!g.emu) && played(g)).sort((a, b) => played(b) - played(a)).slice(0, 8)
+  if (link) for (const g of here) if (g.cover && !linkArt.has(`${g.id}/${g.cover}`)) void drawLinkArt(link, g)
+  const heads = new Map(online.chats.heads().map((h) => [h.id, h])), run = runView && library.games.get(runView.gameId)
+  return {
+    version: app.getVersion(), exe: process.env.APPIMAGE || process.execPath, steam: inSteam.id, me: online.me().name,
+    now: runView && run ? { id: run.id, title: run.customTitle || run.title, phase: runView.phase, since: runView.since, note: runView.note } : undefined,
+    games: here.map((g) => ({ id: g.id, title: g.customTitle || g.title, minutes: gameMinutes(g), last: played(g) || undefined, steam: inSteam.games.get(g.id), art: linkArt.get(`${g.id}/${g.cover}`) || undefined })),
+    downloads: online.downloads.view().map((d) => ({ id: d.gameId, title: d.title, status: d.status, share: d.share, speed: d.speed, left: d.left, note: d.message })),
+    cloud: { status: cloud.status, name: providerById(cloud.provider)?.name, last: stored.lastSync, note: cloud.status === 'error' ? cloud.message : undefined },
+    asks: all.filter((g) => !g.missing && engine.summary(engineGame(g)).state === 'conflict').map((g) => ({ id: g.id, title: g.customTitle || g.title })).slice(0, 10),
+    friends: online.friends.map((f) => { const h = heads.get(f.id); return { id: f.id, name: f.name, from: f.from, line: f.state === 'playing' ? `Playing ${f.game ?? 'a game'}` : f.state === 'online' ? 'Online' : f.state === 'away' ? 'Away' : '', playing: f.state === 'playing', unread: h?.unread ?? 0, at: h?.at ?? 0, last: h?.last && (h.mine ? `You: ${h.last}` : h.last), chat: online.chats.view(f.id).how === 'here' } }).filter((f) => f.line || f.unread || f.at).sort((a, b) => Number(b.unread > 0) - Number(a.unread > 0) || Number(b.playing) - Number(a.playing) || b.at - a.at || a.name.localeCompare(b.name)).slice(0, 30),
+    invites: online.chats.notices.filter((n) => Date.now() - n.at < 30 * 60_000).map((n) => ({ id: n.id, friend: n.friend, name: n.name, title: n.title })),
+    plugin: { version: pluginVersion, file: path.join(linkDir(env.home), PLUGIN_ZIP), sha256: pluginSum },
+  }
+}
+function linkChat(id: string): LinkChat {
+  const v = online.chats.view(id), f = online.friends.find((x) => x.id === id)
+  return { id, name: f?.name ?? 'Chat', loading: v.loading, error: v.error, limit: v.limit, messages: v.messages.slice(-30).map((m) => ({ id: m.id, mine: m.mine, text: m.text, at: m.at, state: m.state, invite: m.invite?.title })) }
+}
+const linkActs: LinkHost['act'] = {
+  play(id) { const g = game(String(id)); if (runView) throw new Error(`${library.games.get(runView.gameId)?.title ?? 'Another game'} is still running.`); startGame(g.id) },
+  download(id, what) { if (['pause', 'resume', 'cancel', 'clear', 'first'].includes(what)) return online.downloads.act(String(id), what) },
+  backup: () => backupAll(false),
+  chat(id) { online.chats.glance(String(id)); return linkChat(String(id)) },
+  async say(id, text) { await online.chats.say(String(id), String(text)); return linkChat(String(id)) },
+  async invite(id, yes) { const r = await online.answerInvite(String(id), !!yes); if (yes && !r.joined && r.gameId && !runView) startGame(r.gameId); return { joined: r.joined, started: !r.joined && !!r.gameId } },
+  open(what, id) { ask(what === 'chat' ? { chat: String(id) } : { game: String(id) }) },
+}
+
+// ---------------------------------------------------------------- over a game, on Windows
+
+/** Windows keeps other programs from pushing themselves to the front, which also stops the launcher's own window after a game. */
+async function toFront(w: BrowserWindow) {
+  const d = desk
+  if (!d) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); return }
+  const handle = w.getNativeWindowHandle(), me = Number(handle.length === 8 ? handle.readBigInt64LE() : handle.readInt32LE()), nap = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  await d.nudge()
+  if (w.isMinimized()) w.restore()
+  w.show(); w.focus()
+  await nap(250)
+  if (w.isDestroyed() || d.now() === me || (await d.front(me)) || w.isDestroyed()) return
+  // The second way in: a window that comes back from being minimized gets to the front.
+  w.minimize(); await nap(80); w.restore(); w.focus()
+  await d.front(me)
+}
+
+/** While a game runs: holding LB, RB and View brings the launcher in front of it, and once more brings the game back. */
+function watchCombo() {
+  if (!desk) return
+  const d = desk, combo = new Combo()
+  let game = 0, busy = false
+  const swap = async (w: BrowserWindow) => {
+    if (w.isFocused() && !w.isMinimized()) { await d.nudge(); w.minimize(); await d.front(game); return }
+    game = d.now()
+    const unread = online.chats.heads().find((h) => h.unread)
+    if (unread) ask({ chat: unread.id })
+    await toFront(w)
+  }
+  setInterval(() => {
+    if (busy) return
+    if (runView?.phase !== 'running' || !(stored.settings.overGame ?? device.handheld)) { game = 0; return }
+    if (!combo.see(d.buttons()) || !win || win.isDestroyed()) return
+    busy = true
+    void swap(win).catch((e) => console.error('over the game', errorText(e))).finally(() => { busy = false })
+  }, 120).unref()
+}
+
 /** Valve's ratings for the games that Steam sells, also for copies from other stores. */
 let rating: NodeJS.Timeout | undefined
 const rate = () => {
   clearTimeout(rating)
-  if (LINUX) rating = setTimeout(() => void ratings.look([...library.games.values()].filter((g) => !g.emu).map((g) => g.steamAppId ?? db.find(engineGame(g))?.steam).filter((a): a is string => !!a)).then((n) => { if (n) push(); if (n === null) rate() }).catch(() => {}), 2500)
+  if (LINUX || device.handheld) rating = setTimeout(() => void ratings.look([...library.games.values()].filter((g) => !g.emu).map((g) => g.steamAppId ?? db.find(engineGame(g))?.steam).filter((a): a is string => !!a)).then((n) => { if (n) push(); if (n === null) rate() }).catch(() => {}), 2500)
 }
 
 /** A handheld falls asleep in the middle of everything. */
@@ -1038,7 +1247,7 @@ async function main() {
   const j: Partial<Stored> = { ...(await readJson<Partial<Stored>>(path.join(dataDir, 'settings.json'))), ...(portable && (await readJson<Partial<Stored>>(path.join(pcDir, 'pc.json')))) }
   stored = {
     settings: { ...DEFAULTS, ...j?.settings }, setupDone: j?.setupDone ?? false, cloud: j?.cloud ?? null, lastSync: j?.lastSync, window: j?.window, cloudName: j?.cloudName,
-    device: j?.device ?? { id: randomBytes(3).toString('hex'), name: (process.env.RGL_DEVICE || os.hostname() || 'This PC') + (portable ? ' (portable)' : '') },
+    device: j?.device ?? { id: randomBytes(3).toString('hex'), name: usualDevice() },
   }
   if (tookOver) {
     // Nothing is in the cloud yet, so the folder there can have the new name too.
@@ -1054,6 +1263,13 @@ async function main() {
   // Controllers are the only devices the page may read, and only to show their battery.
   webSession.defaultSession.setDevicePermissionHandler((d) => d.deviceType === 'hid' && !!padModel((d.device as any).vendorId, (d.device as any).productId))
   env = realEnv(app.getPath('documents'))
+  if (!LINUX) {
+    device.name = handheldOf(await readPc(env))
+    device.handheld = !!device.name
+    try { desk = openDesk(tool('koffi', 'koffi.node').replace(/\.node\.exe$/, '.node')) } catch (e) { console.error('desk', errorText(e)) }
+    device.xboxMode = desk?.xboxMode() || undefined
+    if (device.handheld && !j?.settings) stored.settings.startFullscreen = true
+  }
   if (tookOver && stored.settings.openAtLogin) await setLogin(true).catch(() => {})
   const key = await secret()
   rc = new Rclone(process.env.RGL_RCLONE || tool('rclone', 'rclone'), path.join(pcDir, 'rclone.conf'), key)
@@ -1068,6 +1284,8 @@ async function main() {
   covers = new Covers(path.join(dataDir, 'covers'), fetchNet, (g) => db.find(engineGame(g))?.steam, async (g) => (g.source === 'gog' ? online.gog.art(g.sourceId) : { hero: g.heroUrl }), smallCover)
   ratings = new Ratings(path.join(dataDir, 'deck.json'), fetchNet)
   await ratings.init()
+  protonDb = new ProtonDb(path.join(dataDir, 'protondb.json'), fetchNet)
+  await protonDb.init()
   if (LINUX) shortcuts = new Shortcuts({ env, exe: process.env.APPIMAGE || process.execPath, running: () => (device.gaming ? Promise.resolve(true) : steamRuns(linuxProcesses, env)), open: (u) => tellSteam(u, () => shell.openExternal(u)) })
   pictures = new WebPictures(path.join(dataDir, 'art', 'web'), fetchNet)
   emus = new Emulators({ dir: dataDir, env, library, fetch: fetchNet })
@@ -1094,14 +1312,15 @@ async function main() {
     dir: dataDir, pcDir, env, library, seven, secret: key, device: stored.device, fetch: fetchNet, tool, worker: path.join(__dirname, 'hash-worker.cjs'), wasm: path.join(__dirname, 'rahash.wasm'),
     pageFetch: (partition) => { const s = webSession.fromPartition(partition); s.setUserAgent(plainAgent(s.getUserAgent())); return (url, init) => s.fetch(url, init as RequestInit) as unknown as Promise<Response> },
     cookie: async (partition, url, name) => (await webSession.fromPartition(partition).cookies.get({ url, name }))[0]?.value,
-    ask: (p) => askSignIn(win, p, alone() ? stage : undefined), forget: forgetSignIn, keep: keepSignIn, openUrl, installer: addSetup, drives: LINUX ? otherDrives : undefined, inPrefix: LINUX ? runInOwnPrefix : undefined, shared: LINUX ? sharedPrefixes : undefined, settings: () => stored.settings, saveSettings: saveStored, defaultFolder: gamesDir(),
+    ask: (p) => askSignIn(win, p, alone() ? stage : undefined), forget: forgetSignIn, keep: keepSignIn, openUrl, installer: addSetup, drives: LINUX ? otherDrives : () => windowsDrives(env.home, isDir), inPrefix: LINUX ? runInOwnPrefix : undefined, shared: LINUX ? sharedPrefixes : undefined, settings: () => stored.settings, saveSettings: saveStored, defaultFolder: gamesDir(),
     visible: () => !!win?.isVisible() && !win.isMinimized(), changed: push, rescan,
     inFront: () => !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && (win.isFocused() || BrowserWindow.getFocusedWindow() === win) && runView?.phase !== 'running',
-    chat: (id) => { if (win && !win.isDestroyed()) win.webContents.send('chat', online.chats.view(id)) },
+    chat: (id) => { if (win && !win.isDestroyed()) win.webContents.send('chat', online.chats.view(id)); if (link?.heard) link.chat(linkChat(id)) },
     notify(f, text) {
       const near = !!win?.isFocused() && runView?.phase !== 'running'
       if (near) return toast('info', `${f.name}: ${text}`)
-      if (device.gaming || !Notification.isSupported()) return
+      if (device.gaming) return void link?.note({ title: f.name, text, kind: /^Invites you to /.test(text) ? 'invite' : 'chat', friend: f.id })
+      if (!Notification.isSupported()) return
       const n = new Notification({ title: f.name, body: text, icon: iconPath() })
       n.on('click', () => { show(); ask({ chat: f.id }) })
       n.show()
@@ -1111,6 +1330,7 @@ async function main() {
     arrived(g) { void fetchCovers(); void refreshLinux().then(push); void mods.match([...library.games.values()].filter((x) => !x.emu && !x.missing)).catch(() => {}); void engine.refreshAll().catch(() => {}); push(); void g },
   })
   await online.init()
+  gridDb = new GridDb(online.vault, fetchNet)
   const releases = new Releases(fetchNet)
   mods = new Mods({ dir: dataDir, pcDir, env, seven, releases, fetch: fetchNet, changed: push })
   await mods.init()
@@ -1147,6 +1367,7 @@ async function main() {
   protocol.handle('art', async (req) => {
     const u = new URL(req.url)
     if (u.hostname === 'web') { const p = await pictures.get(decodeURIComponent(u.pathname.slice(1))); return p ? new Response(new Uint8Array(p.data), { headers: { 'Content-Type': p.type, 'Cache-Control': 'max-age=86400' } }) : new Response('', { status: 404 }) }
+    if (u.hostname === 'me') { const b = await fs.readFile(ownPicture()).catch(() => null); return b ? new Response(new Uint8Array(b), { headers: { 'Content-Type': pictureKind(b), 'Cache-Control': 'max-age=31536000' } }) : new Response('', { status: 404 }) }
     const kind = u.hostname === 'hero' ? 'hero' : 'cover'
     const id = decodeURIComponent(u.pathname.slice(1))
     const g = library.games.get(id)
@@ -1165,6 +1386,7 @@ async function main() {
   }
   createWindow()
   watchPower()
+  watchCombo()
   batteries.start()
   syncTray()
   nativeTheme.on('updated', paintTitleBar)
@@ -1177,6 +1399,9 @@ async function main() {
   await emus.init().catch(() => {})
   await refreshLinux()
   if (shortcuts) inSteam = await shortcuts.have().catch(() => inSteam)
+  if (LINUX) { await lookForDecky(); setInterval(() => void lookForDecky(), 60_000).unref() }
+  const wish = LINUX && !solo ? await new DeckLink({ home: env.home, state: linkState, act: linkActs }).wish() : undefined
+  if (wish && stored.setupDone) { while (win?.webContents.isLoading()) await new Promise((r) => setTimeout(r, 200)); setTimeout(() => startGame(wish), 600) }
   if (solo) { while (win?.webContents.isLoading()) await new Promise((r) => setTimeout(r, 200)); if (stored.setupDone) setTimeout(() => startGame(solo!), 600) }
   const connected = stored.cloud ? useCloud(stored.cloud, false) : undefined
   push()

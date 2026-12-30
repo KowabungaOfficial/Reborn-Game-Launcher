@@ -1,0 +1,11 @@
+{
+  "name": "Reborn Game Launcher",
+  "author": "KowabungaOfficial",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["library", "launcher", "cloud saves", "chat"],
+    "description": "Your games from every store, their downloads and saves, and your chats, without leaving the game you play.",
+    "image": "https://raw.githubusercontent.com/KowabungaOfficial/Reborn-Game-Launcher/main/docs/screenshots/fullscreen.jpg"
+  }
+}

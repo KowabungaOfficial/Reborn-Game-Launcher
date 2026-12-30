@@ -245,7 +245,10 @@ export class Online {
   }
   me(): MeView {
     const all = this.views().filter((a) => a.user && !BY_APP.includes(a.id)), a = all.find((x) => x.id === this.h.settings().profileFrom) ?? all[0]
-    return { name: a?.user ?? this.h.env.user, avatar: a?.avatar, from: a?.id, playing: this.playing?.title, since: this.playing?.since }
+    // Never the name of the Windows or Linux account: that is often a person's real one.
+    const { profileName, profilePicture: pic } = this.h.settings(), usual = a?.user ?? 'Player'
+    const avatar = typeof pic === 'number' ? `art://me/${pic}` : pic === 'none' ? undefined : ((pic && all.find((x) => x.id === pic)) || a)?.avatar
+    return { name: profileName || usual, usual, avatar, from: a?.id, playing: this.playing?.title, since: this.playing?.since }
   }
 
   /** Rockstar's site has the friends and the achievements, its launcher has the games. */

@@ -16,6 +16,8 @@
     "dist:linux": "node scripts/tools.mjs linux && node scripts/build.mjs && electron-builder --linux --x64 --publish never && node scripts/portable.mjs linux"
   },
   "devDependencies": {
+    "@decky/api": "^1.2.0",
+    "@decky/ui": "^5.0.4",
     "@fontsource/geist": "^5.3.1",
     "@types/node": "^26.6.12",
     "@types/picomatch": "^4.0.3",

@@ -34,7 +34,8 @@ export function PadKeys() {
   const [el, setEl] = useState<HTMLInputElement | HTMLTextAreaElement>(), [, again] = useState(0)
   useEffect(() => { setTyping((e) => setEl(e)); return () => setTyping(undefined) }, [])
   if (!el) return null
-  const close = () => { setEl(undefined); setTimeout(() => el.focus({ focusVisible: true } as FocusOptions)) }, set = (v: string) => { put(el, v); again((n) => n + 1) }
+  // The field only takes the focus once the keys are gone.
+  const close = () => { setEl(undefined); setTimeout(() => { if (el.isConnected) el.focus({ focusVisible: true } as FocusOptions) }, 60) }, set = (v: string) => { put(el, v); again((n) => n + 1) }
   return <ScreenKeys done={el instanceof HTMLTextAreaElement ? 'Send' : 'Done'} t={{
     label: el.placeholder || el.getAttribute('aria-label') || el.closest('label')?.querySelector('span')?.textContent || 'Type something', secret: el.type === 'password', value: el.value, add: (c) => set(el.value + c), erase: () => set([...el.value].slice(0, -1).join('')), close,
     enter: () => { if (el instanceof HTMLTextAreaElement) el.form?.requestSubmit(); else { el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); el.dispatchEvent(new FocusEvent('focusout', { bubbles: true })) } close() },

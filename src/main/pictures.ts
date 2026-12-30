@@ -5,7 +5,7 @@ import { list, writeAtomic } from './fsx'
 import type { Fetch } from './saves/manifest'
 
 /** Only pictures of the services that the launcher shows: friends and achievements. */
-const HOSTS = /(^|\.)(steamstatic\.com|akamaihd\.net|gog\.com|gog-statics\.com|epicgames\.com|unrealengine\.com|epicgamescdn\.com|retroachievements\.org|xboxlive\.com|xboxservices\.com|microsoft\.com|ea\.com|origin\.com|ubi\.com|ubisoft\.com|akamaized\.net|gjcdn\.net|gravatar\.com|itch\.zone|rsg\.sc|rockstargames\.com|blizzard\.com|battle\.net|worldofwarcraft\.com|communitydragon\.org)$/
+const HOSTS = /(^|\.)(steamstatic\.com|akamaihd\.net|gog\.com|gog-statics\.com|epicgames\.com|unrealengine\.com|epicgamescdn\.com|retroachievements\.org|xboxlive\.com|xboxservices\.com|microsoft\.com|ea\.com|origin\.com|ubi\.com|ubisoft\.com|akamaized\.net|gjcdn\.net|gravatar\.com|itch\.zone|rsg\.sc|rockstargames\.com|blizzard\.com|battle\.net|worldofwarcraft\.com|communitydragon\.org|steamgriddb\.com)$/
 const KEEP = 60 * 86_400_000
 
 /** Small pictures from the web, kept so that they are there without a connection too. */
@@ -44,7 +44,7 @@ export class WebPictures {
   }
 }
 
-function kind(b: Buffer): string {
+export function kind(b: Buffer): string {
   if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg'
   if (b.toString('latin1', 1, 4) === 'PNG') return 'image/png'
   if (b.toString('latin1', 0, 3) === 'GIF') return 'image/gif'

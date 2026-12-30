@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { AccountId, FriendView } from '../../shared/types'
-import { ago, useTick, useUi, web } from '../lib'
-import { Icon, Pop } from './bits'
+import { ago, api, useTick, useUi, web } from '../lib'
+import { Dialog, Icon, Pop } from './bits'
 
 /** Who they are, or the first letters of the name when there is no picture. */
 export function Avatar({ name, src, state, size }: { name: string; src?: string; state?: FriendView['state']; size?: 'big' | 'small' }) {
@@ -21,18 +21,59 @@ export function useMe() {
   return { ...s.me, signed, state: (s.me.playing ? 'playing' : signed ? 'online' : 'offline') as FriendView['state'], line: s.me.playing ? `Playing ${s.me.playing}` : signed ? 'Online' : 'Add your accounts' }
 }
 
+/** What the launcher calls you, and your picture. Everything counts right away. */
+export function ProfileForm({ first }: { first?: boolean }) {
+  const { s, fail } = useUi()
+  const me = useMe(), st = s.settings, own = st.profileName ?? ''
+  const [name, setName] = useState(own)
+  useEffect(() => setName(own), [own])
+  const save = (n = name) => { if (n.trim() !== own) void api.setProfile({ name: n }).catch(fail) }
+  // The names and pictures of the accounts, each only once.
+  const named = s.accounts.filter((a, i, all) => a.user && all.findIndex((x) => x.user === a.user) === i), faces = s.accounts.filter((a) => a.user && a.avatar)
+  const pic = st.profilePicture, chosen = typeof pic === 'number' ? 'own' : pic === 'none' ? 'none' : faces.find((a) => a.avatar === s.me.avatar)?.id
+  return <>
+    <div className="profile-form">
+      <Avatar name={name.trim() || s.me.usual} src={me.avatar} size="big" />
+      <label className="field"><span>Name</span><input autoFocus={first} data-first={first ? '' : undefined} spellCheck={false} autoComplete="off" maxLength={32} placeholder={s.me.usual} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => save()} onKeyDown={(e) => { if (e.key === 'Enter') { save(); if (!document.documentElement.hasAttribute('data-big')) e.currentTarget.blur() } }} /></label>
+    </div>
+    {named.some((a) => a.user !== own) && <div className="name-picks">{named.map((a) => <button key={a.id} className="secondary" aria-pressed={(own || s.me.usual) === a.user} onClick={() => { setName(a.user!); save(a.user!) }}>{a.user}<small>{a.name}</small></button>)}</div>}
+    <p className="quiet-note">Only this launcher shows it. Your friends see the name of your account in each store.</p>
+    <h3>Picture</h3>
+    <div className="faces">
+      {faces.map((a) => <button key={a.id} className="face" aria-pressed={chosen === a.id} aria-label={`The picture from ${a.name}`} title={`From ${a.name}`} onClick={() => void api.setProfile({ picture: a.id }).catch(fail)}><Avatar name={a.user!} src={a.avatar} size="big" /></button>)}
+      <button className="face" aria-pressed={chosen === 'none' || (!me.avatar && !faces.length)} aria-label="No picture, only letters" title="No picture" onClick={() => void api.setProfile({ picture: 'none' }).catch(fail)}><Avatar name={name.trim() || s.me.usual} size="big" /></button>
+      <button className="secondary" onClick={() => void api.pickPicture().catch(fail)}>{chosen === 'own' ? 'Choose another picture' : 'Choose a picture'}</button>
+    </div>
+  </>
+}
+
+export function ProfileDialog({ onClose }: { onClose(): void }) {
+  return <Dialog title="Your name and picture" onClose={onClose} actions={<button className="primary" onClick={onClose}>Done</button>}>
+    <ProfileForm first />
+    <p className="quiet-note">You can change both at any time under Settings, Profile.</p>
+  </Dialog>
+}
+
+/** Stands under the name, once: whoever used it finds name and picture in the settings afterwards. */
+export function NameButton({ big }: { big?: boolean }) {
+  const { s, fail, editProfile } = useUi()
+  if (s.settings.nameAsked) return null
+  return <button className={big ? 'name-once big' : 'name-once'} tabIndex={big ? -1 : undefined} onClick={() => { void api.setSettings({ nameAsked: true }).catch(fail); editProfile() }}><Icon name="pen" />Change name</button>
+}
+
 /** Your name with what you play below it. Opens the list of friends. */
 export function MeChip({ short }: { short?: boolean }) {
   const { s } = useUi()
-  const me = useMe(), playing = s.friends.filter((f) => f.state === 'playing').length, unread = s.chats.reduce((n, c) => n + c.unread, 0)
+  const me = useMe(), once = !s.settings.nameAsked && !short, playing = s.friends.filter((f) => f.state === 'playing').length, unread = s.chats.reduce((n, c) => n + c.unread, 0)
   return (
-    <Pop icon="people" label="Friends" className="people" face={(open, flip) => (
-      <button type="button" className={`me${open ? ' on' : ''}${short ? ' short' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-label={`${me.name}, ${me.line}. Friends${playing ? `, ${playing} playing` : ''}${unread ? `, ${unread} unread` : ''}`} data-tip={short ? `${me.name}, ${me.line.toLowerCase()}` : undefined} onClick={flip}>
+    <Pop icon="people" label="Friends" className="people" face={(open, flip) => <>
+      <button type="button" className={`me${once ? ' once' : ''}${open ? ' on' : ''}${short ? ' short' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-label={`${me.name}, ${me.line}. Friends${playing ? `, ${playing} playing` : ''}${unread ? `, ${unread} unread` : ''}`} data-tip={short ? `${me.name}, ${me.line.toLowerCase()}` : undefined} onClick={flip}>
         <Avatar name={me.name} src={me.avatar} state={me.state} />
         <span className="me-text"><b>{me.name}</b><small className={me.playing ? 'good' : ''}>{me.line}</small></span>
         {unread ? <span className="badge unread" title={`${unread} unread ${unread === 1 ? 'message' : 'messages'}`}>{unread}</span> : !!playing && <span className="badge" title={`${playing} ${playing === 1 ? 'friend is' : 'friends are'} playing`}>{playing}</span>}
       </button>
-    )}>{(close) => <Friends close={close} />}</Pop>
+      {once && <NameButton />}
+    </>}>{(close) => <Friends close={close} />}</Pop>
   )
 }
 
