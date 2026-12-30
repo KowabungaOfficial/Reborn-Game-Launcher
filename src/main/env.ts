@@ -34,6 +34,9 @@ export function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv 
     const rest = e[k]?.split(':').filter((p) => p && !p.startsWith(app)).join(':')
     if (rest) e[k] = rest; else delete e[k]
   }
+  // Steam puts its overlay into everything that it starts. It belongs into games of its own, and stops some others from starting.
+  const pre = e.LD_PRELOAD?.split(/[: ]/).filter((p) => p && !p.includes('gameoverlayrenderer')).join(':')
+  if (pre) e.LD_PRELOAD = pre; else delete e.LD_PRELOAD
   for (const k of ['APPDIR', 'APPIMAGE', 'ARGV0', 'OWD', 'ELECTRON_RUN_AS_NODE', 'CHROME_DESKTOP']) delete e[k]
   return { ...e, ...extra }
 }

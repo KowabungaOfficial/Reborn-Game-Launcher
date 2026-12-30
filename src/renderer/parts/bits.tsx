@@ -8,6 +8,12 @@ const PATHS = {
   plus: 'M12 5v14M5 12h14',
   down: 'm6 9 6 6 6-6',
   back: 'm14 6-6 6 6 6',
+  forward: 'm10 6 6 6-6 6',
+  reload: 'M18.500 9.500A7 7 0 1 0 19 13M18.800 5v4.600h-4.600',
+  home: 'm4 11.500 8-7 8 7M6.500 9.800V19h11V9.800',
+  shop: 'M6 8.500h12l1 11H5l1-11ZM9 10.500V8a3 3 0 0 1 6 0v2.500',
+  globe: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM4.300 12h15.400M12 4c2.100 2.200 3.100 4.900 3.100 8s-1 5.800-3.100 8c-2.100-2.200-3.100-4.900-3.100-8s1-5.800 3.100-8Z',
+  copy: 'M9 9h10v11H9zM15 9V4H5v11h4',
   check: 'm5 12.500 4.500 4.500L19 7.500',
   star: 'm12 4 2.500 5.100 5.600.8-4 4 .9 5.600-5-2.700-5 2.700.9-5.600-4-4 5.600-.8L12 4Z',
   folder: 'M4 7.500V18a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1h-7L10 6H5a1 1 0 0 0-1 1.500Z',
@@ -42,6 +48,8 @@ const PATHS = {
   people: 'M9 11.500a3.200 3.200 0 1 0 0-6.400 3.200 3.200 0 0 0 0 6.400ZM3.500 19c.3-3 2.500-4.700 5.500-4.700s5.200 1.700 5.500 4.700M15.500 5.500a3 3 0 0 1 0 5.700M17 14.600c2 .5 3.300 2 3.500 4.400',
   pause: 'M8.500 6v12M15.500 6v12',
   power: 'M12 4v7.500M7.500 6.800a7 7 0 1 0 9 0',
+  chat: 'M5.500 5h13A1.500 1.500 0 0 1 20 6.500v8a1.500 1.500 0 0 1-1.500 1.500H12l-4.500 3.800V16h-2A1.500 1.500 0 0 1 4 14.500v-8A1.500 1.500 0 0 1 5.500 5ZM8.500 9h7M8.500 12h4.500',
+  send: 'M5 12h13M12.500 6.500 18 12l-5.500 5.500',
   alert: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 4v4.500M12 15.800h.01',
 }
 export type IconName = keyof typeof PATHS
@@ -123,7 +131,7 @@ export function Switch({ on, onChange, label, help, disabled }: { on: boolean; o
 let dialogs = 0
 export function Dialog({ title, children, onClose, wide, actions }: { title: string; children: ReactNode; onClose?(): void; wide?: boolean; actions?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => { const d = ref.current!; if (!d.open) { d.showModal(); if (!d.querySelector('[autofocus]')) d.focus() } return () => d.close() }, [])
+  useEffect(() => { const d = ref.current!; if (!d.open) { d.showModal(); (d.querySelector<HTMLElement>('[data-first]:not(:disabled)') ?? d).focus({ focusVisible: document.documentElement.hasAttribute('data-big') || undefined } as FocusOptions) } return () => d.close() }, [])
   // The window's own buttons sit above the page, so they are dimmed separately.
   useEffect(() => { if (++dialogs === 1) void window.api.shade(true); return () => { if (--dialogs === 0) void window.api.shade(false) } }, [])
   return (

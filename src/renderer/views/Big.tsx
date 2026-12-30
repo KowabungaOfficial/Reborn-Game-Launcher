@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { GameView } from '../../shared/types'
-import { api, byText, fromKey, fromName, played, sourceName, sourcesOf, useTick, useUi, useWindow, type Have } from '../lib'
+import { api, type Route, byText, fromKey, fromName, played, sourceName, sourcesOf, useTick, useUi, useWindow, type Have } from '../lib'
 import { steer, useGamepad, type Brand, type Press } from '../gamepad'
 import { Batteries } from '../parts/Batteries'
 import { downloadOf, DownloadList, Meter, progressLine, shortLine } from '../parts/downloads'
@@ -8,6 +8,10 @@ import { Avatar, Friends, useMe } from '../parts/people'
 import { Cover, Icon, saveLine } from '../parts/bits'
 import { GamePage } from './Game'
 import { Profile } from './Profile'
+import { BigShops, type BigShopsPad, type ShopMode } from './BigShops'
+import { BigChat, type BigChatPad } from './BigChat'
+import { Saves } from './Saves'
+import { SettingsPage } from './Settings'
 
 type Tab = 'all' | 'favorites' | 'most' | 'recent'
 const TABS: { id: Tab; label: string; by: string; way: 'up' | 'down' }[] = [{ id: 'all', label: 'All', by: 'Name', way: 'up' }, { id: 'favorites', label: 'Favorites', by: 'Name', way: 'up' }, { id: 'most', label: 'Most played', by: 'Time played', way: 'down' }, { id: 'recent', label: 'Recently played', by: 'Last played', way: 'down' }]
@@ -15,11 +19,14 @@ const LETTERS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#']
 const letterOf = (t: string) => { const c = t.normalize('NFD')[0]?.toUpperCase() ?? '#'; return /[A-Z]/.test(c) ? c : '#' }
 /** The launcher's order, so that numbers come last like on the strip of letters. */
 const byName = (a: GameView, b: GameView) => Number(letterOf(a.title) === '#') - Number(letterOf(b.title) === '#') || byText(a.title, b.title)
-type Layer = 'details' | 'options' | 'search' | 'filter' | 'menu' | 'show' | 'friends' | 'downloads' | 'profile'
+type Layer = 'details' | 'options' | 'search' | 'filter' | 'menu' | 'show' | 'friends' | 'downloads' | 'profile' | 'stores' | 'chat' | 'settings' | 'saves' | 'add'
+
+/** Friends from these can only be written to in their store's own app. */
+const APPS_ONLY = /^(ea|ubisoft|rockstar):/
 
 /** The view for a TV, a handheld or a controller. */
-export function Big() {
-  const { s, play, fail, go } = useUi()
+export function Big({ route }: { route: Route }) {
+  const { s, play, fail, addGames } = useUi()
   const [tab, setTab] = useState<Tab>('all')
   const [from, setFrom] = useState('all')
   const [have, setHave] = useState<Have>('all')
@@ -33,13 +40,25 @@ export function Big() {
   const root = useRef<HTMLDivElement>(null)
   const layerRef = useRef<HTMLDivElement>(null)
   const column = useRef<number>(undefined)
+  const shops = useRef<BigShopsPad>(null), [shopMode, setShopMode] = useState<ShopMode>('list')
+  const talk = useRef<BigChatPad>(null), [friend, setFriend] = useState<string>(), [section, setSection] = useState<string>(), unread = s.chats.reduce((n, c) => n + c.unread, 0)
+  const chat = (id?: string) => { setFriend(id); setLayer('chat') }
+  // Links on the pages inside lead to other pages. All of them have a place in this view too.
+  const came = useRef(false)
+  useEffect(() => {
+    if (!came.current) { came.current = true; if (route.page !== 'chat') return }
+    if (route.page === 'chat') chat(route.friend)
+    else if (route.page === 'game') show(route.id)
+    else if (route.page === 'settings') { setSection(route.section); setLayer('settings') } else if (route.page === 'stores') { if (route.store) localStorage.setItem('shop', route.store); setShopMode('page'); setLayer('stores') } else if (route.page === 'saves' || route.page === 'profile') setLayer(route.page)
+    else setLayer(undefined)
+  }, [route])
   useTick(20_000)
   const quiet = useIdlePointer()
 
   const here = s.games.filter((g) => !g.missing && !g.hidden)
   const games = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-    const list = here.filter((g) => (have === 'all' || g.away === (have === 'away')) && (from === 'all' || fromKey(g) === from) && (tab === 'favorites' ? g.favorite : tab === 'most' ? g.minutes > 0 : tab === 'recent' ? !!g.lastPlayed : true) && words.every((w) => g.title.toLowerCase().includes(w)))
+    const list = here.filter((g) => (have === 'all' || g.away === (have === 'away')) && (from === 'all' || (from === 'deck' ? g.deck === 'verified' || g.deck === 'playable' : fromKey(g) === from)) && (tab === 'favorites' ? g.favorite : tab === 'most' ? g.minutes > 0 : tab === 'recent' ? !!g.lastPlayed : true) && words.every((w) => g.title.toLowerCase().includes(w)))
     return list.sort(tab === 'most' ? (a, b) => b.minutes - a.minutes || byName(a, b) : tab === 'recent' ? (a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0) || byName(a, b) : byName)
   }, [s.games, tab, from, query, have])
   const at = Math.max(0, games.findIndex((g) => g.id === sel)), g = games[at] as GameView | undefined
@@ -65,8 +84,10 @@ export function Big() {
   }
 
   const press = (p: Press) => {
-    const dialog = document.querySelector('dialog[open]')
+    const dialog = [...document.querySelectorAll('dialog[open]')].at(-1)
     if (dialog) return steer(dialog, p, () => dialog.dispatchEvent(new Event('cancel', { cancelable: true })))
+    if (layer === 'stores') return shops.current?.press(p)
+    if (layer === 'chat') return talk.current?.press(p)
     if (layer && layerRef.current) {
       if (layer === 'search') { if (p === 'x') return setQuery((q) => q.slice(0, -1)); if (p === 'y') return setQuery((q) => (q ? `${q} ` : q)); if (p === 'start') return setLayer(undefined) }
       if (layer === 'details' && p === 'x' && g) return play(g.id)
@@ -100,23 +121,21 @@ export function Big() {
     else if (p === 'back') setLayer('menu')
     else if (p === 'b') { if (query) setQuery(''); else if (from !== 'all') setFrom('all'); else if (have !== 'all') setHave('all'); else setLayer('menu') }
   }
-  const brand = useGamepad(true, press)
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]') || e.ctrlKey || e.altKey || e.metaKey) return
-      const typing = e.target instanceof HTMLInputElement
-      if (layer) {
-        if (e.key === 'Escape') { e.preventDefault(); setLayer(undefined) } else if (!typing && e.key.startsWith('Arrow') && layerRef.current && !(e.target as HTMLElement).matches('[role=combobox]')) { e.preventDefault(); press(e.key.slice(5).toLowerCase() as Press) }
-        return
-      }
-      const key = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'x', i: 'a', o: 'start', s: 'y', f: 'r3', q: 'lb', e: 'rb', PageUp: 'lt', PageDown: 'rt', Escape: 'b' }[e.key.length === 1 ? e.key.toLowerCase() : e.key] as Press | undefined
-      if (key) { e.preventDefault(); press(key) }
+  const brand = useGamepad(true, press, s.device.gaming)
+  // Registered once: a listener that is exchanged while a key goes down would miss that key.
+  const onKey = useRef<(e: KeyboardEvent) => void>(() => {})
+  onKey.current = (e) => {
+    if (document.querySelector('dialog[open]') || e.ctrlKey || e.altKey || e.metaKey) return
+    const typing = e.target instanceof HTMLInputElement
+    if (layer) {
+      if (e.key === 'Escape') { e.preventDefault(); if (layer === 'stores' && shopMode === 'words') setShopMode('page'); else setLayer(undefined) } else if (!typing && e.key.startsWith('Arrow') && layerRef.current && !(e.target as HTMLElement).matches('[role=combobox]')) { e.preventDefault(); press(e.key.slice(5).toLowerCase() as Press) }
+      return
     }
-    addEventListener('keydown', h)
-    return () => removeEventListener('keydown', h)
-  })
+    const key = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'x', i: 'a', o: 'start', s: 'y', f: 'r3', q: 'lb', e: 'rb', PageUp: 'lt', PageDown: 'rt', Escape: 'b' }[e.key.length === 1 ? e.key.toLowerCase() : e.key] as Press | undefined
+    if (key) { e.preventDefault(); press(key) }
+  }
+  useEffect(() => { const h = (e: KeyboardEvent) => onKey.current(e); addEventListener('keydown', h); return () => removeEventListener('keydown', h) }, [])
 
-  const leave = (then?: () => void) => { void api.fullscreen(false).catch(fail); then?.() }
   const show = (id: string) => { setQuery(''); setFrom('all'); setHave('all'); setSel(id); setLayer('details') }
   const update = (p: Parameters<typeof api.updateGame>[1]) => { if (g) void api.updateGame(g.id, p).catch(fail); setLayer(undefined) }
   const hint = (p: Press, label: string) => <button className="hint" tabIndex={-1} onClick={() => press(p)}><Glyph p={p} brand={brand} />{label}</button>
@@ -126,13 +145,13 @@ export function Big() {
     <div className={`tv${quiet ? ' quiet' : ''}`} ref={root}>
       <Backdrop g={g} />
       <header className="big-bar">
-        <button className="big-me" tabIndex={-1} aria-label={`${me.name}, ${me.line}. Friends`} onClick={() => setLayer('friends')}><Avatar name={me.name} src={me.avatar} state={me.state} /><span><b>{me.name}</b><small className={me.playing ? 'good' : ''}>{me.line}</small></span></button>
+        <button className="big-me" tabIndex={-1} aria-label={`${me.name}, ${me.line}. Friends${unread ? `, ${unread} unread` : ''}`} onClick={() => setLayer('friends')}>{!!unread && <i className="badge unread">{unread}</i>}<Avatar name={me.name} src={me.avatar} state={me.state} /><span><b>{me.name}</b><small className={me.playing ? 'good' : ''}>{me.line}</small></span></button>
         <Clock />
         <div className="big-end"><Batteries big /><button className="tool" tabIndex={-1} aria-label={waiting ? `Menu, ${waiting} waiting` : 'Menu'} onClick={() => setLayer('menu')}><Icon name="more" />{!!waiting && <span className="badge">{waiting}</span>}</button></div>
       </header>
 
       <main className="big-main" aria-hidden={!!layer && layer !== 'search'}>
-        <h1>Library <span>({games.length})</span><i />{query ? <em>Search: {query}</em> : <em>Sorting: {now.by} <Icon name={now.way} /></em>}<i /><button ref={drop} className="drop" tabIndex={-1} aria-haspopup="menu" aria-expanded={layer === 'show'} aria-label={`Show: ${now.label}`} onClick={() => { setHead(true); setLayer('show') }}>{now.label}<Icon name="down" /></button>{from !== 'all' && <em>From: {sourceName(from)}</em>}{have !== 'all' && <em>{have === 'here' ? 'Installed' : 'Not installed'}</em>}</h1>
+        <h1>Library <span>({games.length})</span><i />{query ? <em>Search: {query}</em> : <em>Sorting: {now.by} <Icon name={now.way} /></em>}<i /><button ref={drop} className="drop" tabIndex={-1} aria-haspopup="menu" aria-expanded={layer === 'show'} aria-label={`Show: ${now.label}`} onClick={() => { setHead(true); setLayer('show') }}>{now.label}<Icon name="down" /></button>{from !== 'all' && <em>{from === 'deck' ? 'Good on Steam Deck' : `From: ${sourceName(from)}`}</em>}{have !== 'all' && <em>{have === 'here' ? 'Installed' : 'Not installed'}</em>}</h1>
         {games.length ? <ul className="big-grid grid windowed" ref={ul} style={part.style}>{games.slice(part.from, part.to).map((x) => (
           <li key={x.id} className={x.away ? 'tile away' : 'tile'}><div className="frame">
             <button className="tile-open" data-chosen={(x.id === g?.id) || undefined} data-dim={head || undefined} aria-pressed={x.id === g?.id} aria-label={`${x.title}, ${played(x.minutes, x.lastPlayed)}`} tabIndex={x.id === g?.id ? 0 : -1} onClick={() => { setHead(false); if (x.id === g?.id) setLayer('details'); else setSel(x.id) }} onDoubleClick={() => play(x.id)}><Cover g={x} />{downloadOf(s.downloads, x.id) && <span className="tile-meter"><Meter d={downloadOf(s.downloads, x.id)!} /></span>}</button>
@@ -142,7 +161,9 @@ export function Big() {
       </main>
 
       <footer className="big-hints">
-        {head && !layer ? <>{hint(brand ? 'a' : 'x', 'Open')}{hint('b', 'Back')}<span className="grow" /><span className="hint"><Glyph p="lb" brand={brand} /><Glyph p="rb" brand={brand} />Switch list</span></>
+        {layer === 'stores' ? <>{brand ? shopMode === 'page' ? <>{hint('a', 'Click')}{hint('b', 'Back')}{hint('x', 'Search')}{hint('y', 'Get or play')}{hint('back', 'Stores')}<span className="grow" /><span className="hint"><Glyph p="r3" brand={brand} />Scroll</span></> : <>{hint('a', shopMode === 'words' ? 'Type' : 'Open')}{shopMode === 'words' && hint('start', 'Search')}{hint('b', 'Back')}<span className="grow" /><span className="hint"><Glyph p="lb" brand={brand} /><Glyph p="rb" brand={brand} />Switch store</span></> : <button className="hint" tabIndex={-1} onClick={() => setLayer(undefined)}><Glyph p="b" brand={brand} />Back to your games</button>}</>
+          : layer === 'chat' ? <>{brand && hint('a', 'Select')}{brand && !APPS_ONLY.test(friend ?? '') && <>{hint('y', 'Write')}{hint('x', 'Invite')}</>}<button className="hint" tabIndex={-1} onClick={() => setLayer(undefined)}><Glyph p="b" brand={brand} />Back</button><span className="grow" />{brand && <span className="hint"><Glyph p="lb" brand={brand} /><Glyph p="rb" brand={brand} />Switch friend</span>}</>
+          : head && !layer ? <>{hint(brand ? 'a' : 'x', 'Open')}{hint('b', 'Back')}<span className="grow" /><span className="hint"><Glyph p="lb" brand={brand} /><Glyph p="rb" brand={brand} />Switch list</span></>
           : !layer || layer === 'search' && !brand ? <>{g && (!s.run || g.away) && !g.needs && !downloadOf(s.downloads, g.id) && hint('x', g.away ? 'Download' : g.needsExe ? 'Choose the program' : 'Play')}{g && hint('a', 'Details')}{g && hint('start', 'Game options')}{hint('y', 'Search')}{hint('r3', 'Filter')}<span className="grow" /><span className="hint"><Glyph p="lb" brand={brand} /><Glyph p="rb" brand={brand} />Switch list</span></>
           : <>{brand && <span className="hint"><Glyph p="a" brand={brand} />{layer === 'search' ? 'Type' : 'Select'}</span>}{layer === 'search' && brand && <><span className="hint"><Glyph p="x" brand={brand} />Delete</span><span className="hint"><Glyph p="y" brand={brand} />Space</span></>}{layer === 'details' && g && (!s.run || g.away) && !g.needs && !downloadOf(s.downloads, g.id) && <button className="hint" tabIndex={-1} onClick={() => play(g.id)}><Glyph p="x" brand={brand} />{g.away ? 'Download' : 'Play'}</button>}<button className="hint" tabIndex={-1} onClick={() => setLayer(undefined)}><Glyph p="b" brand={brand} />{layer === 'search' ? 'Done' : 'Back'}</button></>}
       </footer>
@@ -155,20 +176,29 @@ export function Big() {
           <button onClick={() => update({ favorite: !g.favorite })}><Icon name="star" fill={g.favorite} />{g.favorite ? 'Remove from favorites' : 'Add to favorites'}</button>
           {!g.away && <button onClick={() => { setLayer(undefined); void api.backup(g.id).catch(fail) }}><Icon name="cloud" />Back up its save now</button>}
           <button onClick={() => setLayer('details')}><Icon name="info" />{g.away ? 'More about it' : 'Achievements, saves and options'}</button>
+          {s.device.steam !== undefined && g.source !== 'steam' && !g.away && <button disabled={g.inSteam} onClick={() => { setLayer(undefined); void api.steamAdd(g.id).catch(fail) }}><Icon name={g.inSteam ? 'check' : 'plus'} />{g.inSteam ? 'It’s in Steam’s library' : 'Add to Steam’s library'}</button>}
           <button onClick={() => update({ hidden: true })}><Icon name="close" />Hide from the library</button></div>}
-        {layer === 'friends' && <div className="big-panel people"><Friends big={{ profile: () => setLayer('profile'), open: show }} close={() => leave()} /></div>}
+        {layer === 'friends' && <div className="big-panel people"><Friends big={{ profile: () => setLayer('profile'), chat }} close={() => {}} /></div>}
         {layer === 'profile' && <div className="big-details"><Profile open={show} /></div>}
+        {layer === 'stores' && <BigShops pad={shops} held={!!brand} mode={shopMode} setMode={setShopMode} close={() => setLayer(undefined)} />}
+        {layer === 'chat' && <BigChat pad={talk} friend={friend} held={!!brand} pick={setFriend} close={() => setLayer(undefined)} />}
+        {layer === 'settings' && <div className="big-details"><SettingsPage section={section} /></div>}
+        {layer === 'saves' && <div className="big-details"><Saves /></div>}
+        {layer === 'add' && <div className="big-panel"><h2>Add games</h2>{([['folder', 'Scan a folder', 'folder'], ['emulator', 'Import emulator games', 'controller'], ['installers', 'Run installers', 'download'], ['one', 'Add one game', 'plus']] as const).map(([what, label, icon]) => <button key={what} onClick={() => { setLayer(undefined); addGames(what) }}><Icon name={icon} />{label}</button>)}</div>}
         {layer === 'downloads' && <div className="big-panel"><h2>Downloads</h2><DownloadList /></div>}
-        {layer === 'filter' && <div className="big-panel"><h2>Show games from</h2>{here.some((x) => x.away) && ([['all', 'Installed and not installed'], ['here', 'Only installed'], ['away', 'Only not installed']] as const).map(([v, label]) => <button key={`have-${v}`} aria-pressed={have === v} onClick={() => { setHave(v); setSel(undefined); setLayer(undefined) }}><Icon name={have === v ? 'check' : 'download'} />{label}</button>)}{[['all', 'Everywhere'], ...sourcesOf(here).map((x) => [x, sourceName(x)])].map(([id, label]) => <button key={id} aria-pressed={from === id} data-first={from === id || undefined} onClick={() => { setFrom(id!); setSel(undefined); setLayer(undefined) }}><Icon name={from === id ? 'check' : 'controller'} />{label}</button>)}</div>}
+        {layer === 'filter' && <div className="big-panel"><h2>Show games from</h2>{here.some((x) => x.away) && ([['all', 'Installed and not installed'], ['here', 'Only installed'], ['away', 'Only not installed']] as const).map(([v, label]) => <button key={`have-${v}`} aria-pressed={have === v} onClick={() => { setHave(v); setSel(undefined); setLayer(undefined) }}><Icon name={have === v ? 'check' : 'download'} />{label}</button>)}{[['all', 'Everywhere'], ...(s.device.name && here.some((x) => x.deck) ? [['deck', 'Verified or playable on Steam Deck']] : []), ...sourcesOf(here).map((x) => [x, sourceName(x)])].map(([id, label]) => <button key={id} aria-pressed={from === id} data-first={from === id || undefined} onClick={() => { setFrom(id!); setSel(undefined); setLayer(undefined) }}><Icon name={from === id ? 'check' : 'controller'} />{label}</button>)}</div>}
         {layer === 'menu' && <div className="big-panel"><h2>Reborn Game Launcher</h2>
           {s.update.status === 'available' && <button onClick={() => { setLayer(undefined); void api.updateCheck().catch(fail) }}><Icon name="download" />Update to {s.update.version}</button>}
           <button onClick={() => setLayer('friends')}><Icon name="people" />Friends{s.friends.some((f) => f.state === 'playing') ? `, ${s.friends.filter((f) => f.state === 'playing').length} playing` : ''}</button>
+          <button onClick={() => chat()}><Icon name="chat" />Messages{unread ? `, ${unread} unread` : ''}</button>
+          <button onClick={() => { setShopMode(brand ? 'list' : 'page'); setLayer('stores') }}><Icon name="shop" />Stores</button>
           {!!s.downloads.length && <button onClick={() => setLayer('downloads')}><Icon name="download" />Downloads</button>}
           <button onClick={() => setLayer('profile')}><Icon name="trophy" />Your hours and achievements</button>
           <button onClick={() => { setLayer(undefined); void api.backupAll().catch(fail) }} disabled={!!s.bulk}><Icon name="cloud" />Back up all saves now</button>
-          <button onClick={() => leave(() => go({ page: 'saves' }))}><Icon name="list" />Saves</button>
-          <button onClick={() => leave(() => go({ page: 'settings' }))}><Icon name="gear" />Settings</button>
-          <button onClick={() => leave()}><Icon name="details" />Leave fullscreen</button>
+          <button onClick={() => setLayer('add')}><Icon name="plus" />Add games</button>
+          <button onClick={() => setLayer('saves')}><Icon name="list" />Saves</button>
+          <button onClick={() => { setSection(undefined); setLayer('settings') }}><Icon name="gear" />Settings</button>
+          {!s.device.gaming && <button onClick={() => void api.fullscreen(false).catch(fail)}><Icon name="details" />Leave fullscreen</button>}
           <button onClick={() => void api.quit()}><Icon name="power" />Close Reborn Game Launcher</button></div>}
         {layer === 'search' && <Keys query={query} setQuery={(f) => { setQuery(f); setSel(undefined) }} done={() => setLayer(undefined)} pad={!!brand} />}
       </div>}

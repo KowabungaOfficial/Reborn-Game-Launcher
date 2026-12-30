@@ -153,6 +153,12 @@ describe('folders and programs', () => {
     expect(belongsTo({ pid: 1, name: 'x.exe', exe: '/games/Moss2/x.exe' }, g, win, new Set())).toBe(false)
     expect(belongsTo({ pid: 1, name: 'wine64-preloader', exe: '/p/wine64-preloader', extra: '\0Z:\\games\\Moss\\moss.exe\0-w' }, g, lin, new Set())).toBe(true)
     expect(belongsTo({ pid: 1, name: 'bash', exe: '/bin/bash', extra: '\0bash' }, g, lin, new Set())).toBe(false)
+    // On the prefix's own drives the folder has another beginning.
+    const c = { installDir: '/data/store-x/pfx/drive_c/Games/Grand Tour', source: 'rockstar' } as any
+    expect(belongsTo({ pid: 1, name: 'wine64-preloader', exe: '/p/wine64-preloader', extra: '\0C:\\Games\\Grand Tour\\bin\\gt.exe' }, c, lin, new Set())).toBe(true)
+    expect(belongsTo({ pid: 1, name: 'wine64-preloader', exe: '/p/wine64-preloader', extra: '\0D:\\Grand Tour\\gt.exe' }, { ...c, installDir: '/home/me/Games/Grand Tour' }, lin, new Set())).toBe(true)
+    expect(belongsTo({ pid: 1, name: 'wine64-preloader', exe: '/p/wine64-preloader', extra: '\0C:\\Other\\Grand Tour\\gt.exe' }, c, lin, new Set())).toBe(false)
+    expect(belongsTo({ pid: 1, name: 'wine64-preloader', exe: '/p/wine64-preloader', extra: '\0C:\\windows\\system32\\services.exe' }, c, lin, new Set())).toBe(false)
   })
 })
 

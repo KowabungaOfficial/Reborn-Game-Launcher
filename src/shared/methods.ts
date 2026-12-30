@@ -8,7 +8,7 @@ export const METHODS = [
   'protonVersions', 'protonDownload', 'protonRemove', 'setSteamTool',
   'parts', 'setPart', 'installParts', 'addInstallers', 'changeInstaller', 'startInstalls', 'skipInstall', 'pickInstalled', 'pickInstalledDir', 'finishInstalls',
   'modAnswer', 'modInstall', 'modRemove', 'modAskAgain', 'updateCheck', 'updateAnswer', 'updateCancel', 'copyText', 'shade', 'fullscreen', 'batteryReport', 'batteryRefresh', 'quit',
-  'signIn', 'signOut', 'refreshAccounts', 'installPlan', 'install', 'openElsewhere', 'getHelper', 'refreshGame', 'uninstall', 'download', 'trophies', 'profile',
+  'signIn', 'signOut', 'refreshAccounts', 'installPlan', 'install', 'openElsewhere', 'getHelper', 'refreshGame', 'uninstall', 'download', 'launchers', 'launcherGet', 'launcherOpen', 'rockstarSite', 'shopLook', 'shopTake', 'shopLeft', 'chatOpen', 'chatClose', 'chatOlder', 'chatSend', 'chatAgain', 'chatPage', 'invite', 'join', 'answerInvite', 'stagePlace', 'stagePad', 'stageClose', 'chooserList', 'chooserDone', 'keyboard', 'steamAdd', 'steamRemove', 'fetchClear', 'trophies', 'profile',
 ] as const satisfies readonly (keyof Api)[]
 
 export type Handlers = Pick<Api, (typeof METHODS)[number]>

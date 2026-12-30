@@ -60,7 +60,7 @@ export class SaveDatabase {
 
   find(g: { title: string; source: string; sourceId: string; steamAppId?: string }): ManifestGame | null {
     if (!this.index) return null
-    const gogId = g.source === 'gog' || g.source === 'gog-offline' ? g.sourceId : g.source === 'heroic' && g.sourceId.startsWith('gog/') ? g.sourceId.slice(4) : undefined
+    const gogId = g.source === 'gog' || g.source === 'gog-offline' ? g.sourceId : undefined
     return findGame(this.index, { title: g.title, steamAppId: g.steamAppId, gogId })
   }
 }

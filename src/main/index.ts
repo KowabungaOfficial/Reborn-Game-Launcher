@@ -1,11 +1,11 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, protocol, safeStorage, screen, session as webSession, shell, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, session as webSession, shell, Tray } from 'electron'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { METHODS, type Handlers } from '../shared/methods'
-import type { AppState, CloudView, ConflictInfo, EmuGame, Game, GameView, PartView, PlayResult, ProtonBuild, RunView, Settings, StoreId, Toast } from '../shared/types'
+import type { AppState, ChooserView, CloudView, ConflictInfo, EmuGame, Game, GameView, PartView, PlayResult, ProtonBuild, RunView, Settings, StoreId, Toast } from '../shared/types'
 import { providerById } from '../shared/providers'
 import { systemName } from '../shared/systems'
 import { errorText } from '../shared/util'
@@ -16,6 +16,7 @@ import { Covers } from './covers'
 import { Emulators, namesFor, type Player } from './emu'
 import type { SavePlan } from './emu/saves'
 import { BoxArt } from './emu/art'
+import { deviceOf, hasGamingMode, KEYBOARD, otherDrives, Ratings } from './deck'
 import { cleanEnv, realEnv, run } from './env'
 import { findExes, scanGameFolder } from './exes'
 import { isDir, isFile, list, pathKey, readJson, readText, writeAtomic } from './fsx'
@@ -32,6 +33,11 @@ import { follow, linuxProcesses, needsProton, start, type Session } from './play
 import { prefixEnv } from './prefix'
 import { FAMILIES, prefixRoot, Protons, setSteamTool, steamTool } from './proton'
 import { Releases } from './releases'
+import { Launchers } from './launchers'
+import { listFolder } from './chooser'
+import { Stage } from './stage'
+import { Shops } from './shops'
+import { argGame, Shortcuts, steamRuns, tellSteam } from './shortcuts'
 import { raw, there, workDir } from './swap'
 import { Updater, type Kind } from './updater'
 import { OLD_NAME, prepareData } from './takeover'
@@ -42,7 +48,28 @@ import { steamLibraries, steamRoot } from './stores/steam'
 
 const DEV = !app.isPackaged
 const { dataDir, pcDir, portable, tookOver } = prepareData()
-if (!app.requestSingleInstanceLock()) app.exit(0)
+/** A Steam Deck, and whether Steam's fullscreen session is all there is on the screen. */
+const device = deviceOf()
+/** Steam (or a shortcut) started the launcher just for this game. */
+let solo = argGame(process.argv)
+const playingFile = path.join(pcDir, 'playing.json')
+const first = app.requestSingleInstanceLock()
+if (!first && !solo) app.exit(0)
+// Steam follows the program that it started. When the launcher is open already, that one plays the game, and this one waits until it is over.
+if (!first) void (async () => {
+  let seen = false
+  for (let n = 0; ; n++) {
+    await new Promise((r) => setTimeout(r, 2000))
+    const p = await readJson<{ id: string; pid: number }>(playingFile), on = !!p && p.id === solo && (() => { try { process.kill(p.pid, 0); return true } catch { return false } })()
+    seen ||= on
+    if (!on && (seen || n > 45)) app.exit(0)
+  }
+})()
+// Steam's session has no keyring. What the desktop's keyring locks couldn't be opened there, and every change between the two would end
+// all sign-ins. So such a PC keeps the key in a file that only this user can read, in both.
+if (process.platform === 'linux' && (device.gaming || hasGamingMode())) app.commandLine.appendSwitch('password-store', 'basic')
+// In that session Steam finds windows through X11 alone.
+if (device.gaming) app.commandLine.appendSwitch('ozone-platform', 'x11')
 app.setAppUserModelId('io.github.kowabungaofficial.RebornGameLauncher')
 protocol.registerSchemesAsPrivileged([{ scheme: 'art', privileges: { standard: true, secure: true } }])
 
@@ -50,7 +77,7 @@ const DEFAULTS: Settings = {
   theme: 'dark', stores: null, askedStores: [], gameFolders: [], uploadAfterPlay: true, fetchBeforePlay: true, keep: 15,
   includeConfig: false, minimizeOnPlay: true, closeToTray: false, openAtLogin: false, cloudFolder: 'Reborn Game Launcher', proton: 'latest:ge',
   updateNotices: true, modOffers: true, modsMuted: [], startFullscreen: false, playButtons: false, batteries: true, padFullReports: true,
-  installDir: '', askInstall: true, autoUpdateGames: true, sharePlaying: true, gamePass: false,
+  installDir: '', askInstall: true, autoUpdateGames: true, sharePlaying: true, chat: true, gamePass: false, riotLocal: false,
 }
 
 interface Stored { look?: number; settings: Settings; setupDone: boolean; device: { id: string; name: string }; cloud: CloudConfig | null; lastSync?: number; /** Portable: the cloud that was used last, on whichever PC. */ cloudName?: string; window?: { x: number; y: number; width: number; height: number; max?: boolean } }
@@ -81,7 +108,17 @@ let installs: Installs
 let mods: Mods
 let updater: Updater
 let online: Online
+let shops: Shops
+let launchers: Launchers
+let launchersRev = 0
 let pictures: WebPictures
+let ratings: Ratings
+let shortcuts: Shortcuts | null = null
+/** Steam's session has no windows, so it is only noted here whether the fullscreen view is on. */
+let bigView = true
+const stage = new Stage(() => win, () => push())
+/** What Steam's library has of ours. */
+let inSteam: { launcher: boolean; games: Set<string> } = { launcher: false, games: new Set() }
 /** Mods answered with "No" are asked about again at the next start. */
 const modsAsked = new Set<string>()
 let cloud: CloudView = { status: 'off', folder: 'Reborn Game Launcher' }
@@ -114,6 +151,7 @@ function push() {
   }, Math.max(60, Math.min(1000, pushTook * 4)))
 }
 let toastId = 0
+const ask = (a: { get?: string; installers?: boolean; chat?: string; play?: string }) => { if (win?.isMinimized()) win.restore(); win?.webContents.send('ask', a) }
 function toast(kind: Toast['kind'], text: string) { win?.webContents.send('toast', { id: ++toastId, kind, text } satisfies Toast) }
 
 const isEmu = (g: Game): g is Game & { emu: EmuGame } => !!g.emu
@@ -161,10 +199,10 @@ function gameView(g: Game): GameView {
   return {
     id: g.id, title: g.customTitle || g.title, source: g.source, installDir: g.installDir, minutes: Math.round(Math.max(g.playedMinutes ?? 0, g.trackedMinutes, time.minutes)),
     lastPlayed: Math.max(g.lastPlayed ?? 0, g.trackedLast ?? 0, time.last ?? 0) || undefined, addedAt: g.addedAt, favorite: !!g.favorite, hidden: !!g.hidden, missing: !!g.missing && !away,
-    away, canInstall: away && !g.needs, needs: g.needs, opensIn: away ? ({ ea: 'the EA app', ubisoft: 'Ubisoft Connect', battlenet: 'Battle.net', xbox: 'the Xbox app' } as Record<string, string>)[g.source] : undefined, own: !!g.own && !g.missing, outdated: !!g.newer && !g.missing, uninstalls: !g.missing && (!!g.own || g.source === 'steam' || (!LINUX && (g.source === 'xbox' || g.source === 'battlenet'))), trophies: web && { unlocked: web.unlocked, total: web.total },
+    away, canInstall: away && !g.needs, needs: g.needs, opensIn: away ? ({ ea: 'the EA app', ubisoft: 'Ubisoft Connect', battlenet: 'Battle.net', xbox: 'the Xbox app', rockstar: 'the Rockstar Games Launcher' } as Record<string, string>)[g.source] : undefined, own: !!g.own && !g.missing, outdated: !!g.newer && !g.missing, uninstalls: !g.missing && (!!g.own || g.source === 'steam' || (g.source === 'rockstar' && !!g.ids?.length) || (!LINUX && ['xbox', 'battlenet', 'riot'].includes(g.source))), trophies: web && { unlocked: web.unlocked, total: web.total },
     needsExe: !g.launch && !g.emu && !g.missing, system: g.emu?.system, rom: g.emu?.rom, player: g.emu?.player, noSaves: emu?.none, sharedSave: g.savePaths?.length ? undefined : emu?.shared, directExe: g.launch?.kind === 'exe' && !/galaxyclient|battle\.net\.exe/i.test(g.launch.exe) ? g.launch.exe : undefined, launchOptions: g.launchOptions ?? '', winePrefix: g.winePrefix,
     runner: needsProton(g, env) ? 'proton' : steamWindows ? 'steam' : undefined, proton: g.proton, steamTool: steamTools.get(g.id),
-    saveAuto: wantsAuto(g), savePull: wantsPull(g), steamCloud: steamCloud(g), cover: g.emu || away ? `art://cover/${encodeURIComponent(g.id)}?v=${g.cover ?? 0}` : art('cover'), hero: art('hero'), save: engine.summary(engineGame(g)),
+    saveAuto: wantsAuto(g), savePull: wantsPull(g), steamCloud: steamCloud(g), deck: LINUX && !g.emu ? ratings.of(g.steamAppId ?? db.find(engineGame(g))?.steam) : undefined, inSteam: inSteam.games.has(g.id) || undefined, cover: g.emu || away ? `art://cover/${encodeURIComponent(g.id)}?v=${g.cover ?? 0}` : art('cover'), hero: art('hero'), save: engine.summary(engineGame(g)),
   }
 }
 
@@ -183,8 +221,8 @@ function state(): AppState {
     stores: library.stores.map((s) => ({ ...s, enabled: !!stored.settings.stores?.includes(s.id), count: stored.settings.stores?.includes(s.id) ? [...library.games.values()].filter((g) => g.source === s.id && !g.missing).length : s.count })), newStores,
     games: [...library.games.values()].map(gameView), cloud: { ...cloud, folder: stored.settings.cloudFolder, lastSync: stored.lastSync }, scanning, run: runView, bulk, saveData, emu: emus.view(),
     proton: protons ? { builds: protons.builds, families: FAMILIES.map(({ id, name, by, about }) => ({ id, name, by, about })), downloads: { ...downloads } } : undefined,
-    install: installs.view(), batteries: stored.settings.batteries ? batteries.list : [], fullscreen: win?.isFullScreen() ?? false,
-    me: online.me(), gamesDir: gamesDir(), accounts: online.views(), friends: online.friends, downloads: online.downloads.view(),
+    install: installs.view(), batteries: stored.settings.batteries ? batteries.list : [], fullscreen: device.gaming ? bigView : win?.isFullScreen() ?? false, stage: stage.view(), chooser: choosing?.view ?? null,
+    me: online.me(), gamesDir: gamesDir(), accounts: online.views(), friends: online.friends, chats: online.chats.heads(), invites: online.chats.notices, device: { ...device, steam: shortcuts ? inSteam.launcher : undefined }, downloads: online.downloads.view(), fetches: shops?.views() ?? [], launchersRev,
   }
 }
 
@@ -235,6 +273,7 @@ async function refreshLinux() {
 
 let coverRun: Promise<void> | null = null
 function fetchCovers() {
+  rate()
   coverRun ??= (async () => {
     let dirty = false
     const todo = [...library.games.values()].filter((g) => !g.missing && !g.emu)
@@ -348,6 +387,9 @@ async function ensureParts(g: Game, build: ProtonBuild, note: (s: string) => voi
   return failed
 }
 
+/** Gaming Mode has no browser and no desktop: Steam opens links there, in the browser of its own menu. */
+const openUrl = (u: string): Promise<void> => (!device.gaming ? shell.openExternal(u) : tellSteam(/^https?:/i.test(u) ? `steam://openurl/${u}` : u, () => shell.openExternal(u)))
+
 async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<PlayResult> {
   const g = game(id)
   if (runView) return { ok: false, error: 'Another game is still running.' }
@@ -370,6 +412,8 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
   const windows = needsProton(run, env)
   runView = { gameId: id, phase: 'checking', since: Date.now(), note: 'Checking saves' }
   push()
+  if (LINUX) await writeAtomic(playingFile, JSON.stringify({ id, pid: process.pid })).catch(() => {})
+  const notNow = () => { void fs.rm(playingFile, { force: true }).catch(() => {}) }
   const note = (s: string) => { if (runView) { runView = { ...runView, note: s }; push() } }
   try {
     if (windows && !g.inPrefix && !g.prefix) {
@@ -379,7 +423,7 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
     if (choice === 'local' || choice === 'cloud') await engine.resolve(engineGame(g), choice)
     else if (choice !== 'skip' && cloud.status !== 'off' && wantsPull(g)) {
       const r = await engine.prepare(engineGame(g))
-      if (r.action === 'conflict') { runView = null; push(); return { ok: false, conflict: { ...r.info, gameId: id, title: g.customTitle || g.title } } }
+      if (r.action === 'conflict') { runView = null; push(); notNow(); return { ok: false, conflict: { ...r.info, gameId: id, title: g.customTitle || g.title } } }
       if (r.action === 'offline') toast('info', `${r.error} Playing with the saves on this PC.`)
       if (r.action === 'fetched') toast('good', `Got your newer save from ${r.from}.`)
     }
@@ -398,14 +442,15 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
     push()
     const noticed = isEmu(g) ? await emus.watch(g, player as Player) : null
     if (g.own) { note('Signing in to the game'); run = { ...run, launch: await online.launchOf(g) } }
+    if (g.source === 'riot') toast('info', 'Press Play in the Riot Client. Riot wants that for every start.')
     const began = Date.now()
-    const child = await start(run, run.launch!, env, { url: (u) => shell.openExternal(u), file: (p) => shell.openPath(p) }, command)
+    const child = await start(run, run.launch!, env, { url: openUrl, file: (p) => shell.openPath(p) }, command)
     const names = new Set(g.emu ? [path.basename((run.launch as { exe: string }).exe).toLowerCase()] : (await findExes(g.installDir, g.title, env.platform, 6)).map((e) => path.basename(e.path).toLowerCase()))
     session = follow(run, child, env, names, () => {
       runView = { gameId: id, phase: 'running', since: Date.now() }
       online.setPlaying(g)
       push()
-      if (stored.settings.minimizeOnPlay) win?.minimize()
+      if (stored.settings.minimizeOnPlay && !device.gaming) win?.minimize()
     })
     void session.done.then(async ({ minutes, seen }) => {
       session = null
@@ -421,7 +466,7 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
       if (g.emu) await emus.reread(player!.app).catch(() => {})
       if (seen) await noticed?.()
       await library.save()
-      if (stored.settings.minimizeOnPlay && seen) win?.restore()
+      if (stored.settings.minimizeOnPlay && seen && !device.gaming && !solo) win?.restore()
       if (wantsAuto(g) && (stored.settings.uploadAfterPlay || cloud.status === 'off')) {
         runView = { gameId: id, phase: 'saving', since: Date.now() }
         push()
@@ -430,19 +475,50 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
       }
       runView = null
       push()
-      if (quitting) void quitWhenIdle()
+      notNow()
+      if (quitting || (solo === id && seen)) void quitWhenIdle()
     })
     return { ok: true }
   } catch (e) {
+    online.setPlaying(null)
     runView = null
     push()
+    notNow()
     return { ok: false, error: errorText(e) }
   }
 }
 
+/** A setup or an archive that came from a store: it waits on the list of installers, which opens. */
+async function addSetup(file: string) {
+  await installs.add([file])
+  toast('good', `${path.basename(file)} is here. Start it from the list of installers.`)
+  ask({ installers: true })
+}
+/** Runs a Windows setup in the prefix that a game has, or will have. */
+async function runInOwnPrefix(id: string, file: string, args: string[], note: (s: string) => void) {
+  const g = game(id), prefix = ownPrefix(g)
+  note('Getting Proton ready')
+  const build = await protons!.pick(g.proton ?? stored.settings.proton)
+  await preparePrefix(protons!, build, prefix)
+  note('Setting up')
+  await runInPrefix(protons!, build, prefix, file, args, path.dirname(file))
+  g.prefix = await prefixRoot(prefix)
+}
+
 // ---------------------------------------------------------------- everything the window can ask for
 
-const pick = async (o: Electron.OpenDialogOptions) => { const r = await dialog.showOpenDialog(win!, o); return r.canceled ? [] : r.filePaths }
+/** Fullscreen has no place for a second window, and a controller couldn't use it. */
+const alone = () => device.gaming || !!win?.isFullScreen()
+let choosing: { view: ChooserView; exts?: string[]; done(paths: string[]): void } | undefined
+const pick = async (o: Electron.OpenDialogOptions): Promise<string[]> => {
+  if (!alone()) { const r = await dialog.showOpenDialog(win!, o); return r.canceled ? [] : r.filePaths }
+  choosing?.done([])
+  const exts = o.filters?.[0]?.extensions
+  return new Promise((ok) => {
+    choosing = { view: { title: o.title ?? 'Choose a file', folder: !!o.properties?.includes('openDirectory'), many: !!o.properties?.includes('multiSelections'), at: o.defaultPath || env.home }, exts: exts?.includes('*') ? undefined : exts, done: (p) => { choosing = undefined; ok(p); push() } }
+    push()
+  })
+}
 const exeFilter = LINUX ? [] : [{ name: 'Programs', extensions: ['exe', 'bat', 'cmd'] }]
 
 const handlers: Handlers = {
@@ -527,7 +603,7 @@ const handlers: Handlers = {
     try { return await emus.addOwn(f, system) } finally { push() }
   },
   async removeEmulator(key) { await emus.removeOwn(key); push() },
-  async removeGame(id) { const g = game(id); library.games.delete(g.id); await emus.skip(g); await covers.forget(id); await library.save(); push() },
+  async removeGame(id) { const g = game(id); await online.letGo(g); library.games.delete(g.id); await emus.skip(g); await covers.forget(id); await library.save(); push() },
   play,
   async endSession() { session?.end() },
   async backup(id) {
@@ -559,16 +635,17 @@ const handlers: Handlers = {
   conflict: async (id): Promise<ConflictInfo | null> => { const g = game(id); const c = await engine.conflict(engineGame(g)); push(); return c && { ...c, gameId: id, title: g.customTitle || g.title } },
   async resolve(id, choice) { await engine.resolve(engineGame(game(id)), choice); stored.lastSync = Date.now(); await saveStored() },
   async openPath(p) { if (await isDir(p)) await shell.openPath(p); else if (await isFile(p)) shell.showItemInFolder(p) },
-  async openLink(u) { if (/^https:\/\//.test(u) || /^http:\/\/(127\.0\.0\.1|localhost):53682\//.test(u) || u === cloud.link) await shell.openExternal(u) },
+  async openLink(u) { if (/^https:\/\//.test(u) || /^http:\/\/(127\.0\.0\.1|localhost):53682\//.test(u) || u === cloud.link) await openUrl(u) },
   async setSettings(p) {
     const s = stored.settings
     const before = s.cloudFolder
-    for (const k of ['uploadAfterPlay', 'fetchBeforePlay', 'includeConfig', 'minimizeOnPlay', 'closeToTray', 'openAtLogin', 'updateNotices', 'modOffers', 'startFullscreen', 'playButtons', 'batteries', 'padFullReports', 'askInstall', 'autoUpdateGames', 'sharePlaying', 'gamePass'] as const) if (typeof p[k] === 'boolean') s[k] = p[k]
+    for (const k of ['uploadAfterPlay', 'fetchBeforePlay', 'includeConfig', 'minimizeOnPlay', 'closeToTray', 'openAtLogin', 'updateNotices', 'modOffers', 'startFullscreen', 'playButtons', 'batteries', 'padFullReports', 'askInstall', 'autoUpdateGames', 'sharePlaying', 'gamePass', 'riotLocal', 'chat'] as const) if (typeof p[k] === 'boolean') s[k] = p[k]
     if (p.theme && ['system', 'dark', 'light'].includes(p.theme)) { s.theme = p.theme; nativeTheme.themeSource = p.theme; paintTitleBar() }
     if (typeof p.keep === 'number') s.keep = Math.min(100, Math.max(1, Math.round(p.keep)))
     if (typeof p.proton === 'string') s.proton = p.proton
     if (typeof p.installDir === 'string' && (!p.installDir || path.isAbsolute(p.installDir))) s.installDir = p.installDir
     if ('profileFrom' in p) s.profileFrom = p.profileFrom
+    if ('wow' in p) s.wow = p.wow && ['us', 'eu', 'kr', 'tw'].includes(p.wow.region) && p.wow.realm.trim() && p.wow.name.trim() ? { region: p.wow.region, realm: p.wow.realm.trim().slice(0, 40), name: p.wow.name.trim().slice(0, 24) } : undefined
     if (typeof p.cloudFolder === 'string' && p.cloudFolder.trim()) s.cloudFolder = p.cloudFolder.trim()
     await saveStored()
     if ('openAtLogin' in p && !portable) await setLogin(s.openAtLogin)
@@ -576,6 +653,8 @@ const handlers: Handlers = {
     if (p.batteries) void batteries.refresh()
     if ('sharePlaying' in p) void online.present()
     if ('gamePass' in p && online.has('xbox')) void online.reload('xbox')
+    if ('riotLocal' in p) online.riotChanged()
+    if ('chat' in p) online.syncChats()
     if (before !== s.cloudFolder && stored.cloud) await useCloud(stored.cloud, true)
     push()
   },
@@ -587,7 +666,7 @@ const handlers: Handlers = {
     cloud = { status: 'connecting', provider: id, method, folder: stored.settings.cloudFolder, message: `Connecting to ${p?.name ?? 'the cloud'}…` }
     push()
     const ui: ConnectUi = {
-      deviceName: stored.device.name, cancelled: () => cancelConnect, fetch: fetchNet, open: (u) => void shell.openExternal(u),
+      deviceName: stored.device.name, cancelled: () => cancelConnect, fetch: fetchNet, open: (u) => void openUrl(u),
       status: (message, link) => { if (!cancelConnect) { cloud = { ...cloud, message, link: link ?? cloud.link, prompt: undefined }; push() } },
       ask: (prompt) => new Promise((ok) => { answer = (v) => { answer = null; cloud = { ...cloud, prompt: undefined, message: 'Checking…' }; push(); ok(v) }; cloud = { ...cloud, prompt }; push() }),
     }
@@ -714,14 +793,57 @@ const handlers: Handlers = {
     await saveStored()
     push()
   },
-  async fullscreen(on) { win?.setFullScreen(!!on); push() },
+  async fullscreen(on) { if (device.gaming) bigView = !!on; else win?.setFullScreen(!!on); push() },
+  shopLook: async (shop, url) => shops.look(shop, String(url)),
+  async shopTake(shop, ref) { if (!(shop === 'gamejolt' && /^\d+$/.test(ref)) && !(shop === 'itch' && /^https:\/\//.test(ref))) throw new Error('This game can’t be added from here.'); const id = await online.take(shop as 'gamejolt' | 'itch', ref); void fetchCovers(); return id },
+  async shopLeft(shop, moved) { if (moved) online.visited(shop) },
+  async fetchClear(id) { shops.act(id) },
+  chatOpen: (id) => online.chats.enter(String(id)),
+  async chatClose(id) { online.chats.hide(id && String(id)) },
+  chatOlder: (id) => online.chats.older(String(id)),
+  chatSend: (id, text) => online.chats.say(String(id), String(text)),
+  chatAgain: (id, m, retry) => online.chats.again(String(id), String(m), !!retry),
+  async chatPage(id) {
+    const p = online.chatPage(String(id))
+    if (!p) return
+    const ses = webSession.fromPartition(p.partition), w = stage.open(p.store, { webPreferences: { partition: p.partition, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false } })
+    ses.setUserAgent(plainAgent(ses.getUserAgent()))
+    ses.setPermissionRequestHandler((_w, _k, ok) => ok(false))
+    w.web.on('did-navigate', (_e, url) => w.name(new URL(url).host))
+    w.web.setWindowOpenHandler(({ url }) => { if (/^https:/i.test(url)) setImmediate(() => void w.web.loadURL(url).catch(() => {})); return { action: 'deny' } })
+    void w.web.loadURL(p.url).catch(() => {})
+  },
+  async invite(id, g) { const r = await online.invite(String(id), g && String(g)); if (r.how === 'copy') clipboard.writeText(r.text!); return { how: r.how, title: r.title } },
+  join: (id, m) => online.join(String(id), m && String(m)),
+  answerInvite: (id, yes) => online.answerInvite(String(id), !!yes),
+  async stagePlace(b) { stage.place(b) },
+  async stagePad(p) { stage.pad(p) },
+  async stageClose() { stage.close() },
+  chooserList: (dir, make) => listFolder(String(dir), choosing?.view.folder ? undefined : choosing?.exts ?? [], make && String(make), env),
+  async chooserDone(p) { choosing?.done(p.map(String)) },
+  async keyboard(on) { if (device.gaming) await openUrl(on ? KEYBOARD.open : KEYBOARD.close) },
+  async steamAdd(id) {
+    if (!shortcuts) throw new Error('This only works on Linux.')
+    const g = id ? game(String(id)) : undefined, icon = path.join(dataDir, 'icon.png')
+    await fs.copyFile(iconPath(), icon).catch(() => {})
+    if (g) await covers.ensure(g).catch(() => {})
+    await shortcuts.add(g ? { title: g.customTitle || g.title, game: g.id, cover: covers.file(g.id, 'cover'), hero: covers.file(g.id, 'hero') } : { title: 'Reborn Game Launcher', icon, ...(await steamArt()) })
+    inSteam = await shortcuts.have()
+    push()
+    toast('good', `${g ? g.customTitle || g.title : 'Reborn Game Launcher'} is in your Steam library now${device.gaming || (await steamRuns(linuxProcesses, env)) ? '' : '. Steam shows it the next time it starts'}.`)
+  },
+  async steamRemove(id) { if (!shortcuts) return; await shortcuts.remove({ game: id ? game(String(id)).id : undefined }); inSteam = await shortcuts.have(); push() },
   async batteryReport(list) {
     batteries.report((Array.isArray(list) ? list : []).slice(0, 8).map((b) => ({ id: String(b.id).slice(0, 80), name: String(b.name).slice(0, 80), kind: b.kind === 'pc' ? 'pc' : 'controller', percent: Math.min(100, Math.max(0, Math.round(Number(b.percent) || 0))), rough: b.rough || undefined, charging: b.charging || undefined })))
   },
   async batteryRefresh() { await batteries.refresh() },
-  signIn: (id, v) => online.signIn(id, v),
+  async signIn(id, v) { await online.signIn(id, v); rate() },
   signOut: (id) => online.signOut(id),
-  refreshAccounts: () => online.refresh(),
+  rockstarSite: (on) => (on ? online.signInRockstar() : online.signOutRockstar()),
+  launchers: () => launchers.view(),
+  launcherGet: async (id) => launchers.get(id),
+  launcherOpen: (id) => launchers.open(id),
+  async refreshAccounts() { await online.refresh(); rate() },
   installPlan: (id, c) => online.plan(id, c),
   install: (id, c) => online.install(id, c),
   openElsewhere: (id) => online.openElsewhere(id),
@@ -776,29 +898,36 @@ function rememberPlace() {
 }
 
 function createWindow() {
-  const big = stored.settings.startFullscreen || process.argv.includes('--fullscreen')
+  const big = stored.settings.startFullscreen || device.gaming || process.argv.includes('--fullscreen')
   win = new BrowserWindow({
-    width: 1240, height: 800, ...lastPlace(), minWidth: 860, minHeight: 560, show: false, backgroundColor: BACK[look()], fullscreen: big && stored.setupDone, title: 'Reborn Game Launcher', icon: iconPath(),
+    width: 1240, height: 800, ...(device.gaming ? { x: 0, y: 0, ...screen.getPrimaryDisplay().size } : lastPlace()), minWidth: 860, minHeight: 560, show: false, backgroundColor: BACK[look()], fullscreen: big && (stored.setupDone || device.gaming), title: 'Reborn Game Launcher', icon: iconPath(),
     titleBarStyle: 'hidden', titleBarOverlay: overlay(),
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, webviewTag: true },
   })
   win.once('ready-to-show', () => {
-    if (!process.argv.includes('--hidden')) { if (stored.window?.max) win?.maximize(); win?.show() }
+    if (!process.argv.includes('--hidden') || device.gaming) { if (stored.window?.max) win?.maximize(); win?.show() }
     // After an update: tells the helper window that it can close.
     void there(workDir(appDir)).then((x) => { if (x) return raw.writeFile(path.join(workDir(appDir), 'started'), '') }).catch(() => {})
   })
   for (const e of ['show', 'restore', 'enter-full-screen'] as const) win.on(e as 'show', () => void batteries.refresh())
   win.on('enter-full-screen', push)
+  const front = (v: boolean) => { if (win && !win.isDestroyed()) win.webContents.send('front', v) }
+  win.on('focus', () => { front(true); online?.chats.seen() })
+  for (const e of ['blur', 'hide', 'minimize'] as const) win.on(e as 'blur', () => front(false))
+  win.webContents.on('did-finish-load', () => front(!!win?.isFocused()))
   win.on('leave-full-screen', () => { paintTitleBar(); push() })
   win.on('resize', rememberPlace)
   win.on('move', rememberPlace)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
+  shops.watch(win)
   win.on('close', (e) => {
     if (quitting) return
     if (updater.view.status === 'restarting') { e.preventDefault(); return } // the update closes the window itself
     updater.cancel()
-    if (stored.settings.closeToTray || runView || bulk || installs.busy || online.downloads.busy) { e.preventDefault(); win?.hide(); syncTray(true) }
+    // Without a desktop there is nothing to come back from.
+    if (device.gaming) { e.preventDefault(); void quitWhenIdle(); return }
+    if (stored.settings.closeToTray || runView || bulk || installs.busy || online.downloads.busy || launchers.working || shops.busy) { e.preventDefault(); win?.hide(); syncTray(true) }
   })
   win.on('closed', () => { win = null })
   sentGames = sentFriends = ''
@@ -811,11 +940,13 @@ function smallCover(b: Buffer): Buffer | null {
   const k = Math.min(1, 720 / height, 720 / width)
   return (k < 1 ? i.resize({ width: Math.round(width * k), height: Math.round(height * k), quality: 'best' }) : i).toJPEG(86)
 }
+/** Pictures for the launcher's own place in Steam's library. */
+async function steamArt() { const at = path.join(__dirname, '..', 'renderer'), out: { cover?: string; hero?: string } = {}; for (const k of ['cover', 'hero'] as const) { const to = path.join(dataDir, `steam-${k}.jpg`); await fs.writeFile(to, await fs.readFile(path.join(at, `steam-${k}.jpg`))).then(() => { out[k] = to }, () => {}) } return out }
 const iconPath = () => path.join(__dirname, '..', 'renderer', 'icon.png')
 function show() { if (!win) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); win.focus() } }
 
 function syncTray(need = false) {
-  const want = need || stored.settings.closeToTray
+  const want = !device.gaming && (need || stored.settings.closeToTray)
   if (want && !tray) {
     tray = new Tray(nativeImage.createFromPath(iconPath()).resize({ width: 22, height: 22 }))
     tray.setToolTip('Reborn Game Launcher')
@@ -875,6 +1006,30 @@ async function afterUpdate() {
   await updater.tidy()
 }
 
+/** Steam, or a shortcut, wants this game. The window asks its questions, if there are any. */
+function startGame(id: string) {
+  if (!library.games.has(id)) { solo = undefined; toast('bad', 'This game is no longer in your library.'); return }
+  ask({ play: id })
+}
+/** Valve's ratings for the games that Steam sells, also for copies from other stores. */
+let rating: NodeJS.Timeout | undefined
+const rate = () => {
+  clearTimeout(rating)
+  if (LINUX) rating = setTimeout(() => void ratings.look([...library.games.values()].filter((g) => !g.emu).map((g) => g.steamAppId ?? db.find(engineGame(g))?.steam).filter((a): a is string => !!a)).then((n) => { if (n) push(); if (n === null) rate() }).catch(() => {}), 2500)
+}
+
+/** A handheld falls asleep in the middle of everything. */
+function watchPower() {
+  let hold = -1
+  powerMonitor.on('resume', () => setTimeout(() => { online.woke(); void batteries.refresh() }, 4000))
+  // A download keeps the PC awake, a paused one doesn't.
+  setInterval(() => {
+    const want = online.downloads.busy, on = hold >= 0 && powerSaveBlocker.isStarted(hold)
+    if (want && !on) hold = powerSaveBlocker.start('prevent-app-suspension')
+    if (!want && on) { powerSaveBlocker.stop(hold); hold = -1 }
+  }, 15_000).unref()
+}
+
 async function main() {
   await app.whenReady()
   Menu.setApplicationMenu(null)
@@ -905,11 +1060,15 @@ async function main() {
   await saveStored()
   library = new Library(dataDir, env)
   await library.load()
+  if (stored.settings.stores) stored.settings.stores = stored.settings.stores.filter((s) => library.stores.some((x) => x.id === s))
   db = new SaveDatabase(dataDir, path.join(__dirname, 'manifest-worker.cjs'), fetchNet, process.env.RGL_MANIFEST_URL)
   await db.load()
   engine = new SaveEngine({ dir: dataDir, pcDir, env, device: stored.device, lookup: (g) => (g.spots ? null : db.find(g)), keep: () => stored.settings.keep, includeConfig: () => stored.settings.includeConfig, changed: push })
   await engine.init()
   covers = new Covers(path.join(dataDir, 'covers'), fetchNet, (g) => db.find(engineGame(g))?.steam, async (g) => (g.source === 'gog' ? online.gog.art(g.sourceId) : { hero: g.heroUrl }), smallCover)
+  ratings = new Ratings(path.join(dataDir, 'deck.json'), fetchNet)
+  await ratings.init()
+  if (LINUX) shortcuts = new Shortcuts({ env, exe: process.env.APPIMAGE || process.execPath, running: () => (device.gaming ? Promise.resolve(true) : steamRuns(linuxProcesses, env)), open: (u) => tellSteam(u, () => shell.openExternal(u)) })
   pictures = new WebPictures(path.join(dataDir, 'art', 'web'), fetchNet)
   emus = new Emulators({ dir: dataDir, env, library, fetch: fetchNet })
   boxArt = new BoxArt({
@@ -934,8 +1093,19 @@ async function main() {
   online = new Online({
     dir: dataDir, pcDir, env, library, seven, secret: key, device: stored.device, fetch: fetchNet, tool, worker: path.join(__dirname, 'hash-worker.cjs'), wasm: path.join(__dirname, 'rahash.wasm'),
     pageFetch: (partition) => { const s = webSession.fromPartition(partition); s.setUserAgent(plainAgent(s.getUserAgent())); return (url, init) => s.fetch(url, init as RequestInit) as unknown as Promise<Response> },
-    ask: (p) => askSignIn(win, p), forget: forgetSignIn, keep: keepSignIn, openUrl: (u) => shell.openExternal(u), shared: LINUX ? sharedPrefixes : undefined, settings: () => stored.settings, saveSettings: saveStored, defaultFolder: gamesDir(),
+    cookie: async (partition, url, name) => (await webSession.fromPartition(partition).cookies.get({ url, name }))[0]?.value,
+    ask: (p) => askSignIn(win, p, alone() ? stage : undefined), forget: forgetSignIn, keep: keepSignIn, openUrl, installer: addSetup, drives: LINUX ? otherDrives : undefined, inPrefix: LINUX ? runInOwnPrefix : undefined, shared: LINUX ? sharedPrefixes : undefined, settings: () => stored.settings, saveSettings: saveStored, defaultFolder: gamesDir(),
     visible: () => !!win?.isVisible() && !win.isMinimized(), changed: push, rescan,
+    inFront: () => !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && (win.isFocused() || BrowserWindow.getFocusedWindow() === win) && runView?.phase !== 'running',
+    chat: (id) => { if (win && !win.isDestroyed()) win.webContents.send('chat', online.chats.view(id)) },
+    notify(f, text) {
+      const near = !!win?.isFocused() && runView?.phase !== 'running'
+      if (near) return toast('info', `${f.name}: ${text}`)
+      if (device.gaming || !Notification.isSupported()) return
+      const n = new Notification({ title: f.name, body: text, icon: iconPath() })
+      n.on('click', () => { show(); ask({ chat: f.id }) })
+      n.show()
+    },
     // While setting up, the rows on the page say the same, and a notice would lie over the buttons.
     toast: (kind, text) => { if (stored.setupDone || kind === 'bad') toast(kind, text) },
     arrived(g) { void fetchCovers(); void refreshLinux().then(push); void mods.match([...library.games.values()].filter((x) => !x.emu && !x.missing)).catch(() => {}); void engine.refreshAll().catch(() => {}); push(); void g },
@@ -946,8 +1116,20 @@ async function main() {
   await mods.init()
   const kind: Kind = LINUX ? (process.env.APPIMAGE ? 'appimage' : 'folder') : 'windows'
   updater = new Updater({
-    current: app.getVersion(), kind, portable, dir: dataDir, appDir, exe: process.execPath, releases, seven, changed: push, quit: quitWhenIdle, open: (u) => void shell.openExternal(u),
+    current: app.getVersion(), kind, portable, dir: dataDir, appDir, exe: process.execPath, releases, seven, changed: push, quit: quitWhenIdle, open: (u) => void openUrl(u),
     look: () => ({ bounds: win?.getBounds(), dark: nativeTheme.shouldUseDarkColors }),
+  })
+  launchers = new Launchers({
+    env, dir: pcDir, fetch: fetchNet, seven, shared: LINUX ? { env: (s) => sharedPrefixes.env(s as StoreId), run: (s, ...a) => sharedPrefixes.run(s as StoreId, ...a) } : undefined, toast, changed: () => { launchersRev++; push() },
+    async start(exe, args, wait) {
+      const q = (t: string) => t.replace(/'/g, "''"), line = args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')
+      await env.powershell(`Start-Process -FilePath '${q(exe)}'${path.isAbsolute(exe) ? ` -WorkingDirectory '${q(path.dirname(exe))}'` : ''}${line ? ` -ArgumentList '${q(line)}'` : ''}${wait ? ' -Wait' : ''}`, wait ? 60 * 60_000 : 60_000).catch(() => {})
+    },
+    async use(store) { const s = stored.settings; if (s.stores && !s.stores.includes(store)) { s.stores.push(store); await saveStored() } await rescan() },
+  })
+  shops = new Shops({
+    library, window: () => win, get: (id) => ask({ get: id }), installer: addSetup, toast, changed: push,
+    fullscreen: () => void handlers.fullscreen(!(device.gaming ? bigView : win?.isFullScreen())), stage: () => (alone() ? stage : undefined), open: openUrl,
   })
   installs = new Installs({
     env, dir: dataDir, seven, protons, game: (id) => library.games.get(id), defaultProton: () => stored.settings.proton, changed: push,
@@ -982,10 +1164,11 @@ async function main() {
     })
   }
   createWindow()
+  watchPower()
   batteries.start()
   syncTray()
   nativeTheme.on('updated', paintTitleBar)
-  app.on('second-instance', show)
+  app.on('second-instance', (_e, argv) => { show(); const g = argGame(argv); if (g) startGame(g) })
   app.on('activate', show)
   app.on('window-all-closed', () => { if (!tray) void quitWhenIdle() })
   app.on('before-quit', (e) => { if (!quitting) { e.preventDefault(); void quitWhenIdle() } })
@@ -993,6 +1176,8 @@ async function main() {
   void afterUpdate()
   await emus.init().catch(() => {})
   await refreshLinux()
+  if (shortcuts) inSteam = await shortcuts.have().catch(() => inSteam)
+  if (solo) { while (win?.webContents.isLoading()) await new Promise((r) => setTimeout(r, 200)); if (stored.setupDone) setTimeout(() => startGame(solo!), 600) }
   const connected = stored.cloud ? useCloud(stored.cloud, false) : undefined
   push()
   if (stored.settings.updateNotices && (!DEV || process.env.RGL_UPDATE_TEST)) void updater.watch()
@@ -1000,6 +1185,7 @@ async function main() {
   if (stored.setupDone) await rescan()
   online.start()
   await updateSaveData()
+  rate()
   if (protons && stored.settings.proton.startsWith('latest:') && protons.builds.some((b) => b.family === stored.settings.proton.slice(7))) void protons.updateLatest(stored.settings.proton.slice(7)).then((b) => b && push(), () => {})
   if (stored.cloud) {
     await connected
@@ -1008,4 +1194,4 @@ async function main() {
   }
 }
 
-main().catch((e) => { dialog.showErrorBox('Reborn Game Launcher could not start', errorText(e)); app.exit(1) })
+if (first) main().catch((e) => { dialog.showErrorBox('Reborn Game Launcher could not start', errorText(e)); app.exit(1) })

@@ -11,7 +11,7 @@ const VIEWS: { value: View; label: string; icon: IconName }[] = [{ value: 'detai
 
 export function Bar({ route, query, setQuery, search }: { route: Route; query: string; setQuery(q: string): void; search: React.RefObject<HTMLInputElement | null> }) {
   const { s, go } = useUi()
-  const flip = (page: 'saves' | 'settings') => go({ page: route.page === page ? 'library' : page })
+  const flip = (page: 'saves' | 'settings' | 'stores') => go({ page: route.page === page ? 'library' : page })
   return (
     <header className="bar">
       <div className="bar-start">
@@ -28,6 +28,7 @@ export function Bar({ route, query, setQuery, search }: { route: Route; query: s
         <div className="bar-end">
           <Batteries />
           <DownloadsButton />
+          <IconButton icon="shop" label="Stores" on={route.page === 'stores'} aria-current={route.page === 'stores' ? 'page' : undefined} onClick={() => flip('stores')} />
           <IconButton icon="cloud" label="Saves" on={route.page === 'saves'} aria-current={route.page === 'saves' ? 'page' : undefined} onClick={() => flip('saves')} />
           <News />
           <IconButton icon="gear" label="Settings" on={route.page === 'settings'} aria-current={route.page === 'settings' ? 'page' : undefined} onClick={() => flip('settings')} />
@@ -84,6 +85,7 @@ function News() {
     if (g.save.state === 'error') items.push({ key: `e${g.id}`, title: g.sharedSave ?? g.title, note: g.save.message ?? 'Its save couldn’t be backed up', button: 'Open', onClick: () => go({ page: 'game', id: g.id }) })
   }
   for (const a of s.accounts) if (a.status === 'over') items.push({ key: `a${a.id}`, title: `Sign in to ${a.name} again`, note: 'Your sign-in there is over', button: 'Open', onClick: () => go({ page: 'settings', section: 'accounts' }) })
+  if (s.device.name && s.device.steam === false) items.push({ key: 'steam', title: 'Add the launcher to Steam', note: 'Then it also opens in Gaming Mode.', button: 'Add', onClick: () => void api.steamAdd().catch(fail) })
   for (const d of s.downloads) if (d.status === 'failed' || (d.status === 'paused' && d.message)) items.push({ key: `d${d.gameId}`, title: d.title, note: d.message ?? 'The download didn’t work', button: d.status === 'paused' ? 'Go on' : 'Try again', onClick: () => void api.download(d.gameId, 'resume').catch(fail) })
   if (s.newStores.length) items.push({ key: 'stores', title: s.newStores.map((id) => s.stores.find((x) => x.id === id)?.name).join(' and '), note: `New on this PC. Add ${s.newStores.length === 1 ? 'its' : 'their'} games?`, button: 'Choose', onClick: () => setStores(true) })
   for (const m of s.mods) {

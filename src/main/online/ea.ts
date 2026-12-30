@@ -6,7 +6,7 @@ import { splitArgs } from '../play'
 import type { Fetch } from '../saves/manifest'
 import { readInstallerData } from '../stores/ea'
 import { Journal, grab } from './pull'
-import type { AskSignIn, Own, Owned, Plan, SetupStep, Trophy, Who, Work } from './types'
+import type { AskSignIn, Friend, Own, Owned, Plan, SetupStep, Trophy, Who, Work } from './types'
 import type { Vault } from './vault'
 import { chunks, form, HttpError, SignInOver, Web } from './web'
 import { crcOf, extract, readDirectory, type Entry } from './zipnet'
@@ -16,6 +16,7 @@ const AUTH = 'https://accounts.ea.com/connect/auth', DONE = 'https://www.ea.com/
 
 // EA's interface is GraphQL: every question names the fields it wants back.
 const PLAYER = '{ me { player { displayName pd psd avatar { medium { path } } } } }'
+const FRIENDS = '{ me { friends { items { player { pd displayName uniqueName nickname avatar { medium { path } } } } } } }'
 const OWNED = 'query Owned($next: String) { me { ownedGameProducts(platforms: [PC], storefronts: [EA], type: [DIGITAL_FULL_GAME, PACKAGED_FULL_GAME], entitlementEnabled: true, locale: "DEFAULT", paging: { next: $next, limit: 100 }) { items { product { baseItem { gameType } } originOfferId } next } } }'
 const OFFERS = 'query Offers($ids: [String!]!) { gameProducts(locale: "DEFAULT", offerIds: $ids) { items { originOfferId id gameSlug baseItem { title packArt { largestImage { path } } keyArt { largestImage { path } } } } } legacyOffers(locale: "DEFAULT", offerIds: $ids) { offerId: id isDownloadable contentId } }'
 const BUILDS = 'query Builds($id: String!) { availableBuilds(offerId: $id) { buildId buildLiveDate downloadType gameVersion } }'
@@ -104,6 +105,12 @@ export class Ea {
         throw new HttpError(200, `EA answered with an error${r?.errors?.[0]?.message ? `: ${String(r.errors[0].message).slice(0, 160)}` : ''}.`, r)
       } catch (e) { if (!again && e instanceof HttpError && [401, 403].includes(e.status)) continue; throw e }
     }
+  }
+
+  /** EA says who they are, but tells only its own app who is online. */
+  async friends(): Promise<Friend[]> {
+    const rows: any[] = (await this.ask(FRIENDS, {}))?.me?.friends?.items ?? []
+    return rows.map((r) => r?.player).filter((p) => p?.pd && (p.displayName || p.nickname || p.uniqueName)).map((p): Friend => ({ id: String(p.pd), name: String(p.displayName || p.nickname || p.uniqueName), avatar: p.avatar?.medium?.path || undefined, state: 'unknown' }))
   }
 
   async owned(): Promise<Owned[]> {

@@ -38,7 +38,7 @@ export class Library {
   private available(): Store[] {
     if (this.env.platform === 'win32') return STORES.filter((s) => s.platforms.includes('win32'))
     const native = STORES.filter((s) => s.platforms.includes('linux'))
-    return [...native, ...STORES.filter((s) => !s.platforms.includes('linux') && s.id !== 'xbox')]
+    return [...native, ...STORES.filter((s) => !s.platforms.includes('linux') && s.id !== 'xbox' && s.id !== 'riot')]
   }
 
   /** Prefixes of games that were set up by hand, so stores installed next to them are found too. */
@@ -54,7 +54,9 @@ export class Library {
 
   async load() {
     const j = await readJson<{ games: Game[] }>(this.file)
-    for (const g of j?.games ?? []) if (g?.id && g.title) this.games.set(g.id, g)
+    const known = new Set<string>([...STORES.map((s) => s.id), 'folder', 'manual', 'emulator'])
+    // Games of launchers that this one no longer looks into are left out.
+    for (const g of j?.games ?? []) if (g?.id && g.title && known.has(g.source)) this.games.set(g.id, g)
   }
   save() { return writeAtomic(this.file, JSON.stringify({ games: [...this.games.values()] }, null, 1)) }
 
@@ -74,7 +76,7 @@ export class Library {
           here = here || (s.id === 'xbox' && mine.length > 0)
           if (here) games.push(...(await s.scan(env, mine)))
         }
-        if (s.platforms.includes('win32') && !['steam', 'heroic', 'itch'].includes(s.id)) for (const p of prefixes) {
+        if (s.platforms.includes('win32') && !['steam', 'itch'].includes(s.id)) for (const p of prefixes) {
           if (!(await s.detect(p.env))) continue
           here = true
           const tag = createHash('sha256').update(p.prefix).digest('hex').slice(0, 6)
@@ -130,14 +132,12 @@ export class Library {
   }
 
   /** Is this game of an account here already, installed by another app? */
-  private twin(store: string, id: string, others?: string[]): Game | undefined {
-    const heroic = { epic: 'legendary', gog: 'gog', amazon: 'nile' }[store]
-    const ids = [`gog-offline:${id}`, `heroic:${heroic}/${id}`]
-    return [...this.games.values()].find((g) => !g.missing && ((store === 'gog' && g.id === ids[0]) || g.id === ids[1] || (g.source === store && ((g.inPrefix && g.sourceId.startsWith(`${id}@`)) || sameIds(g.ids, others)))))
+  twin(store: string, id: string, others?: string[]): Game | undefined {
+    return [...this.games.values()].find((g) => !g.missing && ((store === 'gog' && g.id === `gog-offline:${id}`) || (g.source === store && ((g.inPrefix && g.sourceId.startsWith(`${id}@`)) || sameIds(g.ids, others)))))
   }
 
   /** Adds what belongs to an account. Games that aren't installed are listed too, ready to be downloaded. */
-  async setOwned(store: StoreId, rows: Owned[]): Promise<number> {
+  async setOwned(store: StoreId, rows: Owned[], all = true): Promise<number> {
     const now = Date.now(), have = new Set<string>()
     let added = 0
     for (const r of rows) {
@@ -152,7 +152,7 @@ export class Library {
       this.games.set(id, { id, source: store, sourceId: r.id, ids: r.ids, title: r.title, installDir: '', steamAppId: store === 'steam' ? r.id : undefined, addedAt: now, trackedMinutes: 0, missing: true, owned: true, needs: r.needs, linux: r.linux, coverUrl: r.cover, heroUrl: r.hero, playedMinutes: minutes, lastPlayed: last })
       added++
     }
-    this.dropOwned(store, have)
+    if (all) this.dropOwned(store, have)
     await this.save()
     return added
   }

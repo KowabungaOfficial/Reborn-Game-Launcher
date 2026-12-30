@@ -70,6 +70,8 @@ export class Epic {
     const go = (s: any) => this.web.json<T>(url, { ...init, headers: { Authorization: `bearer ${s.access_token}`, 'User-Agent': AGENT, ...init.headers } })
     try { return await go(await this.session()) } catch (e) { if (e instanceof HttpError && e.status === 401) return go(await this.session(true)); throw e }
   }
+  /** For the chat's own sign-in, which works with a code that is used up right away. */
+  async code() { const s = await this.session(), c = await this.call(`${ACCOUNT}/oauth/exchange`); if (!c?.code) throw new Error('Epic Games gave no code for the chat.'); return { id: s.account_id as string, code: String(c.code), basic: Buffer.from(`${CLIENT}:${SECRET}`).toString('base64') } }
   /** For the friends' status. */
   async key() { const s = await this.session(); return { id: s.account_id as string, token: s.access_token as string } }
 

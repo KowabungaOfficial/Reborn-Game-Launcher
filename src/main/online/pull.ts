@@ -1,5 +1,7 @@
+import { spawn } from 'node:child_process'
 import fs, { type FileHandle } from 'node:fs/promises'
 import path from 'node:path'
+import type { SevenZip } from '../archives'
 import type { Fetch } from '../saves/manifest'
 import type { Meterable } from './types'
 import { HttpError } from './web'
@@ -160,3 +162,75 @@ export function safeJoin(dir: string, name: string): string {
   return path.join(dir, ...parts)
 }
 export { MB }
+
+/**
+ * Fetches one large file straight onto the drive, and goes on where it stopped. `link` is asked again before every try,
+ * because the addresses that stores hand out only work for a while.
+ */
+export async function toDisk(fetch: Fetch, link: () => Promise<string | { url: string; headers: Record<string, string> }>, file: string, o: { store: string; signal: AbortSignal; gauge: Gauge; size?: number; patience?: number; pause?: number }): Promise<void> {
+  const part = `${file}.part`, patience = o.patience ?? 6 * 60_000
+  if (await fs.stat(file).then((s) => s.isFile(), () => false)) { o.gauge.add((await fs.stat(file)).size); return }
+  await fs.mkdir(path.dirname(file), { recursive: true }).catch((e) => { throw diskError(e) ?? e })
+  let have = (await fs.stat(part).catch(() => ({ size: 0 }))).size, good = Date.now()
+  o.gauge.add(have)
+  for (let tries = 0; ; tries++) {
+    if (o.signal.aborted) throw new Error('stopped')
+    const stop = new AbortController(), over = () => stop.abort()
+    o.signal.addEventListener('abort', over, { once: true })
+    let timer = setTimeout(over, QUIET), h: FileHandle | undefined
+    try {
+      const to = await link(), { url, headers } = typeof to === 'string' ? { url: to, headers: {} } : to
+      const r = await fetch(url, { headers: { ...headers, ...(have ? { Range: `bytes=${have}-` } : {}) }, signal: stop.signal, cache: 'no-store' } as RequestInit).catch(() => { throw new HttpError(0, `${o.store} can’t be reached right now.`) })
+      if (r.status === 416 && have) { await r.body?.cancel().catch(() => {}); if (o.size === undefined || o.size === have) break; o.gauge.back(have); have = 0; await fs.rm(part, { force: true }); continue }
+      if (!r.ok || !r.body) { await r.body?.cancel().catch(() => {}); throw new HttpError(r.status, `${o.store} answered with an error (${r.status}).`) }
+      if (/^text\/html/i.test(r.headers.get('content-type') ?? '')) { await r.body.cancel().catch(() => {}); throw new Fatal(`${o.store} sent a page instead of the file. Try again later.`) }
+      // A server that doesn't know parts starts over.
+      if (have && r.status !== 206) { o.gauge.back(have); have = 0 }
+      const rest = Number(r.headers.get('content-length')) || undefined, whole = rest !== undefined && !r.headers.get('content-encoding') ? have + rest : undefined
+      h = await fs.open(part, have ? 'a' : 'w')
+      try {
+        for await (const c of r.body as any as AsyncIterable<Uint8Array>) {
+          clearTimeout(timer)
+          timer = setTimeout(over, QUIET)
+          for (let n = 0; n < c.length; ) n += (await h.write(c, n, c.length - n)).bytesWritten
+          have += c.length
+          o.gauge.add(c.length)
+          good = Date.now()
+          tries = 0
+        }
+      } catch (e) { throw diskError(e) ?? new HttpError(0, `The connection to ${o.store} was lost.`) }
+      if (whole !== undefined && have !== whole) throw new HttpError(0, `The connection to ${o.store} was lost.`)
+      break
+    } catch (e) {
+      if (o.signal.aborted) throw new Error('stopped')
+      const disk = diskError(e), http = e instanceof HttpError ? e : null
+      if (disk || !http || [401, 403, 404, 410].includes(http.status) && tries >= 2 || Date.now() - good > patience || tries >= 40) throw disk ?? e
+      await new Promise<void>((ok) => { const t = setTimeout(ok, Math.min(30_000, (o.pause ?? 1000) * 2 ** Math.min(tries, 5))); o.signal.addEventListener('abort', () => { clearTimeout(t); ok() }, { once: true }) })
+    } finally { clearTimeout(timer); o.signal.removeEventListener('abort', over); await h?.close() }
+  }
+  o.gauge.show(true)
+  await fs.rename(part, file).catch((e) => { throw diskError(e) ?? e })
+}
+
+/** Unpacks an archive, also a tar inside of another one. On Linux tar does its own, which keeps links and what may run. */
+export async function unpackAll(seven: SevenZip, file: string, dir: string, onShare?: (n: number) => void, signal?: AbortSignal) {
+  if (/\.(tar|tgz|txz|tbz2?|tar\.(gz|xz|bz2|zst))$/i.test(file)) {
+    await fs.mkdir(dir, { recursive: true })
+    if (process.platform === 'linux') {
+      const code = await new Promise<number>((ok) => { const p = spawn('tar', ['-xf', file, '-C', dir, '--no-same-owner'], { stdio: 'ignore', signal }); p.once('error', () => ok(-1)); p.once('close', (c) => ok(c ?? 1)) })
+      if (signal?.aborted) throw new Error('stopped')
+      if (code === 0) return
+    }
+    if (!/\.tar$/i.test(file)) {
+      const between = `${dir}.tar-only`
+      try {
+        await seven.unpack(file, between, '', (n) => onShare?.(n / 2), signal)
+        const [tar] = await fs.readdir(between)
+        if (!tar) throw new Error('This file can’t be opened. It may be damaged or incomplete.')
+        await seven.unpack(path.join(between, tar), dir, '', (n) => onShare?.(0.5 + n / 2), signal)
+      } finally { await fs.rm(between, { recursive: true, force: true }) }
+      return
+    }
+  }
+  await seven.unpack(file, dir, '', onShare, signal)
+}

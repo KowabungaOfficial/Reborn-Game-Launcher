@@ -76,7 +76,6 @@ describe('hours', () => {
   })
   it('knows the same game by the same name, however it was installed', () => {
     expect(hourKey({ source: 'gog-offline', sourceId: '1207', title: 'Tide Fall' })).toBe('gog:1207')
-    expect(hourKey({ source: 'heroic', sourceId: 'legendary/Lantern', title: 'x' })).toBe('epic:Lantern')
     expect(hourKey({ source: 'steam', sourceId: '777@a1b2c3', title: 'x' })).toBe('steam:777')
     expect(hourKey({ source: 'manual', sourceId: 'zz', title: 'Paper Moons!' })).toBe('title:paper-moons')
   })

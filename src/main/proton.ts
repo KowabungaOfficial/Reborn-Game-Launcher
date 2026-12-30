@@ -87,9 +87,6 @@ export class Protons {
       { dir: '/usr/share/steam/compatibilitytools.d', from: 'System' },
       { dir: '/usr/local/share/steam/compatibilitytools.d', from: 'System' },
       ...(process.env.STEAM_EXTRA_COMPAT_TOOLS_PATHS ?? '').split(':').filter(Boolean).map((dir) => ({ dir, from: 'System' as const })),
-      { dir: path.join(this.env.xdgConfig, 'heroic', 'tools', 'proton'), from: 'Heroic' },
-      { dir: path.join(h, '.var', 'app', 'com.heroicgameslauncher.hgl', 'config', 'heroic', 'tools', 'proton'), from: 'Heroic' },
-      { dir: path.join(this.env.xdgData, 'lutris', 'runners', 'proton'), from: 'Lutris' },
       { dir: this.own, from: 'Launcher' },
     ]
     const out: ProtonBuild[] = []
@@ -149,7 +146,7 @@ export class Protons {
   }
 
   private async target(): Promise<string> {
-    // Steam's own folder, so Steam, Heroic and Lutris can use the same copy.
+    // Steam's own folder, so Steam can use the same copy.
     const { root } = await this.steam()
     return root ? path.join(root, 'compatibilitytools.d') : this.own
   }

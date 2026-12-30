@@ -122,12 +122,34 @@ export class Steam {
     for (const part of chunks(ids, 100)) {
       const r = await this.call('ISteamUser/GetPlayerSummaries/v2', { steamids: part.join(',') })
       for (const p of r?.response?.players ?? []) {
-        const game = p.gameextrainfo || undefined, state = p.personastate ?? 0
-        out.push({ id: String(p.steamid), name: p.personaname, avatar: p.avatarmedium, state: game || p.gameid ? 'playing' : !state ? 'offline' : [2, 3, 4].includes(state) ? 'away' : 'online', game, ref: p.gameid && String(p.gameid), last: p.lastlogoff ? p.lastlogoff * 1000 : undefined })
+        const game = p.gameextrainfo || undefined, state = p.personastate ?? 0, server = p.gameserverip && !/^0\.|:0$/.test(p.gameserverip) ? String(p.gameserverip) : undefined
+        out.push({ id: String(p.steamid), name: p.personaname, avatar: p.avatarmedium, state: game || p.gameid ? 'playing' : !state ? 'offline' : [2, 3, 4].includes(state) ? 'away' : 'online', game, ref: p.gameid && String(p.gameid), last: p.lastlogoff ? p.lastlogoff * 1000 : undefined, join: p.gameid && (p.lobbysteamid || server) ? { app: String(p.gameid), lobby: p.lobbysteamid ? String(p.lobbysteamid) : undefined, server } : undefined })
       }
     }
     return out
   }
+
+  /** What Steam's chat page gets for its line. The cookies of the sign-in window are enough. */
+  async chatKey(): Promise<{ id: string; account: string; token: string }> {
+    const at = 'https://steamcommunity.com/chat/clientjstoken', ask = async (url: string): Promise<any> => {
+      const r = await this.page(url, { signal: AbortSignal.timeout(20_000) }).catch(() => null)
+      if (!r?.ok) throw new HttpError(0, 'Steam’s chat can’t be reached right now.')
+      return r.json().catch(() => null)
+    }
+    // The community's part of the sign-in only lasts a day. Steam's pages renew it at this address, and so does the launcher.
+    const renew = async () => (await ask(`https://login.steampowered.com/jwt/refresh?redir=${encodeURIComponent(at)}`).catch(() => null)) ?? ask(at)
+    let j = await ask(at)
+    if (!j?.logged_in) j = await renew()
+    if (!j?.logged_in || !j.token || String(j.steamid) !== this.saved().who.id) throw new Error('Steam’s chat needs a fresh sign-in. Sign out of Steam in the settings and in again.')
+    return { id: String(j.steamid), account: String(j.account_name), token: String(j.token) }
+  }
+  /** Steam's own machines for the chat, the least busy ones first. The key only goes to those. */
+  async chatServers(): Promise<string[]> {
+    const r = await this.web.json(`${API}/ISteamDirectory/GetCMListForConnect/v1/?${form({ cellid: '0', cmtype: 'websockets', realm: 'steamglobal' })}`), all: any[] = Object.values(r?.response?.serverlist ?? {})
+    return all.filter((s) => s?.type === 'websockets' && (!s.realm || s.realm === 'steamglobal') && /^[\w-]+(\.[\w-]+)*\.steamserver\.net(:\d+)?$/i.test(s.endpoint ?? '')).sort((a, b) => (a.wtd_load ?? 0) - (b.wtd_load ?? 0)).slice(0, 6).map((s) => String(s.endpoint))
+  }
+  /** How the person shows up right now: 1 online, 3 away and so on. Whoever is offline or invisible stays that way (7). */
+  async presence(): Promise<number> { const s = (await this.people([this.saved().who.id]))[0]?.state; return !s || s === 'offline' ? 7 : s === 'away' ? 3 : 1 }
 
   async friends(): Promise<Friend[]> {
     let ids: string[]

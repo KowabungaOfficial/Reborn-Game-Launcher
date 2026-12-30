@@ -1,8 +1,7 @@
 import type { FoundGame, StoreId } from '../../shared/types'
 import type { Env } from '../env'
-import { amazon, battlenet, epic, gog, gogOffline, humble, itch, rockstar, ubisoft, xbox } from './windows'
+import { amazon, battlenet, epic, gamejolt, gog, gogOffline, humble, itch, riot, rockstar, ubisoft, xbox, zoom } from './windows'
 import { ea, origin } from './ea'
-import { heroic, lutris } from './linux'
 import { steam } from './steam'
 
 export interface Store {
@@ -17,5 +16,5 @@ export interface Store {
 
 /** Order matters: when two stores report the same folder, the first one keeps the game. */
 export const STORES: Store[] = [
-  steam, epic, gog, gogOffline, ea, origin, ubisoft, battlenet, xbox, rockstar, amazon, itch, humble, heroic, lutris,
+  steam, epic, gog, gogOffline, ea, origin, ubisoft, battlenet, xbox, rockstar, riot, amazon, zoom, gamejolt, itch, humble,
 ]

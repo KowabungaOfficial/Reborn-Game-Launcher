@@ -13,8 +13,8 @@ export function ProtonSelect({ value, onChange, allowDefault }: { value: string 
   const { s } = useUi()
   const name = useProtonName()
   const p = s.proton!
-  const FROM = { Launcher: 'Downloaded', 'Steam folder': 'Downloaded', Steam: 'From Steam', System: 'From your system', Heroic: 'From Heroic', Lutris: 'From Lutris' } as const
-  const order = ['Downloaded', 'From your system', 'From Steam', 'From Heroic', 'From Lutris']
+  const FROM = { Launcher: 'Downloaded', 'Steam folder': 'Downloaded', Steam: 'From Steam', System: 'From your system' } as const
+  const order = ['Downloaded', 'From your system', 'From Steam']
   const options: Option[] = [
     ...(allowDefault ? [{ value: '', label: `Default: ${name(s.settings.proton)}` }] : []),
     ...p.families.map((f) => ({ value: `latest:${f.id}`, label: `Newest ${f.name}`, note: f.id === 'ge' ? 'Recommended. Downloads and updates itself' : 'Downloads and updates itself', group: 'Always the newest' })),

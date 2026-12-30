@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { DownloadView, GameView, InstallPlan } from '../../shared/types'
+import type { DownloadView, FetchView, GameView, InstallPlan } from '../../shared/types'
 import { api, bytes, left, useUi } from '../lib'
 import { Cover, Dialog, Icon, IconButton, Pop, Select } from './bits'
 
@@ -24,21 +24,33 @@ export const shortLine = (d: DownloadView) => d.status === 'failed' ? 'Download 
 export function DownloadsButton() {
   const { s } = useUi()
   const all = s.downloads, now = all.find((d) => d.status === 'running'), open = all.filter((d) => d.status !== 'done').length, failed = all.some((d) => d.status === 'failed')
-  if (!all.length) return null
-  const label = now ? `Downloads, ${now.title} ${pct(now)}` : 'Downloads'
+  const files = s.fetches, busy = files.some((f) => f.state === 'running')
+  if (!all.length && !files.length) return null
+  const share = now?.share ?? (now || !busy ? undefined : fileShare(files.find((f) => f.state === 'running')!)), label = now ? `Downloads, ${now.title} ${pct(now)}` : 'Downloads'
   return (
     <Pop icon="download" label="Downloads" className="downs" face={(on, flip) => (
       <button type="button" className={`tool ring${on ? ' on' : ''}${failed ? ' warn' : ''}`} data-tip="Downloads" aria-label={label} aria-haspopup="menu" aria-expanded={on} onClick={flip}>
-        <svg viewBox="0 0 34 34" aria-hidden="true">{now && <circle cx="17" cy="17" r="15" />}{!!now?.share && <circle cx="17" cy="17" r="15" pathLength="100" strokeDasharray={`${now.share * 100} 100`} />}</svg>
+        <svg viewBox="0 0 34 34" aria-hidden="true">{(now || busy) && <circle cx="17" cy="17" r="15" />}{!!share && <circle cx="17" cy="17" r="15" pathLength="100" strokeDasharray={`${share * 100} 100`} />}</svg>
         <Icon name="download" />{open > 1 && <span className="badge">{open}</span>}
       </button>
     )}>{() => <DownloadList />}</Pop>
   )
 }
 
+const fileShare = (f: FetchView) => (f.total ? f.got / f.total : undefined)
+/** Files that a store's page handed out. */
+function FileLines() {
+  const { s, fail } = useUi()
+  return s.fetches.map((f) => { const share = fileShare(f), line = f.state === 'done' ? 'In your Downloads folder' : f.state === 'failed' ? 'The download stopped' : [share !== undefined ? `${Math.floor(share * 100)}%` : bytes(f.got), 'from a store’s page'].join(', '); return <li key={f.id} data-status={f.state}>
+    <span className="down-file"><Icon name="folder" /></span>
+    <div><b>{f.name}</b><small className={f.state === 'failed' ? 'bad' : f.state === 'done' ? 'good' : ''}>{line}</small>{f.state === 'running' && <progress aria-label={`${f.name}, ${line}`} max={1} value={share} />}</div>
+    <span className="down-buttons"><IconButton icon="close" label={f.state === 'running' ? 'Cancel' : 'Take off the list'} onClick={() => void api.fetchClear(f.id).catch(fail)} /></span>
+  </li> })
+}
+
 export function DownloadList() {
   const { s, go } = useUi()
-  if (!s.downloads.length) return <p className="faint">Nothing is being downloaded.</p>
+  if (!s.downloads.length && !s.fetches.length) return <p className="faint">Nothing is being downloaded.</p>
   // What is going on comes first, what is finished last.
   const place = { running: 0, failed: 1, paused: 2, waiting: 2, done: 3 }
   return <ul className="down-list">{[...s.downloads].sort((a, b) => place[a.status] - place[b.status]).map((d) => {
@@ -48,7 +60,7 @@ export function DownloadList() {
       <div><b>{d.title}</b><small className={d.status === 'failed' ? 'bad' : d.status === 'done' ? 'good' : ''}>{progressLine(d)}</small>{(d.status === 'running' || (d.status === 'paused' && !d.message)) && <Meter d={d} />}</div>
       <DownloadButtons d={d} />
     </li>
-  })}</ul>
+  })}<FileLines /></ul>
 }
 
 export const Meter = ({ d }: { d: DownloadView }) => <progress aria-label={`${d.title}, ${progressLine(d)}`} max={1} value={d.share !== undefined || d.status !== 'running' ? d.share ?? 0 : undefined} />
@@ -75,12 +87,13 @@ export function InstallDialog({ g, onClose }: { g: GameView; onClose(): void }) 
   const [remember, setRemember] = useState(false)
   const [busy, setBusy] = useState(false)
   const [helper, setHelper] = useState(true)
+  const [choice, setChoice] = useState<string>()
   const turn = useRef(0)
   useEffect(() => {
     const me = ++turn.current
     setError(undefined)
-    api.installPlan(g.id, { dir, target }).then((p) => { if (me === turn.current) setPlan(p) }, (e) => { if (me === turn.current) setError((e as Error).message) })
-  }, [dir, target])
+    api.installPlan(g.id, { dir, target, choice }).then((p) => { if (me === turn.current) setPlan(p) }, (e) => { if (me === turn.current) setError((e as Error).message) })
+  }, [dir, target, choice])
   const at = dir ?? plan?.dir
   const pick = () => void api.pickFolder(`Where should ${g.title} go?`, at).then((d) => { if (d) setDir(d) }, fail)
   const start = async () => {
@@ -88,18 +101,18 @@ export function InstallDialog({ g, onClose }: { g: GameView; onClose(): void }) 
     setBusy(true)
     try {
       if (remember) await api.setSettings({ installDir: at })
-      await api.install(g.id, { dir: at, target: target ?? plan?.target ?? (s.platform === 'win32' ? 'windows' : 'linux'), helper: !!plan?.helper?.missing && (helper || !!plan.helper.must) })
+      await api.install(g.id, { dir: at, target: target ?? plan?.target ?? (s.platform === 'win32' ? 'windows' : 'linux'), helper: !!plan?.helper?.missing && (helper || !!plan.helper.must), choice: choice ?? plan?.choice })
       onClose()
     } catch (e) { setError((e as Error).message); setBusy(false) }
   }
   const measured = plan && !error, away = plan?.helper?.missing ? plan.helper : undefined, drives = plan?.drives
   const elsewhere = plan?.elsewhere && <> <button className="link" onClick={() => void api.openElsewhere(g.id).then(onClose, fail)}>Open it in {plan.elsewhere}</button></>
   return (
-    <Dialog title={`Download ${g.title}`} onClose={onClose} actions={<>{s.downloads.some((d) => d.status === 'running') && <span className="faint">Starts after the download that is running.</span>}<button className="primary" autoFocus disabled={!at || busy || !!plan?.problem} onClick={() => void start()}><Icon name="download" />{away?.must ? `Get ${away.name}` : 'Download'}</button></>}>
+    <Dialog title={`Download ${g.title}`} onClose={onClose} actions={<>{s.downloads.some((d) => d.status === 'running') && <span className="faint">Starts after the download that is running.</span>}<button className="primary" autoFocus data-first="" disabled={!at || busy || !!plan?.problem} onClick={() => void start()}><Icon name="download" />{away?.must ? `Get ${away.name}` : plan?.asks ? `Open ${plan.asks}` : 'Download'}</button></>}>
       <div className="install-plan">
         <Cover g={g} />
         <div>
-          <dl className="facts">
+          {plan?.asks ? <p>{plan.note}</p> : <><dl className="facts">
             <div><dt>Download</dt><dd>{plan?.download ? bytes(plan.download) : measured ? 'Not known yet' : error ? '–' : 'Checking…'}</dd></div>
             <div><dt>Needs on the drive</dt><dd>{plan?.disk ? bytes(plan.disk) : measured ? 'Not known yet' : error ? '–' : 'Checking…'}</dd></div>
             <div><dt>Free there</dt><dd className={plan?.disk && plan.free !== undefined && plan.free < plan.disk ? 'bad' : ''}>{plan?.free !== undefined ? bytes(plan.free) : '–'}</dd></div>
@@ -108,14 +121,15 @@ export function InstallDialog({ g, onClose }: { g: GameView; onClose(): void }) 
             : <div className="field"><span>Folder</span>
               {plan && plan.folders.length > 1 ? <Select wide label="Folder" value={at} options={[...new Set([...plan.folders, ...(at ? [at] : [])])].map((f) => ({ value: f, label: f }))} onChange={setDir} /> : <p className="path install-path">{at ?? '…'}</p>}
               <div className="actions"><button className="secondary" onClick={pick}>Pick another folder</button></div>
-            </div>}
-          {!!plan && plan.targets.length > 1 && <div className="field"><span>Version</span><div className="segments" role="tablist" aria-label="Version">{plan.targets.map((t) => <button key={t} role="tab" aria-selected={(target ?? plan.target) === t} onClick={() => setTarget(t)}>{t === 'linux' ? 'Linux' : 'Windows, with Proton'}</button>)}</div></div>}
+            </div>}</>}
+          {!!plan && plan.targets.length > 1 && <div className="field"><span>Version</span><div className="segments" role="tablist" aria-label="Version">{plan.targets.map((t) => <button key={t} role="tab" aria-selected={(target ?? plan.target) === t} onClick={() => { setTarget(t); setChoice(undefined) }}>{t === 'linux' ? 'Linux' : 'Windows, with Proton'}</button>)}</div></div>}
+          {!!plan?.choices && <div className="field"><span>Edition</span><Select wide label="Edition" value={choice ?? plan.choice} options={plan.choices} onChange={setChoice} /></div>}
         </div>
       </div>
       {away && !away.must && s.platform === 'win32' && <label className="check-line"><input type="checkbox" checked={helper} onChange={(e) => setHelper(e.target.checked)} /><span>Install {away.name} afterwards<small className="faint">It isn’t on this PC yet, and the game doesn’t start without it. You sign in there once.</small></span></label>}
       {dir && !drives && dir !== s.settings.installDir && <label className="check-line"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /><span>Use this folder for all new games</span></label>}
-      {plan?.note && !plan.problem && <p className="quiet-note">{plan.note}</p>}
-      {plan?.problem && <p className="bad">{plan.problem}{/isn’t on this PC|sign in to it/i.test(plan.problem) && <> <button className="link" onClick={() => void api.openLink('https://store.steampowered.com/about/')}>Get Steam</button></>}{elsewhere}</p>}
+      {plan?.note && !plan.problem && !plan.asks && <p className="quiet-note">{plan.note}</p>}
+      {plan?.problem && <p className="bad">{plan.problem}{/isn’t on this PC|sign in to it/i.test(plan.problem) && <> <button className="link" onClick={() => void api.openLink('https://store.steampowered.com/about/')}>Get Steam</button></>}{/bought on Game Jolt/.test(plan.problem) && <> <button className="link" onClick={() => { onClose(); go({ page: 'stores', store: 'gamejolt', url: `https://gamejolt.com/games/game/${g.id.split(':')[1]}` }) }}>Open its page</button></>}{elsewhere}</p>}
       {error && <p className="bad">{error}{elsewhere} {/sign-in|sign in/i.test(error) && <button className="link" onClick={() => { onClose(); go({ page: 'settings', section: 'accounts' }) }}>Open accounts</button>}</p>}
     </Dialog>
   )
@@ -126,7 +140,7 @@ export function NeedHelper({ id, name, onClose, onReady }: { id: string; name: s
   const { s } = useUi()
   const [busy, setBusy] = useState(false), [error, setError] = useState<string>()
   const go = async () => { setBusy(true); setError(undefined); try { await api.getHelper(id); onReady() } catch (e) { setError((e as Error).message); setBusy(false) } }
-  return <Dialog title={`${s.games.find((g) => g.id === id)?.title ?? 'This game'} needs ${name}`} onClose={busy ? undefined : onClose} actions={<button className="primary" autoFocus disabled={busy} onClick={() => void go()}>{busy ? 'Installing…' : `Install ${name}`}</button>}>
+  return <Dialog title={`${s.games.find((g) => g.id === id)?.title ?? 'This game'} needs ${name}`} onClose={busy ? undefined : onClose} actions={<button className="primary" autoFocus data-first="" disabled={busy} onClick={() => void go()}>{busy ? 'Installing…' : `Install ${name}`}</button>}>
     <p>{name.replace(/^the /, 'The ')} checks that the game is yours, and it isn’t on this PC. The launcher gets it from the store itself. You sign in there once.</p>
     {error && <p className="bad">{error}</p>}
   </Dialog>

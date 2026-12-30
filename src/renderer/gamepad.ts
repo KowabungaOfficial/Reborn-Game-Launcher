@@ -7,9 +7,20 @@ const REPEAT = new Set<Press>(['up', 'down', 'left', 'right', 'lt', 'rt'])
 export type Brand = 'xbox' | 'playstation' | 'nintendo'
 export const brandOf = (id: string): Brand => (/054c|dualsense|dualshock|playstation|^wireless controller/i.test(id) ? 'playstation' : /057e|nintendo|joy-?con|switch|pro controller/i.test(id) ? 'nintendo' : 'xbox')
 
+type Held = { pressed: boolean; value: number }
+const OFF: Held = { pressed: false, value: 0 }
+/** Which of the browser's numbers belongs to which button. Steam's own controller, which every game on a Steam Deck gets, isn't in Chromium's list and comes in the order of the Linux driver. */
+export function normal(p: Pick<Gamepad, 'buttons' | 'axes'> & Partial<Pick<Gamepad, 'mapping'>>): { buttons: readonly Held[]; axes: readonly number[] } {
+  if (p.mapping !== '' || p.buttons.length < 11 || p.axes.length < 6) return p
+  const b = (n: number) => p.buttons[n] ?? OFF, a = (n: number) => p.axes[n] ?? 0, half = (n: number): Held => ({ pressed: a(n) > 0, value: Math.max(0, (a(n) + 1) / 2) }), way = (n: number, d: number): Held => ({ pressed: a(n) * d > .5, value: Math.max(0, a(n) * d) })
+  // A trigger that was never touched reports 0 instead of -1.
+  const trigger = (n: number) => (a(n) === 0 ? OFF : half(n))
+  return { buttons: [b(0), b(1), b(2), b(3), b(4), b(5), trigger(2), trigger(5), b(6), b(7), b(9), b(10), way(7, -1), way(7, 1), way(6, -1), way(6, 1), b(8)], axes: [a(0), a(1), a(3), a(4)] }
+}
+
 /** What is held down on one controller, stick included. */
-export function pressed(p: Pick<Gamepad, 'buttons' | 'axes'>): Set<Press> {
-  const now = new Set<Press>()
+export function pressed(raw: Pick<Gamepad, 'buttons' | 'axes'> & Partial<Pick<Gamepad, 'mapping'>>): Set<Press> {
+  const now = new Set<Press>(), p = normal(raw)
   p.buttons.forEach((b, i) => { if ((b.pressed || b.value > 0.5) && BUTTONS[i]) now.add(BUTTONS[i]) })
   const [x = 0, y = 0] = p.axes
   // The stronger direction wins, so a slightly crooked push doesn't jump two ways.
@@ -17,9 +28,26 @@ export function pressed(p: Pick<Gamepad, 'buttons' | 'axes'>): Set<Press> {
   return now
 }
 
+let front = false
+/** The main process knows whether the launcher is in front. This page can't tell while a store's page has the focus, or just had it. */
+export const setFront = (v: boolean) => { front = v }
+export const inFront = () => front || document.hasFocus()
+
+/** What lies on top of everything else gets the buttons first: keys on the screen, a sign-in page. */
+const tops: { current: (p: Press) => void }[] = []
+export function onTop(on: (p: Press) => void) {
+  const ref = useRef(on)
+  ref.current = on
+  useEffect(() => { tops.push(ref); return () => { tops.splice(tops.indexOf(ref), 1) } }, [])
+}
+type Field = HTMLInputElement | HTMLTextAreaElement
+let typing: ((e: Field) => void) | undefined
+export const setTyping = (f: typeof typing) => { typing = f }
+const field = (e: Element | null): e is Field => e instanceof HTMLTextAreaElement || (e instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'range', 'file'].includes(e.type))
+
 /** Calls `on` for every press, and again while a direction is held. Quiet while another window, such as a game, is in front. */
-export function useGamepad(active: boolean, on: (p: Press) => void): Brand | null {
-  const [brand, setBrand] = useState<Brand | null>(null)
+export function useGamepad(active: boolean, on: (p: Press) => void, /** There is always a controller, as on a handheld. */ always = false): Brand | null {
+  const [brand, setBrand] = useState<Brand | null>(() => { if (!always) return null; const p = [...navigator.getGamepads()].find((x) => x?.connected); return p ? brandOf(p.id) : 'xbox' })
   const call = useRef(on)
   call.current = on
   useEffect(() => {
@@ -29,7 +57,7 @@ export function useGamepad(active: boolean, on: (p: Press) => void): Brand | nul
     const loop = () => {
       frame = requestAnimationFrame(loop)
       const t = performance.now()
-      const away = !document.hasFocus()
+      const away = !inFront()
       if (away) blurredAt = t
       for (const p of navigator.getGamepads()) {
         if (!p?.connected) continue
@@ -39,14 +67,14 @@ export function useGamepad(active: boolean, on: (p: Press) => void): Brand | nul
           if (next === undefined) {
             held.set(key, t + 380)
             // A button that was pressed to leave a game must not press something here.
-            if (!away && t - blurredAt > 350) { setBrand(brandOf(p.id)); call.current(k) }
-          } else if (REPEAT.has(k) && t >= next && !away) { held.set(key, t + 85); call.current(k) }
+            if (!away && t - blurredAt > 350) { setBrand(brandOf(p.id)); (tops.at(-1) ?? call).current(k) }
+          } else if (REPEAT.has(k) && t >= next && !away) { held.set(key, t + 85); (tops.at(-1) ?? call).current(k) }
         }
         for (const key of [...held.keys()]) if (key.startsWith(String(p.index)) && !now.has(key.slice(String(p.index).length) as Press)) held.delete(key)
       }
     }
     frame = requestAnimationFrame(loop)
-    const keys = () => setBrand(null)
+    const keys = () => { if (!always) setBrand(null) }
     addEventListener('keydown', keys); addEventListener('pointerdown', keys)
     return () => { cancelAnimationFrame(frame); removeEventListener('keydown', keys); removeEventListener('pointerdown', keys) }
   }, [active])
@@ -55,7 +83,7 @@ export function useGamepad(active: boolean, on: (p: Press) => void): Brand | nul
 
 /** Moves to the nearest thing in that direction. */
 export function step(root: Element, dir: 'up' | 'down' | 'left' | 'right') {
-  const all = [...root.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), summary, a[href]')].filter((e) => e.getClientRects().length && !e.closest('[aria-hidden=true]'))
+  const all = [...root.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), summary, a[href]')].filter((e) => e.getClientRects().length && !e.closest('[aria-hidden=true]'))
   const cur = document.activeElement as HTMLElement | null
   if (!cur || !root.contains(cur) || !all.includes(cur)) return focus(all.find((e) => e.matches('[autofocus], .primary')) ?? all[0])
   const c = cur.getBoundingClientRect()
@@ -80,7 +108,7 @@ export function steer(root: Element, p: Press, close: () => void) {
   const key = (k: string) => (open ?? at)?.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))
   if (p === 'up' || p === 'down') { if (open) key(p === 'up' ? 'ArrowUp' : 'ArrowDown'); else step(root, p) }
   else if (p === 'left' || p === 'right') { if (!open) step(root, p) }
-  else if (p === 'a') { if (open) key('Enter'); else if (at && root.contains(at)) at.click(); else step(root, 'down') }
+  else if (p === 'a') { if (open) key('Enter'); else if (at && at !== root && root.contains(at)) { if (typing && field(at)) typing(at); else at.click() } else step(root, 'down') }
   else if (p === 'b') { if (open) key('Escape'); else close() }
   else if (p === 'lt' || p === 'rt') scroller(root)?.scrollBy({ top: (p === 'rt' ? 0.7 : -0.7) * innerHeight, behavior: 'smooth' })
 }

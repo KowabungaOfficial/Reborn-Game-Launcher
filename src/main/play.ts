@@ -81,7 +81,17 @@ export function belongsTo(p: Proc, g: Pick<Game, 'installDir' | 'steamAppId' | '
   const [tag, ...cmd] = p.extra.split('\0')
   if (g.source === 'steam' && tag === `steam:${g.steamAppId}` && /wine|proton|\.exe/i.test(cmd.join(' ')) && !/winedevice|services\.exe|explorer\.exe|plugplay|svchost|rpcss|steam\.exe|tabtip|iscriptevaluator/i.test(cmd.join(' '))) return true
   // Wine shows Windows paths: Z:\home\me\Games\... is /home/me/Games/...
-  return cmd.some((c) => { const u = c.replace(/^[A-Z]:/i, '').replace(/\\/g, '/'); return u.startsWith('/') && isInside(u, g.installDir, false) })
+  return cmd.some((c) => {
+    const u = c.replace(/^[A-Z]:/i, '').replace(/\\/g, '/')
+    return u.startsWith('/') && (isInside(u, g.installDir, false) || (/^[A-Y]:/i.test(c) && endsAlike(u, g.installDir)))
+  })
+}
+
+/** Other drives lie somewhere else: C:\Games\Foo\foo.exe is .../drive_c/Games/Foo/foo.exe. So the end of the folder has to match. */
+function endsAlike(file: string, dir: string): boolean {
+  const d = dir.replace(/\/+$/, '').toLowerCase(), last = d.slice(d.lastIndexOf('/')), f = file.toLowerCase()
+  for (let at = f.indexOf(`${last}/`); at >= 0; at = f.indexOf(`${last}/`, at + 1)) if (d.endsWith(f.slice(0, at + last.length))) return true
+  return false
 }
 
 /** Splits like a shell would, keeping quoted parts together. */
@@ -127,7 +137,8 @@ export async function start(g: Game, spec: LaunchSpec, env: Env, open: Opener, p
   const verbatim = env.platform === 'win32' && !!spec.args
   const args = spec.argv ? [...cmd.slice(1), ...spec.argv, ...o.after] : verbatim ? [...cmd.slice(1).map(quote), spec.args!, ...o.after.map(quote)] : [...cmd.slice(1), ...splitArgs(spec.args ?? ''), ...o.after]
   return new Promise((ok, no) => {
-    const p = spawn(cmd[0]!, args, { cwd, env: vars, detached: true, stdio: 'ignore', windowsVerbatimArguments: verbatim })
+    // As written also means without quotes around the program itself, and then its folder's spaces would count as arguments.
+    const p = spawn(cmd[0]!, args, { cwd, env: vars, detached: true, stdio: 'ignore', windowsVerbatimArguments: verbatim, argv0: verbatim ? `"${cmd[0]}"` : undefined })
     p.once('spawn', () => { p.unref(); ok(p) })
     p.once('error', async (e: NodeJS.ErrnoException) => {
       if (env.platform === 'win32' && ['EACCES', 'UNKNOWN'].includes(e.code ?? '')) {
@@ -149,21 +160,24 @@ export function follow(g: Game, child: ChildProcess | null, env: Env, exeNames: 
   let end!: () => void
   const done = new Promise<{ minutes: number; seen: boolean }>((resolve) => {
     const began = Date.now()
-    let first = 0, last = 0, gone = 0, over = false
+    let first = 0, last = 0, gone = 0, over = false, slept = 0, tick = began
     const direct = child && !/galaxyclient|battle\.net|ubisoftconnect|upc\.exe|\\start\.exe|launcher\.exe/i.test(child.spawnargs.join(' '))
     let alive = !!direct
     const finish = () => {
       if (over) return
       over = true
       stop()
-      resolve({ minutes: first ? Math.max(0, (last - first) / 60_000) : 0, seen: !!first })
+      resolve({ minutes: first ? Math.max(0, (last - first - slept) / 60_000) : 0, seen: !!first })
     }
     end = finish
     const seen = () => { last = Date.now(); if (!first) { first = began; onSeen() } }
     if (direct) { seen(); child!.once('exit', () => { alive = false }) }
     const stop = watchProcesses(env, (procs) => {
       if (over) return
-      if (alive || procs.some((p) => belongsTo(p, g, env, exeNames))) { gone = 0; seen(); return }
+      // A look that comes much too late means that the PC slept, as a handheld does in the middle of a game. That isn't play time.
+      const now = Date.now(), late = now - tick - opt.every
+      tick = now
+      if (alive || procs.some((p) => belongsTo(p, g, env, exeNames))) { if (first && late > Math.max(45_000, opt.every * 4)) slept += late; gone = 0; seen(); return }
       if (!first) { if (Date.now() - began > opt.startWait) finish(); return }
       // Launchers often close before the game opens: wait a little before calling it over.
       if (++gone >= (Date.now() - first < 60_000 ? 5 : 2)) finish()

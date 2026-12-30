@@ -20,15 +20,13 @@ interface DeviceHours {
 }
 type Counted = Pick<Game, 'source' | 'sourceId' | 'title' | 'emu' | 'playedMinutes' | 'lastPlayed' | 'customTitle'>
 
-const HEROIC: Record<string, string> = { legendary: 'epic', gog: 'gog', nile: 'amazon' }
 /** The same game has the same key on every PC, however it was installed. */
 export function hourKey(g: Pick<Game, 'source' | 'sourceId' | 'title' | 'emu'>): string {
   if (g.emu) return `emu:${g.emu.system}/${g.emu.saveName}`
   const id = g.sourceId.replace(/@[0-9a-f]{6}$/, '')
   if (g.source === 'battlenet') return `battlenet:${bareUid(id)}`
   if (g.source === 'gog-offline' && /^\d+$/.test(id)) return `gog:${id}`
-  if (g.source === 'heroic') { const [r, ...x] = id.split('/'); return HEROIC[r!] ? `${HEROIC[r!]}:${x.join('/')}` : `title:${slugify(g.title)}` }
-  return ['steam', 'epic', 'gog', 'amazon', 'xbox', 'ubisoft'].includes(g.source) ? `${g.source}:${id}` : `title:${slugify(g.title)}`
+  return ['steam', 'epic', 'gog', 'amazon', 'xbox', 'ubisoft', 'zoom', 'gamejolt', 'riot'].includes(g.source) ? `${g.source}:${id}` : `title:${slugify(g.title)}`
 }
 
 /**

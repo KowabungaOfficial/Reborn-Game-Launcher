@@ -9,31 +9,48 @@ import { toWine } from '../parts'
 import type { Library } from '../library'
 import { Retro } from '../retro'
 import type { Fetch } from '../saves/manifest'
-import { uninstallEntries } from '../stores/windows'
+import { rockstar as rockstarStore, uninstallEntries } from '../stores/windows'
 import { Amazon } from './amazon'
 import { Agent, BattleNet, BNET_PARTITION, here, launchCode } from './battlenet'
-import { Downloads, freeSpace, YourTurn, type Job } from './downloads'
+import { Downloads, freeSpace, HandedOver, YourTurn, type Job } from './downloads'
 import { Ea, EA_PARTITION, folderName } from './ea'
 import { Epic } from './epic'
 import { EpicStatus } from './epicstatus'
+import { GameJolt, JOLT_PARTITION } from './gamejolt'
 import { Gog } from './gog'
+import { Itch } from './itch'
 import { fetchHelper, findHelper, HELPERS, isHelper, type HelperId } from './helpers'
+import { wowTrophies } from './wow'
 import { hourKey, Hours } from './hours'
-import { elevated, forgetInWindows, forgetSetup, setUpOnce } from './setup'
+import { elevated, forgetInWindows, forgetSetup, setupScript, setUpOnce } from './setup'
+import { FETCHED, SetupOnly } from './place'
+import { askLocal, PRODUCTS, Riot, riotArgs, riotClient, riotInstalled, RIOT_SIGNER } from './riot'
+import { ROCKSTAR_PARTITION, Rockstar, TITLES } from './rockstar'
 import { Steam, STEAM_PARTITION } from './steam'
 import { SteamClient } from './steamclient'
 import { Tool } from './tool'
 import { Trophies } from './trophies'
-import type { AskSignIn, Friend, Meterable, Own, Plan, Target, Trophy } from './types'
+import type { AskSignIn, Friend, Meterable, Own, Plan, Target, Trophy, Work } from './types'
 import { Ubisoft } from './ubisoft'
 import { Vault } from './vault'
 import { HttpError, SignInOver } from './web'
+import { APPS, Chats, PAGES, type Line, type Talk } from './chat'
+import { EpicChat } from './epicchat'
+import { RiotChat } from './riotchat'
+import { joinLink, SteamChat } from './steamchat'
+import { XboxChat } from './xboxchat'
+import { inviteText } from '../../shared/invite'
 import { Xbox } from './xbox'
+import { Zoom } from './zoom'
 
 type ShopId = Exclude<AccountId, 'retro'>
-const SHOPS: ShopId[] = ['steam', 'epic', 'gog', 'ea', 'ubisoft', 'battlenet', 'xbox', 'amazon']
-type TrophyShop = 'steam' | 'epic' | 'gog' | 'ea' | 'xbox'
-const TROPHY_SHOPS: ShopId[] = ['steam', 'epic', 'gog', 'ea', 'xbox']
+const SHOPS: ShopId[] = ['steam', 'epic', 'gog', 'ea', 'ubisoft', 'battlenet', 'xbox', 'rockstar', 'riot', 'amazon', 'itch', 'zoom', 'gamejolt']
+/** These need no account here: their own app on this PC has it. */
+const BY_APP: AccountId[] = ['rockstar', 'riot']
+type TrophyShop = 'steam' | 'epic' | 'gog' | 'ea' | 'ubisoft' | 'xbox' | 'gamejolt'
+const TROPHY_SHOPS: ShopId[] = ['steam', 'epic', 'gog', 'ea', 'ubisoft', 'battlenet', 'xbox', 'rockstar', 'riot', 'gamejolt']
+/** Everybody who has a list of friends that the launcher can read, and how often it asks, in minutes. */
+const FRIENDS = { steam: 1, epic: 1, gog: 1, xbox: 1, retro: 1, riot: 1, gamejolt: 1, ubisoft: 2, ea: 30, rockstar: 30 } as const
 const HOUR = 3600_000
 
 export interface OnlineHost {
@@ -47,18 +64,26 @@ export interface OnlineHost {
   fetch: Fetch
   /** Fetches with the cookies of a sign-in window. */
   pageFetch(partition: string): Fetch
+  /** What a store's page noted under a name. */
+  cookie(partition: string, url: string, name: string): Promise<string | undefined>
   ask: AskSignIn
   /** Makes a sign-in window's cookies last until the person signs out. */
   keep(partition: string): Promise<void>
   /** Linux: a store's app and its games share one prefix, so the person signs in to it only once. */
   shared?: {
-    prefix(store: HelperId): string
+    prefix(store: StoreId): string
     /** The prefix as it is now. Nothing, when it wasn't made yet. */
-    env(store: HelperId): Promise<Env | null>
+    env(store: StoreId): Promise<Env | null>
     /** Runs a program in it, and makes it first when needed. */
-    run(store: HelperId, exe: string, args: string[], wait: boolean): Promise<void>
+    run(store: StoreId, exe: string, args: string[], wait: boolean): Promise<void>
   }
+  /** Linux: runs Windows setups in a game's own prefix, and waits for them. */
+  inPrefix?(game: string, exe: string, args: string[], note: (s: string) => void): Promise<void>
+  /** Puts a setup program on the launcher's list of installers. */
+  installer(file: string, title: string): Promise<void>
   openUrl(url: string): Promise<void>
+  /** Linux: folders for games on other drives, such as an SD card. */
+  drives?(): Promise<string[]>
   /** Forgets a sign-in window's cookies. */
   forget(partition: string): Promise<void>
   tool(folder: string, name: string): string
@@ -68,6 +93,12 @@ export interface OnlineHost {
   saveSettings(): Promise<void>
   defaultFolder: string
   visible(): boolean
+  /** The person is looking at the launcher, not at a game or another program. */
+  inFront(): boolean
+  /** This conversation has something new. */
+  chat(friend: string): void
+  /** Somebody wrote. */
+  notify(f: FriendView, text: string): void
   changed(): void
   toast(kind: 'info' | 'good' | 'bad', text: string): void
   rescan(): Promise<void>
@@ -88,11 +119,21 @@ export class Online {
   readonly ubisoft: Ubisoft
   readonly battlenet: BattleNet
   readonly xbox: Xbox
+  readonly zoom: Zoom
+  readonly gamejolt: GameJolt
+  readonly itch: Itch
+  readonly rockstar: Rockstar
+  readonly riot: Riot
   readonly retro: Retro
   readonly client: SteamClient
   readonly hours: Hours
   readonly trophies: Trophies
   readonly downloads: Downloads
+  readonly chats: Chats
+  private steamChat: SteamChat
+  private epicChat: EpicChat
+  private xboxChat: XboxChat
+  private riotChat: RiotChat
   private epicStatus: EpicStatus
   private accounts = Object.fromEntries([...SHOPS, 'retro'].map((id) => [id, { status: 'off' }])) as Record<AccountId, Account>
   /** The Xbox app and its games only exist on Windows. */
@@ -109,7 +150,7 @@ export class Online {
 
   constructor(private h: OnlineHost) {
     const f = h.fetch, stores = path.join(h.dir, 'stores'), pc = path.join(h.pcDir, 'stores')
-    this.shops = SHOPS.filter((s) => s !== 'xbox' || h.env.platform === 'win32')
+    this.shops = SHOPS.filter((s) => (s !== 'xbox' && s !== 'riot') || h.env.platform === 'win32')
     this.vault = new Vault(path.join(h.pcDir, 'accounts.bin'), h.secret)
     this.steam = new Steam(this.vault, f, h.pageFetch(STEAM_PARTITION))
     const legendary = path.join(stores, 'legendary'), gogdl = path.join(stores, 'gogdl'), nile = path.join(h.pcDir, 'stores', 'nile')
@@ -120,11 +161,27 @@ export class Online {
     this.ubisoft = new Ubisoft(this.vault, f, path.join(pc, 'ubisoft'), async () => (h.env.platform === 'win32' ? findHelper('ubisoft', h.env).then((x) => x && path.dirname(x)) : 'C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher'))
     this.battlenet = new BattleNet(this.vault, h.pageFetch(BNET_PARTITION), () => h.keep(BNET_PARTITION))
     this.xbox = new Xbox(this.vault, f, h.env, { elevated: (t) => elevated(t, h.pcDir, h.env) })
+    this.zoom = new Zoom(this.vault, f, h.seven, (w, files, dir, quiet) => this.runSetups(w, files, dir, quiet))
+    this.gamejolt = new GameJolt(this.vault, f, h.pageFetch(JOLT_PARTITION), () => h.keep(JOLT_PARTITION), h.seven, path.join(h.dir, 'stores', 'gamejolt'), (url, name) => h.cookie(JOLT_PARTITION, url, name), () => { const now = this.gamejolt.present; if (now && this.has('gamejolt')) { this.friendsBy.set('gamejolt', now); this.mixFriends() } }, { heard: (x, l) => this.gridEars?.heard?.(x, l), waiting: (x, n) => this.gridEars?.waiting?.(x, n) })
+    this.itch = new Itch(this.vault, f, h.seven, path.join(h.dir, 'stores', 'itch'))
+    this.rockstar = new Rockstar(this.vault, () => this.ground('rockstar'), h.pageFetch(ROCKSTAR_PARTITION), (url, name) => h.cookie(ROCKSTAR_PARTITION, url, name), () => h.keep(ROCKSTAR_PARTITION))
+    this.riot = new Riot(this.vault, h.env)
     this.retro = new Retro(this.vault, f, { dir: path.join(h.dir, 'retro'), worker: h.worker, wasm: h.wasm, seven: h.seven })
     this.client = new SteamClient(h.env)
     this.hours = new Hours(path.join(h.dir, 'hours'), h.device, h.changed, () => this.games.values())
     this.trophies = new Trophies(path.join(h.dir, 'trophies'))
     this.epicStatus = new EpicStatus(() => this.epic.key(), () => this.mixFriends())
+    const ears = (from: AccountId) => ({ heard: (friend: string, l: Line) => this.chats.heard(from, friend, l), waiting: (friend: string, unread: number, at = Date.now(), hint?: string) => this.chats.waiting(from, friend, unread, at, hint) })
+    this.chats = new Chats({
+      talk: (from) => this.talk(from), trouble: (from) => this.trouble(from), friend: (id) => this.friends.find((x) => x.id === id), changed: h.changed, tell: (id) => h.chat(id), notify: h.notify, inFront: h.inFront,
+      gameOf: (from, ref, title) => { const g = (ref && this.games.get(`${from}:${ref}`)) || (title && [...this.games.values()].find((x) => !x.emu && normTitle(x.title) === normTitle(title))) || undefined; return g && { id: g.id, title: g.customTitle || g.title } },
+    })
+    const steamGame = (app: string) => { const g = this.games.get(`steam:${app}`); return g?.customTitle || g?.title || this.friendsBy.get('steam')?.find((x) => x.ref === app)?.game }
+    this.steamChat = new SteamChat({ ...ears('steam'), key: () => this.steam.chatKey(), servers: () => this.steam.chatServers(), presence: () => this.steam.presence(), typing: (friend) => this.chats.typing('steam', friend), moved: () => this.mixSoon(), title: steamGame, changed: () => this.chatMoved('steam') })
+    this.epicChat = new EpicChat(f, { heard: ears('epic').heard, code: () => this.epic.code(), key: () => this.epic.key(), changed: () => this.chatMoved('epic') })
+    this.xboxChat = new XboxChat(this.xbox.chat, () => this.xbox.xid, ears('xbox'))
+    this.riotChat = new RiotChat(h.env, askLocal, ears('riot'))
+    this.gridEars = ears('gamejolt')
     this.downloads = new Downloads({
       file: path.join(h.pcDir, 'downloads.json'), changed: h.changed,
       work: (j, signal, tell) => this.work(j, signal, tell), finished: (j, r) => this.finished(j, r), dropped: (j) => this.dropped(j), paused: (j) => (j.store === 'steam' ? this.client.pause() : j.store === 'xbox' ? this.xbox.pause(j.ref) : Promise.resolve()),
@@ -132,7 +189,7 @@ export class Online {
   }
 
   private get games() { return this.h.library.games }
-  private shop<K extends AccountId>(id: K): { steam: Steam; epic: Epic; gog: Gog; amazon: Amazon; ea: Ea; ubisoft: Ubisoft; battlenet: BattleNet; xbox: Xbox; retro: Retro }[K] { return this[id] as any }
+  private shop<K extends AccountId>(id: K): { steam: Steam; epic: Epic; gog: Gog; amazon: Amazon; ea: Ea; ubisoft: Ubisoft; battlenet: BattleNet; xbox: Xbox; zoom: Zoom; gamejolt: GameJolt; itch: Itch; rockstar: Rockstar; riot: Riot; retro: Retro }[K] { return this[id] as any }
   signedIn(id: AccountId) { return this.accounts[id].status === 'on' || this.accounts[id].status === 'working' && !!this.shop(id).who() }
   /** Accounts that are signed in, including those whose sign-in has to be renewed: their games stay listed. */
   has(id: AccountId) { return this.accounts[id].status !== 'off' }
@@ -153,6 +210,8 @@ export class Online {
   start() {
     this.downloads.resume()
     if (this.has('epic')) this.epicStatus.start()
+    this.syncChats()
+    this.chatTimer = setInterval(() => void this.lookForMessages(), 5000)
     const tick = () => {
       if (this.stopped) return
       this.timer = setTimeout(tick, 15_000)
@@ -168,7 +227,11 @@ export class Online {
   async stop() {
     this.stopped = true
     clearTimeout(this.timer)
+    clearInterval(this.chatTimer)
+    this.steamChat.stop()
+    this.epicChat.stop()
     this.epicStatus.stop()
+    this.gamejolt.hangUp()
     await Promise.all([this.downloads.close(), Promise.race([this.hours.idle(), new Promise((r) => setTimeout(r, 15_000))]), this.has('gog') && this.h.settings().sharePlaying ? Promise.race([this.gog.leave().catch(() => {}), new Promise((r) => setTimeout(r, 2000))]) : undefined])
   }
 
@@ -177,13 +240,23 @@ export class Online {
   views(): AccountView[] {
     return ([...this.shops, 'retro'] as AccountId[]).map((id) => {
       const a = this.accounts[id], who = this.shop(id).who()
-      return { id, name: this.shop(id).name, status: a.status, message: a.message, games: a.games, user: who?.name, avatar: who?.avatar }
+      return { id, name: this.shop(id).name, how: BY_APP.includes(id) ? 'app' : id === 'itch' || id === 'retro' ? 'key' : 'page', status: a.status, message: a.message, games: a.games, user: who?.name, avatar: who?.avatar, web: id === 'rockstar' ? this.rockstar.person()?.name : undefined }
     })
   }
   me(): MeView {
-    const all = this.views().filter((a) => a.user), a = all.find((x) => x.id === this.h.settings().profileFrom) ?? all[0]
+    const all = this.views().filter((a) => a.user && !BY_APP.includes(a.id)), a = all.find((x) => x.id === this.h.settings().profileFrom) ?? all[0]
     return { name: a?.user ?? this.h.env.user, avatar: a?.avatar, from: a?.id, playing: this.playing?.title, since: this.playing?.since }
   }
+
+  /** Rockstar's site has the friends and the achievements, its launcher has the games. */
+  async signInRockstar() {
+    try { await this.rockstar.signInWeb(this.h.ask) } catch (e) { if ((e as Error).message === 'closed') return; throw e }
+    this.h.changed()
+    this.asked.delete('rockstar')
+    void this.pollFriends()
+    void this.loadTrophies(['rockstar'])
+  }
+  async signOutRockstar() { await this.rockstar.signOutWeb(); await this.h.forget(ROCKSTAR_PARTITION); this.friendsBy.delete('rockstar'); this.friends = this.friends.filter((f) => f.from !== 'rockstar'); this.mixFriends() }
 
   async signIn(id: AccountId, v?: { user: string; key: string }) {
     const before = this.accounts[id]
@@ -191,6 +264,8 @@ export class Online {
     this.h.changed()
     try {
       if (id === 'retro') await this.retro.signIn(String(v?.user ?? ''), String(v?.key ?? ''))
+      else if (id === 'itch' && v?.key) await this.itch.connect(v.key)
+      else if (id === 'rockstar') { await this.rockstarHere(); await this.rockstar.signIn() }
       else await this.shop(id as ShopId).signIn(this.h.ask)
     } catch (e) {
       this.accounts[id] = before
@@ -203,9 +278,11 @@ export class Online {
     if (id !== 'retro' && s.stores && !s.stores.includes(id as StoreId)) { s.stores.push(id as StoreId); await this.h.saveSettings() }
     this.h.changed()
     if (id === 'epic') this.epicStatus.start()
+    this.syncChats()
     void this.pollFriends()
     if (id === 'retro') { this.h.toast('good', 'RetroAchievements is connected.'); void this.lookAtRoms(); return }
     const n = await this.loadOwned(id)
+    if (id === 'rockstar' && !n) { this.h.toast('info', 'Sign in to the Rockstar Games Launcher once. Your games show up here afterwards.'); this.waitForRockstar(); return }
     if (n !== null) this.h.toast('good', `${n} ${n === 1 ? 'game' : 'games'} from ${this.shop(id).name} ${n === 1 ? 'is' : 'are'} in your library.`)
     void this.loadTrophies([id])
     void this.hours.sync()
@@ -216,9 +293,14 @@ export class Online {
     await this.shop(id).signOut()
     this.accounts[id] = { status: 'off' }
     if (id === 'epic') this.epicStatus.stop()
-    if (id !== 'retro') { this.h.library.dropOwned(id); await this.h.library.save(); await this.h.forget(`persist:signin-${id}`); await this.h.forget(`signin-${id}`) }
+    if (id !== 'retro') { this.h.library.dropOwned(id); await this.h.library.save(); await this.h.forget(`persist:signin-${id}`); await this.h.forget(`signin-${id}`); if (id === 'rockstar') await this.h.forget(ROCKSTAR_PARTITION) }
+    // What was taken from its pages without an account stays.
+    if (id === 'gamejolt') await this.h.library.setOwned(id, await this.gamejolt.added())
     await this.trophies.drop(mine)
     this.friendsBy.delete(id)
+    this.asked.delete(id)
+    this.chats.drop(id)
+    this.syncChats()
     this.mixFriends()
     this.h.changed()
   }
@@ -234,10 +316,16 @@ export class Online {
 
   async reload(id: ShopId) { await this.loadOwned(id) }
 
+  /** The person was in a store's shop, and may have bought or claimed something. */
+  visited(id: string) {
+    const a = this.shops.includes(id as ShopId) ? this.accounts[id as ShopId] : undefined
+    if (a?.status === 'on' && Date.now() - (a.at ?? 0) > 60_000) void this.loadOwned(id as ShopId)
+  }
+
   private async loadOwned(id: ShopId): Promise<number | null> {
     this.accounts[id] = { ...this.accounts[id], status: 'working' }
     this.h.changed()
-    const rows = await this.guard(id, () => (id === 'xbox' ? this.xbox.owned(this.h.settings().gamePass) : this.shop(id).owned()))
+    const rows = await this.guard(id, () => (id === 'xbox' ? this.xbox.owned(this.h.settings().gamePass) : id === 'gamejolt' || id === 'itch' ? this[id].owned(this.h.env.platform) : this.shop(id).owned()))
     if (this.accounts[id].status === 'working') this.accounts[id].status = 'on'
     if (rows && this.has(id)) {
       // Everything that only one store's own app can install says so.
@@ -315,6 +403,7 @@ export class Online {
   private storeOf(g: Game): { id: ShopId; ref: string } | null {
     // Hours of EA's games are kept by title, because its app and its account number them differently.
     if (g.source === 'ea') return { id: 'ea', ref: g.sourceId.replace(/@[0-9a-f]{6}$/, '') }
+    if (g.source === 'rockstar') return g.ids?.[0] ? { id: 'rockstar', ref: g.ids[0] } : null
     const [store, ref] = hourKey(g).split(/:(.*)/s) as [string, string]
     return SHOPS.includes(store as ShopId) && !g.emu ? { id: store as ShopId, ref } : null
   }
@@ -327,12 +416,20 @@ export class Online {
     }
     const s = this.storeOf(g)
     if (!s || !TROPHY_SHOPS.includes(s.id) || !this.has(s.id)) return null
+    if (s.id === 'battlenet') {
+      const who = this.h.settings().wow
+      return s.ref === 'wow' && who ? { from: 'battlenet', items: await wowTrophies(this.h.fetch, who), ...this.about(g) } : null
+    }
+    if (s.id === 'riot') { const items = this.h.settings().riotLocal ? await this.riot.trophies(s.ref) : null; return items && { from: 'riot', items, ...this.about(g) } }
+    if (s.id === 'rockstar') { const items = await this.onRockstar(() => this.rockstar.trophies(s.ref)); return items?.length ? { from: 'rockstar', items } : null }
     return { from: s.id, items: await this.shop(s.id as TrophyShop).trophies(s.ref), ...this.about(g) }
   }
   /** What one should know about a game's achievements. */
   private about(g: Game): { note?: string; page?: string } {
     const m = g.emu && this.retro.known(g.emu)
     if (m) return { page: this.retro.page(m.id), note: m.by === 'name' ? 'Matched by name. RetroAchievements may know another version of this game than the file you have.' : undefined }
+    if (g.source === 'riot') return { note: 'League’s challenges, as of the last time its client was open.' }
+    if (g.source === 'battlenet') { const w = this.h.settings().wow; return w ? { note: `The achievements of ${w.name} on ${w.realm}. You can choose another character in the settings, under Accounts.` } : {} }
     // GOG's part inside a game only talks to Galaxy on the same PC, not to GOG itself.
     if (!g.missing && (g.source === 'gog' || g.source === 'gog-offline')) return { note: this.h.env.platform === 'win32' ? 'GOG games only unlock new ones while GOG Galaxy is running.' : 'GOG games only unlock new ones while GOG Galaxy is running, which exists for Windows only.' }
     return {}
@@ -438,16 +535,39 @@ export class Online {
   private polling: Promise<void> | null = null
   pollFriends() {
     this.polled = Date.now()
-    this.polling ??= (async () => {
-      await Promise.all((['steam', 'epic', 'gog', 'xbox', 'retro'] as const).map(async (id) => {
+    // Somebody who signed in while the others were being asked gets a turn right afterwards.
+    if (this.polling) { this.pollAgain = true; return this.polling }
+    this.polling = (async () => {
+      await Promise.all((Object.keys(FRIENDS) as (keyof typeof FRIENDS)[]).map(async (id) => {
         if (this.accounts[id].status !== 'on' && this.accounts[id].status !== 'working') return
-        const r = await this.guard(id, () => this[id].friends())
-        if (r && this.has(id)) this.friendsBy.set(id, r)
+        if (Date.now() - (this.asked.get(id) ?? 0) < FRIENDS[id] * 60_000 - 5000) return
+        this.asked.set(id, Date.now())
+        const r = id === 'riot' ? (this.h.settings().riotLocal ? await this.riot.friends() : null) : id === 'rockstar' ? await this.onRockstar(() => this.rockstar.friends())
+          // The games of these work without the list of friends, so a "no" here says nothing about the account.
+          : id === 'ea' || id === 'ubisoft' || id === 'gamejolt' ? await this[id].friends().catch(() => null)
+          : await this.guard(id, () => this[id].friends())
+        if (r && this.has(id)) this.friendsBy.set(id, r); else if (id === 'gamejolt') this.asked.delete(id)
       }))
       this.mixFriends()
-    })().finally(() => { this.polling = null })
+    })().finally(() => { this.polling = null; if (this.pollAgain) { this.pollAgain = false; void this.pollFriends() } })
     return this.polling
   }
+
+  private pollAgain = false
+  private asked = new Map<AccountId, number>()
+  /** The sign-in on Rockstar's site can end without anything else changing. */
+  private async onRockstar<T>(fn: () => Promise<T>): Promise<T | null> {
+    if (!this.rockstar.person()) return null
+    try { return await fn() } catch (e) {
+      if (!(e instanceof SignInOver)) return null
+      await this.rockstar.signOutWeb()
+      this.h.toast('info', 'Your sign-in on Rockstar’s site is over. Sign in again in the settings to see friends and achievements.')
+      this.h.changed()
+      return null
+    }
+  }
+  /** The person allowed or forbade to ask the Riot Client. */
+  riotChanged() { this.asked.delete('riot'); this.riotChat.forget(); if (!this.h.settings().riotLocal) { this.friendsBy.delete('riot'); this.friends = this.friends.filter((f) => f.from !== 'riot') } void this.pollFriends().then(() => this.mixFriends()) }
 
   private saved = ''
   private mixFriends() {
@@ -457,18 +577,106 @@ export class Online {
     for (const [from, list] of this.friendsBy) for (const f of list) {
       const s = from === 'epic' ? this.epicStatus.of(f.id) : undefined, x = { ...f, ...s }
       const id = x.ref ? `${from}:${x.ref}` : undefined
-      out.push({ id: `${from}:${f.id}`, from, name: f.name, avatar: f.avatar, state: x.state, game: x.game, gameId: x.game ? (id && this.games.has(id) ? id : titles.get(normTitle(x.game))) : undefined, note: x.note, last: x.last })
+      out.push({ id: `${from}:${f.id}`, from, name: f.name, avatar: f.avatar, state: x.state, join: from === 'steam' && x.state === 'playing' && !!this.joinOf(f) || undefined, game: x.game, gameId: x.game ? (id && this.games.has(id) ? id : titles.get(normTitle(x.game))) : undefined, note: x.note, last: x.last })
     }
     // Accounts that didn't answer yet keep the names from last time.
-    for (const f of this.friends) if (!this.friendsBy.has(f.from) && this.has(f.from)) out.push(f)
-    const rank = { playing: 0, online: 1, away: 2, offline: 3 }, by = new Intl.Collator().compare
+    for (const f of this.friends) if (!this.friendsBy.has(f.from) && this.has(f.from) && f.from in FRIENDS) out.push(f)
+    const rank = { playing: 0, online: 1, away: 2, unknown: 3, offline: 4 }, by = new Intl.Collator().compare
     this.friends = out.sort((a, b) => rank[a.state] - rank[b.state] || by(a.name, b.name))
     const names = JSON.stringify(this.friends.map(({ id, from, name, avatar, last }) => ({ id, from, name, avatar, state: 'offline', last })))
     if (names !== this.saved) { this.saved = names; void writeAtomic(this.friendsFile, names).catch(() => {}) }
     this.h.changed()
   }
 
+  // ------------------------------------------------------------ messages and invites
+
+  private gridEars: { heard?(friend: string, l: Line): void; waiting?(friend: string, unread: number): void } | undefined
+  private chatTimer: NodeJS.Timeout | undefined
+  private chatLook = { xbox: 0, riot: 0, lobby: 0, busy: false }
+  private get chatting() { return this.h.settings().chat }
+  private talk(from: AccountId): Talk | undefined {
+    if (!this.chatting || !this.has(from)) return undefined
+    return from === 'steam' ? this.steamChat : from === 'epic' ? this.epicChat : from === 'xbox' ? this.xboxChat : from === 'gamejolt' ? this.gamejolt.grid : from === 'riot' && this.h.settings().riotLocal ? this.riotChat : undefined
+  }
+  private trouble(from: AccountId): string | undefined {
+    if (!this.chatting) return 'The chat is switched off. Settings, Accounts turns it on.'
+    if (this.accounts[from].status === 'over') return `Your sign-in to ${this.shop(from).name} is over. Sign in again in the settings.`
+    return from === 'steam' ? this.steamChat.trouble : from === 'epic' ? this.epicChat.trouble : undefined
+  }
+  private chatMoved(from: AccountId) { for (const t of this.chats.heads()) if (t.id.startsWith(`${from}:`)) this.h.chat(t.id); this.h.changed() }
+  /** The lines that stay open belong to accounts that are signed in, and only while the person wants the chat. */
+  syncChats() {
+    const on = (id: AccountId) => this.chatting && this.has(id) && this.accounts[id].status !== 'over'
+    if (on('steam')) this.steamChat.start(); else this.steamChat.stop()
+    if (on('epic')) this.epicChat.start(); else this.epicChat.stop()
+    if (!on('xbox')) this.xboxChat.forget()
+    if (!on('riot')) this.riotChat.forget()
+    if (!this.chatting) for (const id of SHOPS) this.chats.drop(id)
+    this.h.changed()
+  }
+  /** The PC slept. Lines that were open are dead now, often without knowing it. */
+  woke() {
+    this.steamChat.stop(); this.epicChat.stop(); this.gamejolt.hangUp()
+    this.asked.delete('gamejolt')
+    if (this.has('epic')) { this.epicStatus.stop(); this.epicStatus.start() }
+    this.syncChats()
+    this.downloads.woke()
+    void this.pollFriends()
+  }
+  /** Xbox and Riot don't call by themselves. They are asked often while the launcher is in front, and seldom otherwise. */
+  private async lookForMessages() {
+    const now = Date.now(), l = this.chatLook, near = this.h.inFront()
+    this.chats.seen()
+    if (l.busy || !this.chatting) return
+    l.busy = true
+    try {
+      if (this.accounts.xbox.status === 'on' && now - l.xbox >= (near ? 14_000 : 60_000)) { l.xbox = now; await this.xboxChat.look().catch(() => {}) }
+      if (this.accounts.riot.status === 'on' && this.h.settings().riotLocal && now - l.riot >= (near ? 4500 : 15_000)) { l.riot = now; await this.riotChat.look().catch(() => {}); await this.riotChat.lookForInvites().catch(() => {}) }
+    } finally { l.busy = false }
+  }
+  private mixing: NodeJS.Timeout | undefined
+  private mixSoon() { this.mixing ??= setTimeout(() => { this.mixing = undefined; this.mixFriends() }, 1500) }
+  private joinOf(f: Friend): string | undefined { const j = this.steamChat.joins.get(f.id) ?? f.join; return j && joinLink(j, f.id) }
+
+  /** Where to go for a chat that isn't in the launcher. */
+  chatPage(id: string) { const p = this.chats.view(id).page; return p && { ...p, store: id.startsWith('retro:') ? 'RetroAchievements' : this.shop(id.slice(0, id.indexOf(':')) as AccountId).name } }
+
+  /** Asks a friend to play along: with the store's own invite when there is a game to join, in plain words otherwise. */
+  async invite(id: string, gameId?: string): Promise<{ how: 'real' | 'text' | 'copy'; title: string; text?: string }> {
+    const from = id.slice(0, id.indexOf(':')) as AccountId, wanted = gameId ?? this.playing?.id, g = wanted ? this.game(wanted) : undefined
+    if (!g) throw new Error('Choose a game first.')
+    const title = g.customTitle || g.title, s = this.storeOf(g), now = this.playing?.id === g.id
+    if (APPS[from]) throw new Error(`${APPS[from]!.why} Invite this friend there, or in the game.`)
+    if (((now && from === 'steam' && s?.id === 'steam') || (from === 'riot' && s?.ref === 'league_of_legends')) && (await this.chats.invite(id, title).catch(() => false))) return { how: 'real', title }
+    const app = s?.id === 'steam' ? s.ref : g.steamAppId, text = inviteText(title, app ? `https://store.steampowered.com/app/${app}/` : s?.id === 'gamejolt' ? `https://gamejolt.com/games/game/${s.ref}` : undefined)
+    if (!this.talk(from)) { if (PAGES[from]) return { how: 'copy', title, text }; throw new Error(this.trouble(from) ?? 'This store’s chat isn’t connected right now.') }
+    const short = text.length > this.talk(from)!.limit ? inviteText(title) : text
+    await this.chats.say(id, short)
+    return { how: 'text', title }
+  }
+  /** Goes to where a friend plays: from their invite, or because Steam says that they can be joined. */
+  async join(id: string, line?: string): Promise<boolean> {
+    const from = id.slice(0, id.indexOf(':')), i = line ? this.chats.find(id, line) : undefined, f = this.friendsBy.get(from as AccountId)?.find((x) => `${from}:${x.id}` === id)
+    if (i?.key) { await this.riotChat.answer(i.key, true); return true }
+    const link = i?.link ?? (f && (!line || i?.ref) ? this.joinOf(f) : undefined)
+    if (!link) return false
+    await this.h.openUrl(link)
+    return true
+  }
+  async answerInvite(id: string, yes: boolean): Promise<{ joined: boolean; gameId?: string }> {
+    const n = this.chats.notices.find((x) => x.id === id)
+    if (!n) return { joined: false }
+    this.chats.dismiss(id)
+    if (yes) return { joined: n.joins ? await this.join(n.friend, n.line) : false, gameId: n.gameId }
+    const key = this.chats.find(n.friend, n.line)?.key
+    if (key) await this.riotChat.answer(key, false)
+    return { joined: false }
+  }
+
+  private goodbye: (() => Promise<void>) | undefined
   setPlaying(g: Game | null) {
+    // Game Jolt's note with the sign-in only lies there while the game runs.
+    if (!g) { void this.goodbye?.(); this.goodbye = undefined }
     const s = g && this.storeOf(g)
     this.playing = g && { id: g.id, title: g.customTitle || g.title, since: Date.now(), ref: s?.ref, store: s?.id }
     this.h.changed()
@@ -488,7 +696,7 @@ export class Online {
 
   private target(g: Game, want?: Target): { target: Target; targets: Target[] } {
     if (this.h.env.platform === 'win32') return { target: 'windows', targets: ['windows'] }
-    const targets: Target[] = g.source === 'gog' && g.linux ? ['linux', 'windows'] : g.source === 'steam' ? ['linux'] : ['windows']
+    const targets: Target[] = ['gog', 'zoom', 'gamejolt', 'itch'].includes(g.source) && g.linux ? ['linux', 'windows'] : g.source === 'steam' ? ['linux'] : ['windows']
     return { targets, target: want && targets.includes(want) ? want : targets[0]! }
   }
 
@@ -498,30 +706,40 @@ export class Online {
   private async ground(id: HelperId): Promise<Env | null> { return this.h.env.platform === 'win32' ? this.h.env : (await this.h.shared?.env(id)) ?? null }
   private async helperAt(id: HelperId): Promise<string | undefined> { const e = await this.ground(id); return e ? findHelper(id, e).catch(() => undefined) : undefined }
 
-  async plan(id: string, c: { dir?: string; target?: Target } = {}): Promise<InstallPlan> {
-    const g = this.game(id), store = g.source as ShopId, { target, targets } = this.target(g, c.target)
+  async plan(id: string, c: { dir?: string; target?: Target; choice?: string } = {}): Promise<InstallPlan> {
+    const g = this.game(id), store = g.source as ShopId
+    let { target, targets } = this.target(g, c.target)
+    // Not every game there has a version for both.
+    if ((store === 'gamejolt' || store === 'itch') && targets.length > 1) { targets = await this[store].targets(g.sourceId).then((t) => (t.length ? t : targets)); if (!targets.includes(target)) target = targets[0]! }
     const set = this.h.settings().installDir, base = set || this.h.defaultFolder
     const libs = store === 'steam' ? await this.client.libraries() : [], drives = store === 'xbox' ? await this.xbox.drives() : undefined
     const at = (p: string) => drives?.find((d) => d.path.toLowerCase() === path.win32.parse(p).root.toLowerCase())?.path
     const dir = drives ? (c.dir && at(c.dir)) || at(base) || drives[0]?.path || 'C:\\' : c.dir || (store === 'steam' && !set && libs[0]) || base
-    const out: InstallPlan = { dir, targets, target, folders: drives ? [] : [...new Set([...(store === 'steam' ? libs : []), base])], drives, free: drives?.find((d) => d.path === dir)?.free ?? (await freeSpace(dir)) }
+    const out: InstallPlan = { dir, targets, target, folders: drives ? [] : [...new Set([...(store === 'steam' ? libs : []), base, ...(store === 'steam' ? [] : (await this.h.drives?.().catch(() => [])) ?? [])])], drives, free: drives?.find((d) => d.path === dir)?.free ?? (await freeSpace(dir)) }
     if (store === 'steam') { out.problem = await this.client.problem(); out.note = 'Steam downloads this in the background, because its games only run with Steam. If Steam is open, it restarts once.' }
     if (store === 'xbox') { out.note = 'Windows itself downloads this in the background and puts it in a folder of its own on the drive you choose. It has to be yours, or part of an active Game Pass.'; out.elsewhere = 'the Xbox app' }
     if (isHelper(store)) {
       const missing = !(await this.helperAt(store))
-      out.helper = { name: HELPERS[store].name, missing, must: store === 'battlenet' }
+      out.helper = { name: HELPERS[store].name, missing, must: store === 'battlenet' || store === 'rockstar' }
       if (!missing) out.elsewhere = HELPERS[store].name
       if (store === 'battlenet') out.note = missing ? 'Blizzard’s games come through a small service that belongs to Battle.net. The launcher gets Battle.net for you. Sign in there once, then the download goes on here.' : 'Battle.net’s own service downloads this in the background. If it asks for a sign-in, open Battle.net once.'
+      else if (store === 'rockstar') { out.asks = 'the Rockstar Games Launcher'; out.note = missing ? 'Rockstar’s games only come through the Rockstar Games Launcher. It is installed first. Sign in there once, then the download goes on.' : 'The Rockstar Games Launcher opens and asks for the folder. The game shows up here once it is there.' }
       else {
         const n = HELPERS[store].name, from = `It comes straight from ${store === 'ea' ? 'EA' : 'Ubisoft'}.`
         out.note = !missing ? `${from} ${n.replace(/^the /, 'The ')} starts it, because it checks that the game is yours.` : this.h.env.platform === 'win32' ? undefined : `${from} To start it, ${n} is needed: the launcher installs it before the first start, and you sign in there once.`
       }
     }
-    if (out.problem) return out
-    const key = `${id}/${target}`
+    if (store === 'riot') {
+      const client = await riotClient(this.h.env), p = PRODUCTS.find((x) => x.id === g.sourceId)
+      out.asks = 'the Riot Client'
+      out.note = client ? 'The Riot Client opens with this game. Press Install there; it also asks for the folder. The game shows up here once it is there.' : 'Riot’s own setup opens and brings the Riot Client along. It also asks for the folder. The game shows up here once it is there.'
+      if (!client && !p?.setup) out.problem = 'Get another Riot game first: that brings the Riot Client, which has this one too.'
+    }
+    if (out.problem || store === 'riot' || store === 'rockstar') return out
+    const key = `${id}/${target}/${c.choice ?? ''}`
     let p = this.plans.get(key)
     if (!p || Date.now() - p.at > 15 * 60_000) {
-      const plan = store === 'steam' ? this.client.info([g.sourceId]).then((m): Plan => { const i = m.get(g.sourceId); return { download: i?.download, disk: i?.disk } }) : store === 'gog' ? this.gog.plan(g.sourceId, target) : store === 'battlenet' ? Promise.resolve<Plan>({}) : this.shop(store as 'epic' | 'amazon' | 'ea' | 'ubisoft' | 'xbox').plan(g.sourceId)
+      const plan = store === 'steam' ? this.client.info([g.sourceId]).then((m): Plan => { const i = m.get(g.sourceId); return { download: i?.download, disk: i?.disk } }) : store === 'gog' ? this.gog.plan(g.sourceId, target) : store === 'zoom' ? this.zoom.plan(g.sourceId, target) : store === 'gamejolt' || store === 'itch' ? this[store].plan(g.sourceId, target, c.choice) : store === 'battlenet' ? Promise.resolve<Plan>({}) : this.shop(store as 'epic' | 'amazon' | 'ea' | 'ubisoft' | 'xbox').plan(g.sourceId)
       plan.catch(() => this.plans.delete(key))
       this.plans.set(key, (p = { at: Date.now(), plan }))
     }
@@ -531,13 +749,14 @@ export class Online {
       if (!out.elsewhere || e instanceof SignInOver) throw e
       return { ...out, problem: errorText(e) }
     }
-    return { ...out, download: size.download, disk: size.disk, problem: size.disk && out.free !== undefined && size.disk > out.free ? `There isn’t enough free space ${drives ? 'on this drive' : 'in this folder'}.` : undefined }
+    return { ...out, download: size.download, disk: size.disk, choices: size.choices, choice: size.choice, note: out.note ?? size.note, problem: size.problem ?? (size.disk && out.free !== undefined && size.disk > out.free ? `There isn’t enough free space ${drives ? 'on this drive' : 'in this folder'}.` : undefined) }
   }
 
   /** The way out: the store's own app shows the game, and installs it there. */
   async openElsewhere(id: string) {
     const g = this.game(id), ref = g.sourceId.replace(/@[0-9a-f]{6}$/, ''), store = g.source
     const url = store === 'ubisoft' ? `uplay://install/${ref}` : store === 'ea' ? 'origin2://library/open' : store === 'battlenet' ? `battlenet://${launchCode(ref) ?? ''}` : store === 'xbox' ? await this.xbox.page(ref) : ''
+    if (store === 'rockstar') return this.openRockstar([])
     if (!url) return
     if (this.h.env.platform === 'win32') return this.h.openUrl(url)
     const exe = isHelper(store) && (await this.helperAt(store))
@@ -546,18 +765,18 @@ export class Online {
   }
   private game(id: string) { const g = this.games.get(id); if (!g) throw new Error('This game is no longer in your library.'); return g }
 
-  async install(id: string, c: { dir: string; target?: Target; helper?: boolean }) {
+  async install(id: string, c: { dir: string; target?: Target; helper?: boolean; choice?: string }) {
     const g = this.game(id)
     if (g.needs) throw new Error(`${g.title} has to be installed with ${g.needs}.`)
     if (!this.canInstall(g)) throw new Error(`${g.title} is installed already.`)
     if (!path.isAbsolute(c.dir)) throw new Error('Choose a folder first.')
-    await this.downloads.add({ game: id, store: g.source as ShopId, ref: g.sourceId, title: g.customTitle || g.title, kind: 'install', base: path.normalize(c.dir), target: this.target(g, c.target).target, helper: c.helper || undefined })
+    await this.downloads.add({ game: id, store: g.source as ShopId, ref: g.sourceId, title: g.customTitle || g.title, kind: 'install', base: path.normalize(c.dir), target: this.target(g, c.target).target, helper: c.helper || undefined, choice: c.choice || undefined })
   }
 
   async refreshGame(id: string, kind: 'update' | 'repair') {
     const g = this.game(id)
     if (!g.own) throw new Error('This game is looked after by its own app.')
-    await this.downloads.add({ game: id, store: g.own.store, ref: g.own.id, title: g.customTitle || g.title, kind, base: path.dirname(g.own.dir), dir: g.own.dir, target: g.own.target })
+    await this.downloads.add({ game: id, store: g.own.store, ref: g.own.id, title: g.customTitle || g.title, kind, base: path.dirname(g.own.dir), dir: g.own.dir, target: g.own.target, choice: g.own.choice })
   }
 
   private async work(j: Job, signal: AbortSignal, tell: Parameters<ConstructorParameters<typeof Downloads>[0]['work']>[2]): Promise<Own | string> {
@@ -566,13 +785,127 @@ export class Online {
     if (j.store === 'xbox') { await this.xbox.install({ pfn: j.ref, title: j.title, base: j.base, kind: j.kind, signal, tell }); return '' }
     await fs.mkdir(j.base, { recursive: true }).catch((e) => { throw new Error(['EACCES', 'EPERM', 'EROFS'].includes(e.code) ? 'The launcher may not write in this folder. Pick another one.' : 'This folder can’t be made. Is its drive connected?') })
     if (j.store === 'battlenet') return this.blizzard(j, signal, tell)
-    const own = await this[j.store as 'epic' | 'gog' | 'amazon' | 'ea' | 'ubisoft'].work({ id: j.ref, title: j.title, base: j.base, dir: j.dir, target: j.target, kind: j.kind, signal, tell })
+    if (j.store === 'rockstar') return this.rockstarGame(j, signal, tell)
+    if (j.store === 'riot') return this.riotGame(j, signal, tell)
+    let own: Own
+    try { own = await this[j.store as 'epic' | 'gog' | 'amazon' | 'ea' | 'ubisoft' | 'zoom' | 'gamejolt' | 'itch'].work({ id: j.ref, game: j.game, title: j.title, base: j.base, dir: j.dir, target: j.target, choice: j.choice, kind: j.kind, signal, tell }) } catch (e) {
+      if (!(e instanceof SetupOnly)) throw e
+      const to = path.join(j.base, 'Setups', path.basename(e.file)), made = path.dirname(path.dirname(e.file))
+      await fs.mkdir(path.dirname(to), { recursive: true })
+      await fs.rm(to, { force: true })
+      await fs.rename(e.file, to)
+      await fs.rm(path.dirname(e.file), { recursive: true, force: true })
+      if (!(await fs.readdir(made).catch(() => ['?'])).length) await fs.rmdir(made).catch(() => {})
+      await this.h.installer(to, j.title)
+      throw new HandedOver()
+    }
     if (isHelper(j.store) && j.helper && this.h.env.platform === 'win32' && !(await this.helperAt(j.store))) try { own.setup = [await this.helperStep(j.store, signal, tell), ...(own.setup ?? [])] } catch (e) { if (signal.aborted) throw e; this.h.toast('info', `${j.title} is here, but ${errorText(e)}`) }
     return own
   }
+  /** ZOOM Platform's setups. They run without questions where they can. */
+  private async runSetups(w: Work, files: string[], dir: string, quiet: boolean) {
+    const win = this.h.env.platform === 'win32', at = win ? dir : toWine(dir)
+    const args = quiet ? ['/SP-', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', '/NOGUI', '/MERGETASKS=!desktopicon', `/DIR=${at}`] : ['/SP-', '/NORESTART', `/DIR=${at}`]
+    // A large setup can work for a long time without a word: what it wrote shows that it does.
+    const before = await freeSpace(dir), beat = setInterval(() => void freeSpace(dir).then((n) => { if (n !== undefined && before !== undefined) w.tell({ got: Math.max(0, before - n) }) }), 5000)
+    try {
+      if (!win) { for (const f of files) await this.h.inPrefix!(w.game!, f, args, (note) => w.tell({ note })); return }
+      const log = path.join(this.h.pcDir, 'setup-zoom.log')
+      await fs.rm(log, { force: true })
+      await elevated(`Set-Content -LiteralPath '${log.replace(/'/g, "''")}' -Value 'started'\r\n${setupScript(files.map((exe) => ({ exe, args, key: exe })), log)}`, this.h.pcDir, this.h.env)
+      if (w.signal.aborted) throw new Error('stopped')
+      if (!(await exists(log))) throw new YourTurn(`Windows asks whether the setup of ${w.title} may run. Go on with this download, and answer with Yes.`)
+      await fs.rm(log, { force: true })
+    } finally { clearInterval(beat) }
+  }
+
+  /** Puts a free game into the library, straight from its page in the store. */
+  async take(store: 'gamejolt' | 'itch', ref: string): Promise<string> {
+    const row = await this[store].take(ref, this.h.env.platform), s = this.h.settings(), twin = this.h.library.twin(store, row.id, row.ids)
+    if (twin) return twin.id
+    if (s.stores && !s.stores.includes(store)) { s.stores.push(store); await this.h.saveSettings() }
+    await this.h.library.setOwned(store, [row], false)
+    this.h.changed()
+    return `${store}:${row.id}`
+  }
+  /** The person takes a game out of the library. */
+  async letGo(g: Game) { if (g.source === 'gamejolt' || g.source === 'itch') await this[g.source].letGo(g.sourceId) }
+
   private async helperStep(id: HelperId, signal?: AbortSignal, tell?: (m: Meterable) => void) {
     const h = HELPERS[id]
     return { name: h.name.replace(/^the /, ''), exe: await fetchHelper(id, { dir: path.join(this.h.pcDir, 'helpers'), fetch: this.h.fetch, env: this.h.env, signal, tell }), args: h.args, own: `helper/${Date.now()}` }
+  }
+
+  /** Starts a store's program or its setup, on Windows through the shell, which may ask for permission. */
+  private async runApp(id: HelperId, exe: string, args: string[], wait: boolean) {
+    if (this.h.env.platform !== 'win32') return this.h.shared!.run(id, exe, args, wait)
+    const q = (t: string) => t.replace(/'/g, "''"), line = args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')
+    await this.h.env.powershell(`Start-Process -FilePath '${q(exe)}' -WorkingDirectory '${q(path.dirname(exe))}'${line ? ` -ArgumentList '${q(line)}'` : ''}${wait ? ' -Wait' : ''}`, wait ? 60 * 60_000 : 60_000).catch(() => {})
+  }
+
+  /** Waits while a store's own app downloads a game: until it is there, and nothing in its folder grows any more. */
+  private async whileAppWorks(app: string, find: () => Promise<{ dir: string; ready: boolean } | undefined>, signal: AbortSignal, tell: (m: Meterable) => void): Promise<string> {
+    const nap = (ms: number) => new Promise<void>((ok) => { const t = setTimeout(ok, ms); signal.addEventListener('abort', () => { clearTimeout(t); ok() }, { once: true }) }), step = Number(process.env.RGL_APP_STEP) || 5000
+    let size = -1, still = 0
+    for (;;) {
+      if (signal.aborted) throw new Error('stopped')
+      const at = await find().catch(() => undefined)
+      if (at) {
+        const n = await folderSize(at.dir)
+        still = n === size && at.ready ? still + 1 : 0
+        size = n
+        if (still >= 6) return at.dir
+        tell({ note: `${app.replace(/^the /, 'The ')} is downloading it, ${bytesText(n)} so far`, folder: undefined })
+      } else tell({ note: `Go on in ${app}` })
+      await nap(step)
+    }
+  }
+
+  private async openRockstar(args: string[]) {
+    const exe = await this.helperAt('rockstar')
+    if (!exe) throw new Error('The Rockstar Games Launcher isn’t on this PC.')
+    await this.runApp('rockstar', exe, args, false)
+  }
+  /** Gets Rockstar's launcher when it isn't there, and opens it for the sign-in. */
+  private async rockstarHere(signal?: AbortSignal, tell?: (m: Meterable) => void): Promise<boolean> {
+    if (await this.helperAt('rockstar')) return false
+    if (!tell) this.h.toast('info', 'Getting the Rockstar Games Launcher. This takes a few minutes.')
+    const s = await this.helperStep('rockstar', signal, tell)
+    tell?.({ note: 'Installing the Rockstar Games Launcher', share: undefined })
+    await this.runApp('rockstar', s.exe, s.args, true)
+    if (!(await this.helperAt('rockstar'))) throw new Error('The Rockstar Games Launcher wasn’t installed. Try again, and answer Windows’ question with Yes.')
+    await this.openRockstar([])
+    return true
+  }
+  private waiting = false
+  /** After the first sign-in there, its notes say which games the account has. */
+  private waitForRockstar() {
+    if (this.waiting) return
+    this.waiting = true
+    void (async () => { for (let i = 0; i < 60 && !this.stopped && this.has('rockstar'); i++) { await new Promise((ok) => setTimeout(ok, 15_000)); if ((await this.rockstar.owned().catch(() => [])).length) { const n = await this.loadOwned('rockstar'); if (n) this.h.toast('good', `${n} ${n === 1 ? 'game' : 'games'} from Rockstar Games ${n === 1 ? 'is' : 'are'} in your library.`); return } } })().finally(() => { this.waiting = false })
+  }
+  /** Rockstar's games: only its own launcher can download them. */
+  private async rockstarGame(j: Job, signal: AbortSignal, tell: (m: Meterable) => void): Promise<string> {
+    if (await this.rockstarHere(signal, tell)) throw new YourTurn('The Rockstar Games Launcher is on this PC now. Sign in there once, then go on with this download.')
+    await this.openRockstar(['-enableFullMode', `-install=${j.ref}`])
+    const t = TITLES.find((x) => x.id === j.ref)
+    return this.whileAppWorks('the Rockstar Games Launcher', async () => {
+      const env = await this.ground('rockstar'), g = env && (await rockstarStore.scan(env)).find((x) => x.ids?.includes(j.ref))
+      return g ? { dir: g.installDir, ready: !t || (await isFile(path.join(g.installDir, ...t.exe.split('/')))) } : undefined
+    }, signal, tell)
+  }
+
+  /** Riot's games: the Riot Client installs them, or comes along with the first one. */
+  private async riotGame(j: Job, signal: AbortSignal, tell: (m: Meterable) => void): Promise<string> {
+    const env = this.h.env, p = PRODUCTS.find((x) => x.id === j.ref), client = await riotClient(env)
+    if (client) await this.runApp('rockstar', client, riotArgs(j.ref).split(' '), false)
+    else {
+      if (!p?.setup) throw new Error('Get another Riot game first: that brings the Riot Client, which has this one too.')
+      const exe = await fetchHelper({ name: 'Riot’s setup', url: p.setup, file: `Install ${p.title}.exe`, args: [], signer: RIOT_SIGNER }, { dir: path.join(this.h.pcDir, 'helpers'), fetch: this.h.fetch, env, signal, tell })
+      tell({ share: undefined })
+      await this.runApp('rockstar', exe, [], false)
+    }
+    return this.whileAppWorks('the Riot Client', async () => (await riotInstalled(env)).find((x) => x.id === j.ref), signal, tell)
   }
 
   /** Blizzard's games: Battle.net's own service does the work. */
@@ -582,8 +915,7 @@ export class Online {
       if (!j.helper) throw new Error('Battle.net has to be on this PC for this. Start the download again to get it.')
       const s = await this.helperStep('battlenet', signal, tell)
       tell({ note: 'Follow the window of Battle.net’s setup', share: 0 })
-      const all = win ? this.h.env.powershell(`Start-Process -FilePath '${s.exe.replace(/'/g, "''")}' -ArgumentList '${s.args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ').replace(/'/g, "''")}' -Wait`, 60 * 60_000).then(() => {}, () => {}) : this.h.shared!.run('battlenet', s.exe, s.args, true)
-      await Promise.race([all, new Promise<void>((ok) => signal.addEventListener('abort', () => ok(), { once: true }))])
+      await Promise.race([this.runApp('battlenet', s.exe, s.args, true), new Promise<void>((ok) => signal.addEventListener('abort', () => ok(), { once: true }))])
       if (signal.aborted) throw new Error('stopped')
       if (!(await this.helperAt('battlenet'))) throw new Error('Battle.net wasn’t installed. Try again.')
       throw new YourTurn('Battle.net is on this PC now. Sign in there once, then go on with this download.')
@@ -623,7 +955,7 @@ export class Online {
       await this.h.rescan()
       // Wine writes down what was installed only every now and then.
       if (j.store === 'battlenet' && this.h.shared) for (let i = 0; g?.missing && i < 20; i++) { await new Promise((ok) => setTimeout(ok, 3000)); await this.h.rescan() }
-      if (g?.missing && (j.store === 'xbox' || j.store === 'battlenet')) { this.h.toast('info', `${j.title} is installed, but the launcher can’t find it yet. Look for games again in a moment.`); return }
+      if (g?.missing && ['xbox', 'battlenet', 'rockstar', 'riot'].includes(j.store)) { this.h.toast('info', `${j.title} is installed, but the launcher can’t find it yet. Look for games again in a moment.`); return }
       if (g) this.h.arrived(g)
     } else if (g) {
       Object.assign(g, { own: r, installDir: r.dir, missing: false, newer: undefined })
@@ -650,6 +982,8 @@ export class Online {
     if (j.store === 'steam') { if (j.kind === 'install') await this.client.remove(j.ref); return }
     if (j.store === 'xbox') { if (j.kind === 'install') await this.xbox.cancel(j.ref); return }
     if (j.kind === 'install' && (j.store === 'ea' || j.store === 'ubisoft')) await this[j.store].remove(j.ref)
+    // An update that isn't wanted any more: only what it fetched goes away.
+    if (j.dir && ['zoom', 'gamejolt', 'itch'].includes(j.store)) await fs.rm(path.join(j.dir, FETCHED), { recursive: true, force: true })
     if (j.kind === 'install' && j.made && pathKey(path.dirname(j.made), true) === pathKey(j.base, true) && path.basename(j.made)) await fs.rm(j.made, { recursive: true, force: true })
   }
 
@@ -661,7 +995,7 @@ export class Online {
       const { store, dir } = g.own
       if (!(await this.isGameFolder(g))) throw new Error(`The folder ${dir} doesn’t look like this game any more, so nothing was deleted.`)
       const ref = g.own.id
-      await (store === 'gog' ? this.gog.remove(g.own) : this.shop(store as 'epic' | 'amazon' | 'ea' | 'ubisoft').remove(ref))
+      await (store === 'gog' ? this.gog.remove(g.own) : store === 'zoom' ? this.zoom.remove(g.own, (exe) => (this.h.env.platform === 'win32' ? elevated(setupScript([{ exe, args: ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], key: exe }], path.join(this.h.pcDir, 'setup-zoom.log')), this.h.pcDir, this.h.env) : Promise.resolve())) : this.shop(store as 'epic' | 'amazon' | 'ea' | 'ubisoft' | 'gamejolt' | 'itch').remove(ref))
       // Also what the game wrote there itself, which the stores' own lists don't name.
       await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 })
       Object.assign(g, { own: undefined, launch: undefined, launchPicked: undefined, newer: undefined, missing: true })
@@ -674,9 +1008,25 @@ export class Online {
       await this.h.env.powershell(`Start-Process -FilePath '${m[1]!.replace(/'/g, "''")}' -ArgumentList '${m[2]!.replace(/'/g, "''")}' -Wait`, 30 * 60_000).catch(() => {})
       await this.h.rescan()
       if (!g.missing) throw new Error('The game is still there. Follow Battle.net’s own window to uninstall it.')
+    } else if (g.source === 'rockstar') {
+      const id = g.ids?.[0]
+      if (!id) throw new Error('Uninstall this game in the Rockstar Games Launcher.')
+      await this.openRockstar(['-enableFullMode', `-uninstall=${id}`])
+      await this.untilGone(g, 'the Rockstar Games Launcher')
+    } else if (g.source === 'riot' && this.h.env.platform === 'win32') {
+      const client = await riotClient(this.h.env)
+      if (!client) throw new Error('The Riot Client isn’t on this PC any more.')
+      await this.runApp('rockstar', client, [`--uninstall-product=${g.sourceId}`, '--uninstall-patchline=live'], false)
+      await this.untilGone(g, 'the Riot Client')
     } else throw new Error('This game was installed by its own app, which also uninstalls it.')
     await this.h.library.save()
     this.h.changed()
+  }
+  /** Another app uninstalls it, and asks first. */
+  private async untilGone(g: Game, app: string) {
+    this.h.toast('info', `Go on in ${app} to uninstall ${g.customTitle || g.title}.`)
+    for (let i = 0; i < 60 && !g.missing; i++) { await new Promise((ok) => setTimeout(ok, Number(process.env.RGL_APP_STEP) || 5000)); await this.h.rescan() }
+    if (!g.missing) throw new Error(`The game is still there. Uninstall it in ${app}.`)
   }
   /** The folder is deleted with everything in it, so it must be the one this game was put into, and hold nothing else. */
   private async isGameFolder(g: Game) {
@@ -684,7 +1034,7 @@ export class Online {
     if (!(await isDir(dir))) return true
     if (path.dirname(dir) === dir || [this.h.env.home, this.h.dir, this.h.pcDir, this.h.settings().installDir, this.h.defaultFolder].some((p) => p && isInside(p, dir, win))) return false
     if ([...this.games.values()].some((o) => o !== g && !o.missing && o.installDir && isInside(o.installDir, dir, win))) return false
-    const marks = store === 'gog' ? [`goggame-${id}.info`, 'gameinfo', 'start.sh', '.gogdl-linux-manifest'] : store === 'amazon' ? ['fuel.json'] : store === 'ea' ? ['__Installer'] : store === 'ubisoft' ? ['uplay_install.manifest', 'uplay_install.state'] : ['.egstore']
+    const marks = store === 'gog' ? [`goggame-${id}.info`, 'gameinfo', 'start.sh', '.gogdl-linux-manifest'] : store === 'amazon' ? ['fuel.json'] : store === 'ea' ? ['__Installer'] : store === 'ubisoft' ? ['uplay_install.manifest', 'uplay_install.state'] : store === 'zoom' ? ['unins000.exe', 'unins000.dat', 'start.sh'] : store === 'gamejolt' || store === 'itch' ? await this[store].marks(id) : ['.egstore']
     if (g.launch?.kind === 'exe' && isInside(g.launch.exe, dir, win) && (await isFile(g.launch.exe))) return true
     return (await Promise.all(marks.map((f) => exists(path.join(dir, f))))).some(Boolean) || !(await fs.readdir(dir)).length
   }
@@ -694,16 +1044,27 @@ export class Online {
     const amazon = own.some((g) => g.source === 'amazon') && this.accounts.amazon.status === 'on' ? await this.amazon.outdated().catch(() => []) : []
     for (const g of own) {
       if (g.own!.store === 'gog' && g.own!.version) { const v = await this.gog.latest(g.own!.id, g.own!.target).catch(() => undefined); g.newer = v && v !== g.own!.version ? v : undefined } else if (g.own!.store === 'ea' && g.own!.version && this.accounts.ea.status === 'on') { const v = await this.ea.latest(g.own!.id).catch(() => undefined); g.newer = v && v !== g.own!.version ? v : undefined } else if (g.own!.store === 'amazon') g.newer = amazon.includes(g.own!.id) ? 'new' : undefined
-      if (g.newer && this.h.settings().autoUpdateGames && this.playing?.id !== g.id && this.signedIn(g.own!.store)) await this.refreshGame(g.id, 'update')
+      else if (g.own!.version && (g.own!.store === 'gamejolt' || ((g.own!.store === 'zoom' || g.own!.store === 'itch') && this.accounts[g.own!.store].status === 'on'))) { const v = await (g.own!.store === 'zoom' ? this.zoom.latest(g.own!.id, g.own!.target) : this[g.own!.store as 'gamejolt' | 'itch'].latest(g.own!.id, g.own!.target, g.own!.choice)).catch(() => undefined); g.newer = v && v !== g.own!.version ? v : undefined }
+      if (g.newer && this.h.settings().autoUpdateGames && this.playing?.id !== g.id && (this.signedIn(g.own!.store) || g.own!.store === 'gamejolt')) await this.refreshGame(g.id, 'update')
     }
     await this.h.library.save()
   }
 
   /** How a game starts that needs its store's word that the person owns it. */
   async launchOf(g: Game): Promise<LaunchSpec | undefined> {
+    if (g.own?.store === 'gamejolt') { this.goodbye = await this.gamejolt.greet(g.own).catch(() => undefined); return g.launch }
     if (!g.own || g.launchPicked || (g.own.store !== 'epic' && g.own.store !== 'amazon')) return g.launch
     const l = await this[g.own.store].launch(g.own.id)
     if (l.offline) this.h.toast('info', 'Epic Games can’t be reached, so the game starts offline.')
     return { kind: 'exe', exe: l.exe, argv: l.argv, cwd: l.cwd, env: l.env }
   }
 }
+
+/** How much is in a folder. */
+async function folderSize(dir: string): Promise<number> {
+  let n = 0
+  const go = async (d: string): Promise<void> => { for (const e of await fs.readdir(d, { withFileTypes: true }).catch(() => [])) { const p = path.join(d, e.name); if (e.isDirectory()) await go(p); else if (e.isFile()) n += (await fs.stat(p).catch(() => ({ size: 0 }))).size } }
+  await go(dir)
+  return n
+}
+const bytesText = (n: number) => (n >= 1e9 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1024 ** 2))} MB`)

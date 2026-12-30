@@ -16,6 +16,8 @@ export interface Job {
   base: string
   dir?: string
   target: Target
+  /** Which edition of the game, where a store has several. */
+  choice?: string
   /** The store's own app comes along, because the game needs it to start. */
   helper?: boolean
   status: 'waiting' | 'running' | 'paused' | 'failed' | 'done'
@@ -41,6 +43,8 @@ export interface DownloadHost {
 
 /** The person has to do something first. That isn't a failure: the download waits. */
 export class YourTurn extends Error {}
+/** Something else takes over from here, so the download goes off the list. */
+export class HandedOver extends Error {}
 
 type Why = 'pause' | 'cancel' | 'quit' | 'stuck'
 const STUCK = 12 * 60_000
@@ -79,6 +83,14 @@ export class Downloads {
 
   resume() { this.closing = false; void this.next() }
 
+  /** After the PC slept: whatever was cut off goes on by itself. */
+  woke() {
+    const now = Date.now()
+    for (const j of this.jobs) if (j.status === 'failed' && now - (this.failedAt.get(j) ?? 0) < 3 * 60_000) j.status = 'waiting'
+    if (this.now && !['steam', 'battlenet', 'xbox', 'rockstar', 'riot'].includes(this.now.job.store)) { this.now.why ??= 'quit'; this.now.stop.abort() } else void this.next()
+  }
+  private failedAt = new WeakMap<Job, number>()
+
   private async next() {
     if (this.now || this.closing) return
     const job = this.jobs.find((j) => j.status === 'waiting')
@@ -90,7 +102,7 @@ export class Downloads {
     this.h.changed()
     // A helper that lost its connection for good can wait forever. Steam, Battle.net and Windows have their own pace.
     let moved = Date.now(), last = ''
-    const watch = setInterval(() => { if (!['steam', 'battlenet', 'xbox'].includes(job.store) && Date.now() - moved > STUCK) { now.why = 'stuck'; now.stop.abort() } }, 20_000)
+    const watch = setInterval(() => { if (!['steam', 'battlenet', 'xbox', 'rockstar', 'riot'].includes(job.store) && Date.now() - moved > STUCK) { now.why = 'stuck'; now.stop.abort() } }, 20_000)
     try {
       const own = await this.h.work(job, now.stop.signal, (m) => { Object.assign(now.meter, m); const s = `${now.meter.share}/${now.meter.got}/${now.meter.note}`; if (s !== last) { last = s; moved = Date.now() } if (m.folder && job.made === undefined) { job.made = existsSync(m.folder) ? '' : m.folder; void this.save() } if (m.share !== undefined) job.share = m.share; if (m.total) job.total = m.total; this.h.changed() })
       now.meter = { note: 'Finishing' }
@@ -100,10 +112,11 @@ export class Downloads {
       job.share = 1
     } catch (e) {
       if (now.why === 'cancel') await this.h.dropped(job).catch(() => {})
+      else if (e instanceof HandedOver) now.why = 'cancel'
       else if (now.why === 'quit') job.status = 'waiting'
       else if (now.why === 'pause') job.status = 'paused'
       else if (e instanceof YourTurn) { job.status = 'paused'; job.message = e.message }
-      else { job.status = 'failed'; job.message = now.why === 'stuck' ? 'The download stood still for a while. Try again: it goes on where it was.' : errorText(e) }
+      else { this.failedAt.set(job, Date.now()); job.status = 'failed'; job.message = now.why === 'stuck' ? 'The download stood still for a while. Try again: it goes on where it was.' : errorText(e) }
     } finally {
       clearInterval(watch)
       if (now.why === 'cancel') this.jobs = this.jobs.filter((x) => x !== job)

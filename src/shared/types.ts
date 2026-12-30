@@ -1,6 +1,8 @@
+import type { Distro } from './linux'
+
 export type StoreId =
   | 'steam' | 'epic' | 'gog' | 'gog-offline' | 'ea' | 'origin' | 'ubisoft' | 'battlenet' | 'xbox'
-  | 'rockstar' | 'amazon' | 'itch' | 'humble' | 'heroic' | 'lutris'
+  | 'rockstar' | 'amazon' | 'zoom' | 'gamejolt' | 'itch' | 'riot' | 'humble'
 
 export type GameSource = StoreId | 'folder' | 'manual' | 'emulator'
 
@@ -58,7 +60,7 @@ export interface EmuGame {
 }
 
 /** Services with an account: for games, friends and achievements. */
-export type AccountId = 'steam' | 'epic' | 'gog' | 'amazon' | 'ea' | 'ubisoft' | 'battlenet' | 'xbox' | 'retro'
+export type AccountId = 'steam' | 'epic' | 'gog' | 'amazon' | 'ea' | 'ubisoft' | 'battlenet' | 'xbox' | 'zoom' | 'gamejolt' | 'itch' | 'rockstar' | 'riot' | 'retro'
 
 /** Installed by the launcher itself, without the store's app. */
 export interface OwnInstall {
@@ -67,6 +69,8 @@ export interface OwnInstall {
   dir: string
   target: 'windows' | 'linux'
   version?: string
+  /** Which edition of the game, where a store has several. */
+  choice?: string
   exe?: string
   args?: string
   cwd?: string
@@ -176,6 +180,10 @@ export interface GameView {
   saveAuto: boolean
   savePull: boolean
   steamCloud: boolean
+  /** Linux: how Valve rated it for the Steam Deck. */
+  deck?: 'verified' | 'playable' | 'unsupported'
+  /** Linux: Steam's library has an entry that starts it here. */
+  inSteam?: boolean
   cover?: string
   hero?: string
   save: SaveSummary
@@ -307,10 +315,16 @@ export interface Settings {
   /** Show the folder and size before every download. */
   askInstall: boolean
   autoUpdateGames: boolean
+  /** Messages and invites from the stores' chats. */
+  chat: boolean
   /** Friends on GOG and Epic can see what is played here. */
   sharePlaying: boolean
   /** List everything in PC Game Pass, not only what was played already. */
   gamePass: boolean
+  /** Friends and League's challenges, read from the Riot Client while it is open. Off until the person turns it on. */
+  riotLocal: boolean
+  /** Whose achievements in World of Warcraft are shown. */
+  wow?: { region: string; realm: string; name: string }
   /** Name at the top right: from this account. */
   profileFrom?: AccountId
 }
@@ -318,13 +332,21 @@ export interface Settings {
 export interface AccountView {
   id: AccountId
   name: string
+  /** On the store's page, with a key from it, or not at all, because the store's own app has the account. */
+  how: 'page' | 'key' | 'app'
   status: 'off' | 'working' | 'on' | 'over'
   user?: string
   avatar?: string
   games?: number
   message?: string
+  /** Rockstar: signed in on its site as well, for friends and achievements. */
+  web?: string
 }
-export type Presence = 'playing' | 'online' | 'away' | 'offline'
+/** "unknown": the store has friends, but doesn't say who is there. */
+export type Presence = 'playing' | 'online' | 'away' | 'offline' | 'unknown'
+/** A store's own app. */
+export interface LauncherView { id: StoreId; name: string; about: string; state: 'here' | 'away' | 'busy' | 'never'; note?: string; share?: number; /** Linux: the Windows version runs with Proton. */ proton?: boolean }
+export interface LaunchersView { apps: LauncherView[]; distro?: Distro; native?: { id: string; name: string; about: string; here: boolean }[] }
 export interface FriendView {
   id: string
   from: AccountId
@@ -336,7 +358,34 @@ export interface FriendView {
   gameId?: string
   note?: string
   last?: number
+  /** Can be joined in their game right now. */
+  join?: boolean
 }
+/** A conversation in the list. `id` is the friend's. */
+export interface ChatHead { id: string; unread: number; at: number; last?: string; mine?: boolean; typing?: boolean }
+export interface ChatMessage { id: string; mine: boolean; text: string; at: number; state?: 'sending' | 'failed'; why?: string; /** `joins`: leads right into the friend's game. */ invite?: { title: string; gameId?: string; joins: boolean } }
+export interface ChatView {
+  id: string
+  /** Messages in the launcher, on the store's own page (shown in the launcher), or only in the store's own app. */
+  how: 'here' | 'page' | 'app'
+  messages: ChatMessage[]
+  more: boolean
+  loading: boolean
+  typing: boolean
+  error?: string
+  limit: number
+  page?: { url: string; partition: string; note: string }
+  app?: { name: string; why: string }
+}
+/** A sign-in page that is shown in the launcher's own window. `depth`: more than one lie on top of each other. */
+export interface StageView { store: string; host: string; back: boolean; depth: number }
+/** What a controller does there. */
+export interface SignPad { move?: [number, number]; wheel?: number; click?: boolean; back?: boolean; keys?: string; erase?: boolean; enter?: boolean }
+/** Choosing files inside the launcher, where a second window has no place. */
+export interface ChooserView { title: string; folder: boolean; many: boolean; at: string }
+export interface ChooserList { path: string; up?: string; places: { name: string; path: string }[]; rows: { name: string; dir: boolean; size?: number }[] }
+/** An invite that just came in. */
+export interface InviteNotice { id: string; friend: string; name: string; avatar?: string; title: string; gameId?: string; joins: boolean; line?: string; at: number }
 export interface MeView { name: string; avatar?: string; from?: AccountId; playing?: string; since?: number }
 
 export interface TrophyView { id: string; name: string; about?: string; icon?: string; gray?: string; at?: number; done: boolean; hidden?: boolean; rarity?: number; points?: number; share?: number }
@@ -357,6 +406,16 @@ export interface DownloadView {
   /** Seconds. */
   left?: number
 }
+/** A file that a store's page handed out. It goes into the Downloads folder. */
+export interface FetchView { id: string; name: string; file: string; state: 'running' | 'done' | 'failed'; got: number; total?: number }
+/** What the launcher knows about the game on a store's page. */
+export interface ShopLook {
+  /** It is in the library, `here`: from this same store. */
+  game?: string
+  here?: boolean
+  /** Free, and can be put into the library right away: its number in the store. */
+  take?: string
+}
 /** Everything the download dialog shows. */
 export interface InstallPlan {
   dir: string
@@ -365,10 +424,15 @@ export interface InstallPlan {
   free?: number
   targets: ('windows' | 'linux')[]
   target: 'windows' | 'linux'
+  /** Editions of the game to choose from, such as the full game and a demo. */
+  choices?: { value: string; label: string; note?: string }[]
+  choice?: string
   /** Folders to choose from: the default, and Steam's own. */
   folders: string[]
   problem?: string
   note?: string
+  /** The store's own app asks for the folder itself. */
+  asks?: string
   /** Only a drive can be chosen, the folder is up to Windows. */
   drives?: { path: string; free?: number }[]
   /** The store's own app, which has to be there for the game to start. */
@@ -431,7 +495,7 @@ export interface ProtonBuild {
   id: string
   name: string
   path: string
-  from: 'Steam' | 'Steam folder' | 'System' | 'Heroic' | 'Lutris' | 'Launcher'
+  from: 'Steam' | 'Steam folder' | 'System' | 'Launcher'
   family?: string
   /** What Steam calls this build in its own settings. */
   steamName?: string
@@ -520,7 +584,16 @@ export interface AppState {
   gamesDir: string
   accounts: AccountView[]
   friends: FriendView[]
+  chats: ChatHead[]
+  stage: StageView | null
+  chooser: ChooserView | null
+  /** `name`: a Steam Deck or something like it. `gaming`: Steam's fullscreen session, without a desktop. `steam`: the launcher is in Steam's library. */
+  device: { name?: string; gaming: boolean; steam?: boolean }
+  invites: InviteNotice[]
   downloads: DownloadView[]
+  fetches: FetchView[]
+  /** Counts up whenever a store's own app comes, goes or gets further. */
+  launchersRev: number
 }
 
 export interface PlayerOption { value: string; label: string }
@@ -626,8 +699,8 @@ export interface Api {
   signIn(id: AccountId, values?: { user: string; key: string }): Promise<void>
   signOut(id: AccountId): Promise<void>
   refreshAccounts(): Promise<void>
-  installPlan(id: string, choice?: { dir?: string; target?: 'windows' | 'linux' }): Promise<InstallPlan>
-  install(id: string, choice: { dir: string; target: 'windows' | 'linux'; helper?: boolean }): Promise<void>
+  installPlan(id: string, choice?: { dir?: string; target?: 'windows' | 'linux'; choice?: string }): Promise<InstallPlan>
+  install(id: string, choice: { dir: string; target: 'windows' | 'linux'; helper?: boolean; choice?: string }): Promise<void>
   /** Installs the store's app that this game needs to start. */
   getHelper(id: string): Promise<void>
   /** Shows the game in its store's own app. */
@@ -637,10 +710,56 @@ export interface Api {
   /** Backs up the saves first and stops if that fails, unless `anyway`. */
   uninstall(id: string, anyway?: boolean): Promise<void>
   download(id: string, what: 'pause' | 'resume' | 'cancel' | 'first' | 'clear'): Promise<void>
+  /** What the launcher knows about the game on this page of a store. */
+  shopLook(shop: StoreId, url: string): Promise<ShopLook | null>
+  /** Puts a free game into the library. Returns its id there. */
+  shopTake(shop: StoreId, ref: string): Promise<string>
+  /** The stores' own apps. */
+  launchers(): Promise<LaunchersView>
+  launcherGet(id: string): Promise<void>
+  launcherOpen(id: string): Promise<void>
+  /** Signs in or out on Rockstar's site, which has friends and achievements. */
+  rockstarSite(on: boolean): Promise<void>
+  /** The person looked around in a store: something may be new in their account. */
+  shopLeft(shop: StoreId, moved: boolean): Promise<void>
+  /** Opens a conversation, and marks it as read. Later messages come through `onChat`. */
+  chatOpen(friend: string): Promise<ChatView>
+  chatClose(friend?: string): Promise<void>
+  chatOlder(friend: string): Promise<void>
+  chatSend(friend: string, text: string): Promise<void>
+  /** A message that didn't get through: try again, or drop it. */
+  chatAgain(friend: string, message: string, retry: boolean): Promise<void>
+  /** Fullscreen: the store's own page for messages, in the launcher's window. */
+  chatPage(friend: string): Promise<void>
+  /** Without a game: the one that runs. "copy": this store's chat is a page, so the words are in the clipboard. */
+  invite(friend: string, game?: string): Promise<{ how: 'real' | 'text' | 'copy'; title: string }>
+  /** False: there is nothing to join, only a game to start. */
+  join(friend: string, message?: string): Promise<boolean>
+  answerInvite(id: string, yes: boolean): Promise<{ joined: boolean; gameId?: string }>
+  /** Where the page of `stage` goes, and what a controller does on it. */
+  stagePlace(box: { x: number; y: number; width: number; height: number }): Promise<void>
+  stagePad(p: SignPad): Promise<void>
+  stageClose(): Promise<void>
+  chooserList(dir: string, make?: string): Promise<ChooserList>
+  /** Nothing chosen: closed without an answer. */
+  chooserDone(paths: string[]): Promise<void>
+  /** Gaming Mode: shows or hides Steam's keyboard. */
+  keyboard(on: boolean): Promise<void>
+  /** Puts a game, or the launcher itself, into Steam's library. */
+  steamAdd(game?: string): Promise<void>
+  steamRemove(game?: string): Promise<void>
+  /** Cancels a file from a store's page, or takes it off the list. */
+  fetchClear(id: string): Promise<void>
   trophies(id: string, fresh?: boolean): Promise<TrophyList | null>
   profile(): Promise<ProfileView>
   quit(): Promise<void>
   /** `games` is null when they are the same as before. */
   onState(cb: (s: Omit<AppState, 'games' | 'friends'> & { games: GameView[] | null; friends: FriendView[] | null }) => void): () => void
   onToast(cb: (t: Toast) => void): () => void
+  /** The open conversation has something new. */
+  onChat(cb: (v: ChatView) => void): () => void
+  /** The launcher's window came to the front, or another one did. */
+  onFront(cb: (front: boolean) => void): () => void
+  /** The launcher itself opens something: a game to download, or the list of installers. */
+  onAsk(cb: (a: { get?: string; installers?: boolean; chat?: string; play?: string }) => void): () => void
 }

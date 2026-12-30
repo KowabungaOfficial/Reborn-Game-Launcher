@@ -4,6 +4,11 @@ import type { Env } from '../env'
 import { exists, isDir, isFile, list, readJson, readText, subdirs } from '../fsx'
 import { children, type RegTree } from '../reg'
 import { querySqlite } from '../sqlite'
+import { normTitle, slugify } from '../../shared/util'
+import { titleFromFolder } from '../exes'
+import { riotArgs, riotClient, riotInstalled } from '../online/riot'
+import { TITLES } from '../online/rockstar'
+import { startOf } from '../online/start'
 import type { Store } from './index'
 
 const SOFT = 'HKLM\\SOFTWARE'
@@ -238,6 +243,13 @@ export const xbox: Store = {
 
 // ---------------------------------------------------------------- Rockstar
 
+/** Which of its titles this is, by the program in its folder, because names are written in several ways. */
+async function rockstarId(name: string, dir: string): Promise<string[] | undefined> {
+  const same = TITLES.filter((t) => normTitle(t.title) === normTitle(name))
+  for (const t of [...same, ...TITLES]) if (await isFile(path.join(dir, ...t.exe.split('/')))) return [t.id]
+  return same[0] && [same[0].id]
+}
+
 export const rockstar: Store = {
   id: 'rockstar', name: 'Rockstar Games', platforms: ['win32'],
   async detect(env) { return (await both(env, 'Rockstar Games')).length > 0 },
@@ -252,7 +264,7 @@ export const rockstar: Store = {
       if (!dir || /launcher|social club/i.test(name) || seen.has(name) || !(await isDir(dir))) continue
       seen.add(name)
       games.push({
-        source: 'rockstar', sourceId: name, title: name, installDir: dir,
+        source: 'rockstar', sourceId: name, ids: (await rockstarId(name, dir)), title: name, installDir: dir,
         launch: launcher && (await isFile(launcher)) ? { kind: 'exe', exe: launcher, args: `-launchTitleInFolder "${values.installfolder}"` } : undefined,
       })
     }
@@ -285,14 +297,14 @@ export const itch: Store = {
   detect: (env) => exists(itchDb(env)),
   async scan(env) {
     const rows = await querySqlite<any>(itchDb(env), `
-      SELECT c.id AS cave, c.custom_install_folder AS custom, c.install_folder_name AS folder, l.path AS root, g.title AS title, g.cover_url AS cover, g.classification AS kind
+      SELECT c.id AS cave, c.game_id AS game, c.custom_install_folder AS custom, c.install_folder_name AS folder, l.path AS root, g.title AS title, g.cover_url AS cover, g.classification AS kind
       FROM caves c JOIN games g ON g.id = c.game_id LEFT JOIN install_locations l ON l.id = c.install_location_id`)
     const games: FoundGame[] = []
     for (const r of rows) {
       if (r.kind && r.kind !== 'game') continue
       const dir = r.custom || (r.root && r.folder ? path.join(r.root, r.folder) : null)
       if (!dir || !(await isDir(dir))) continue
-      games.push({ source: 'itch', sourceId: r.cave, title: r.title, installDir: dir, coverUrl: r.cover || undefined, launch: { kind: 'url', url: `itch://caves/${r.cave}/launch` } })
+      games.push({ source: 'itch', sourceId: r.cave, ids: r.game ? [String(r.game)] : undefined, title: r.title, installDir: dir, coverUrl: r.cover || undefined, launch: { kind: 'url', url: `itch://caves/${r.cave}/launch` } })
     }
     return games
   },
@@ -320,3 +332,63 @@ export const humble: Store = {
 }
 
 export type { RegTree }
+
+// ---------------------------------------------------------------- ZOOM Platform
+
+/** Its setups note every game under a key of their own, with the folder it is in. */
+export const zoom: Store = {
+  id: 'zoom', name: 'ZOOM Platform', platforms: ['win32'],
+  async detect(env) { return (await both(env, 'ZOOM PLATFORM')).length > 0 },
+  async scan(env) {
+    const games: FoundGame[] = [], seen = new Set<string>(), listed = await uninstallEntries(env)
+    for (const k of await both(env, 'ZOOM PLATFORM')) {
+      const at = k.values.installpath ?? k.values['install path'] ?? k.values.path
+      if (!at) continue
+      const installDir = env.local(at.replace(/^"|"$/g, '').replace(/[\\/]+$/, '')), id = (k.values['site guid'] ?? k.name).toLowerCase()
+      if (seen.has(id) || !(await isDir(installDir))) continue
+      seen.add(id)
+      const same = (p?: string) => !!p && p.replace(/^"|"$/g, '').replace(/[\\/]+$/, '').toLowerCase() === at.replace(/^"|"$/g, '').replace(/[\\/]+$/, '').toLowerCase()
+      const title = (listed.find((e) => same(e.values.installlocation) || same(e.values['inno setup: app path']))?.values.displayname ?? '').replace(/\s+version\s+[\d.]+$/i, '').trim() || (/^[{(]?[0-9a-f]{8}-/i.test(k.name) ? titleFromFolder(path.basename(installDir)) : k.name)
+      const start = await startOf(installDir, title, 'windows')
+      games.push({ source: 'zoom', sourceId: id, ids: [slugify(title)], title, installDir, launch: start.exe ? { kind: 'exe', exe: start.exe, args: start.args, cwd: start.cwd } : undefined })
+    }
+    return games
+  },
+}
+
+// ---------------------------------------------------------------- Game Jolt
+
+const joltDir = (env: Env) => (env.platform === 'win32' ? path.join(env.localAppData, 'game-jolt-client', 'User Data', 'Default', 'Games') : path.join(env.xdgConfig, 'game-jolt-client', 'Default', 'Games'))
+
+/** Games that Game Jolt's own app installed: a folder per game with its number, and in it one per edition with a note. */
+export const gamejolt: Store = {
+  id: 'gamejolt', name: 'Game Jolt', platforms: ['win32', 'linux'],
+  detect: (env) => isDir(joltDir(env)),
+  async scan(env) {
+    const games: FoundGame[] = []
+    for (const dir of await subdirs(joltDir(env))) {
+      const m = /^(.*)-(\d+)$/.exec(path.basename(dir))
+      if (!m) continue
+      for (const edition of await subdirs(dir)) {
+        const note = await readJson(path.join(edition, '.manifest')), sub = note?.gameInfo?.dir, exe = note?.launchOptions?.executable
+        if (typeof sub !== 'string' || typeof exe !== 'string' || /(^|[\\/])\.\.([\\/]|$)/.test(`${sub}/${exe}`)) continue
+        const at = path.join(edition, sub), file = path.join(at, ...exe.split(/[\\/]+/))
+        if (!(await isDir(at))) continue
+        games.push({ source: 'gamejolt', sourceId: m[2]!, ids: [m[2]!], title: m[1]!.split(/[-_]+/).filter(Boolean).map((w) => w[0]!.toUpperCase() + w.slice(1)).join(' ') || 'Game', installDir: at, launch: (await isFile(file)) ? { kind: 'exe', exe: file, cwd: path.dirname(file) } : undefined })
+        break
+      }
+    }
+    return games
+  },
+}
+
+// ---------------------------------------------------------------- Riot
+
+export const riot: Store = {
+  id: 'riot', name: 'Riot Client', platforms: ['win32'],
+  detect: async (env) => !!(await riotClient(env)),
+  async scan(env) {
+    const client = await riotClient(env)
+    return (await riotInstalled(env)).filter((g) => g.ready).map((g): FoundGame => ({ source: 'riot', sourceId: g.id, ids: [g.id], title: g.title, installDir: g.dir, launch: client ? { kind: 'exe', exe: client, args: riotArgs(g.id) } : undefined }))
+  },
+}

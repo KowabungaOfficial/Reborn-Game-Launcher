@@ -28,7 +28,7 @@ export async function findPrefixes(env: Env, steamLibraries: string[], extra: st
   const h = env.home
   const guesses = [
     path.join(h, '.wine'),
-    ...(await subdirs(path.join(h, 'Games', 'umu'))), ...(await subdirs(path.join(h, 'Games', 'Heroic', 'Prefixes'))), ...(await subdirs(path.join(h, 'Games', 'Heroic', 'Prefixes', 'default'))),
+    ...(await subdirs(path.join(h, 'Games', 'umu'))),
     ...(await subdirs(path.join(h, 'Games'))),
     ...(await subdirs(path.join(env.xdgData, 'bottles', 'bottles'))),
     ...(await subdirs(path.join(h, '.var', 'app', 'com.usebottles.bottles', 'data', 'bottles', 'bottles'))),

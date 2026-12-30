@@ -57,7 +57,7 @@
     {
       "id": "fallout-3-goty-edition-reborn", "name": "Fallout 3 GOTY Edition Reborn", "repo": "KowabungaOfficial/Fallout-3-GOTY-Edition-Reborn",
       "game": "Fallout 3", "titles": ["Fallout 3", "Fallout 3 Game of the Year Edition", "Fallout 3 GOTY Edition"], "steam": [], "files": ["Fallout3.exe"], "marker": "Fallout3Reborn", "zip": "Fallout-3-GOTY-Edition-Reborn-",
-      "stores": ["gog", "gog-offline", "heroic", "lutris", "folder", "manual"], "note": "Made for the GOG version, Game of the Year Edition 1.7.0.3.",
+      "stores": ["gog", "gog-offline", "folder", "manual"], "note": "Made for the GOG version, Game of the Year Edition 1.7.0.3.",
       "fixes": [
         "Freezes and crashes, also on processors with many cores",
         "Stutter, and the hang when you quit",

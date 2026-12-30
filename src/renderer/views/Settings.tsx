@@ -4,6 +4,7 @@ import type { Settings } from '../../shared/types'
 import { ago, api, bytes, useUi } from '../lib'
 import { Dialog, Select, Switch } from '../parts/bits'
 import { AccountSettings } from '../parts/accounts'
+import { LauncherSettings } from '../parts/launchers'
 import { EmulatorSettings } from '../parts/emulators'
 import { CloudForm } from '../parts/CloudForm'
 import { ProtonLibrary, ProtonSelect } from '../parts/proton'
@@ -21,20 +22,24 @@ export function SettingsPage({ section }: { section?: string }) {
   useEffect(() => {
     const box = root.current!.parentElement!
     const follow = () => {
+      if (!root.current) return
       const all = [...root.current!.querySelectorAll<HTMLElement>('.settings-body > section')]
       const end = box.scrollTop + box.clientHeight >= box.scrollHeight - 4
       setAt((end ? all.at(-1) : all.filter((x) => x.getBoundingClientRect().top < box.getBoundingClientRect().top + 140).at(-1) ?? all[0])!.id)
     }
     follow()
     box.addEventListener('scroll', follow, { passive: true })
-    return () => box.removeEventListener('scroll', follow)
+    // Parts that load later push the others down.
+    const grown = new ResizeObserver(follow)
+    grown.observe(root.current!)
+    return () => { box.removeEventListener('scroll', follow); grown.disconnect() }
   }, [])
   const set = (p: Partial<Settings>) => void api.setSettings(p).catch(fail)
   const st = s.settings, c = s.cloud
   const p = providerById(c.provider)
   const connected = (c.status === 'ready' || c.status === 'error') && !change
   const used = st.stores ?? []
-  const sections = [['accounts', 'Accounts'], ['cloud', 'Cloud backup'], ['games', 'Stores and folders'], ['downloads', 'Downloads'], ['emulators', 'Emulators'], ['mods', 'Mods'], ...(s.proton ? [['proton', 'Proton']] : []), ['app', 'App']] as [string, string][]
+  const sections = [['accounts', 'Accounts'], ['cloud', 'Cloud backup'], ['games', 'Stores and folders'], ['downloads', 'Downloads'], ['launchers', 'Store launchers'], ['emulators', 'Emulators'], ['mods', 'Mods'], ...(s.proton ? [['proton', 'Proton']] : []), ['app', 'App']] as [string, string][]
   return (
     <section className="settings" ref={root}>
       <nav aria-label="Settings">{sections.map(([id, label]) => <a key={id} href={`#${id}`} aria-current={at === id || undefined} onClick={(e) => { e.preventDefault(); root.current?.querySelector(`#${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>{label}</a>)}</nav>
@@ -77,6 +82,11 @@ export function SettingsPage({ section }: { section?: string }) {
           <Switch label="Keep games up to date" on={st.autoUpdateGames} help="For games that the launcher downloaded. Steam looks after its own." onChange={(v) => set({ autoUpdateGames: v })} />
         </section>
 
+        <section id="launchers" className="panel">
+          <h2>Store launchers</h2>
+          <LauncherSettings />
+        </section>
+
         <section id="emulators" className="panel">
           <h2>Emulators</h2>
           <EmulatorSettings />
@@ -100,12 +110,13 @@ export function SettingsPage({ section }: { section?: string }) {
           <h2>App</h2>
           <div className="row"><b>Look</b><Select label="Look" value={st.theme} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'Same as system' }]} onChange={(v) => set({ theme: v as Settings['theme'] })} /></div>
           <Switch label="Show a Play button under each game" on={st.playButtons} help="Clicking a game’s artwork starts it either way." onChange={(v) => set({ playButtons: v })} />
-          <Switch label="Open in fullscreen" on={st.startFullscreen} help="The big view for a TV, a handheld or a controller. F11 switches at any time." onChange={(v) => set({ startFullscreen: v })} />
+          {!s.device.gaming && <Switch label="Open in fullscreen" on={st.startFullscreen} help="The big view for a TV, a handheld or a controller. F11 switches at any time." onChange={(v) => set({ startFullscreen: v })} />}
           <Switch label="Show batteries of wireless devices" on={st.batteries} onChange={(v) => set({ batteries: v })} />
           {st.batteries && s.platform === 'win32' && <Switch label="Read PlayStation controllers over Bluetooth" on={st.padFullReports} help="They only tell their battery in their full mode, which Steam uses too. If an older game mixes up the buttons afterwards, turn this off and restart the controller." onChange={(v) => set({ padFullReports: v })} />}
-          <Switch label="Minimize when a game starts" on={st.minimizeOnPlay} onChange={(v) => set({ minimizeOnPlay: v })} />
-          <Switch label="Keep running in the tray when closed" on={st.closeToTray} onChange={(v) => set({ closeToTray: v })} />
-          {!s.portable && <Switch label="Open when I sign in to this PC" on={st.openAtLogin} onChange={(v) => set({ openAtLogin: v })} />}
+          {s.device.steam !== undefined && <div className="row"><div><b>Steam’s library</b><p className="help">{s.device.steam ? 'The launcher is in it. In Steam’s Gaming Mode you find it under Non-Steam.' : 'Puts the launcher into Steam, so it also opens in Steam’s Gaming Mode, as on a Steam Deck. Single games can be added on their own page.'}</p></div>{s.device.steam ? <span className="slot-now">Added</span> : <button className="secondary" onClick={() => void api.steamAdd().catch(fail)}>Add to Steam</button>}</div>}
+          {!s.device.gaming && <Switch label="Minimize when a game starts" on={st.minimizeOnPlay} onChange={(v) => set({ minimizeOnPlay: v })} />}
+          {!s.device.gaming && <Switch label="Keep running in the tray when closed" on={st.closeToTray} onChange={(v) => set({ closeToTray: v })} />}
+          {!s.portable && !s.device.gaming && <Switch label="Open when I sign in to this PC" on={st.openAtLogin} onChange={(v) => set({ openAtLogin: v })} />}
           <Switch label="Tell me about new versions" on={st.updateNotices} onChange={(v) => set({ updateNotices: v })} />
           <div className="row"><div><b>Version {s.version}</b><p className={s.update.status === 'failed' ? 'bad' : 'help'}>{{ idle: '', checking: 'Looking on GitHub…', current: 'This is the newest version.', available: `${s.update.current} --> ${s.update.version}`, downloading: 'Downloading…', unpacking: 'Getting the new version ready…', restarting: 'Restarting…', failed: s.update.error }[s.update.status]}</p></div><button className="secondary" disabled={s.update.status === 'checking'} onClick={() => void api.updateCheck().catch(fail)}>Check for updates</button></div>
           {s.portable && <div className="row"><div><b>Portable version</b><p className="help">Everything is in the launcher’s own folder. Close it and copy the folder to take it along; each PC signs in to your cloud once.</p></div><button className="secondary" onClick={() => void api.openPath(s.portable!).catch(fail)}>Open its data</button></div>}

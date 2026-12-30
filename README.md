@@ -1,7 +1,8 @@
 # Reborn Game Launcher
 
-A game launcher for Windows and Linux. It shows the games of all your stores in one library, downloads and starts them, shows your
-friends, achievements and hours, and keeps your saves in the cloud you choose.
+A game launcher for Windows, Linux and the Steam Deck. It shows the games of all your stores in one library, downloads and starts them,
+lets you chat with your friends from all of them and invite them, shows your achievements and hours, and keeps your saves in the cloud
+you choose.
 
 > [!NOTE]
 > Claude was used to do a lot of this work.
@@ -18,6 +19,8 @@ may show "Windows protected your PC": choose **More info**, then **Run anyway**.
 **Portable:** unpack `Reborn-Game-Launcher-<version>-windows-portable.zip` or `-linux-portable.tar.gz` where you like, for example on a
 USB stick, and start the program in it. More [below](#portable-version).
 
+**Steam Deck:** use the AppImage in Desktop Mode, then add it to Steam. More [below](#steam-deck).
+
 On the first start the launcher asks which stores to use, whether you want to sign in to them, and where your saves should go.
 
 
@@ -32,11 +35,16 @@ What the store hands over is kept encrypted on your PC, and signing out deletes 
 | Steam | yes | by Steam, in the background | yes | yes | yes |
 | Epic Games | yes | yes | yes | yes | yes |
 | GOG | yes | yes | yes | yes | yes |
-| EA | yes | yes, the EA app only starts them | yes | yes | no |
-| Ubisoft | yes | yes, Ubisoft Connect only starts them | counted by the launcher | no | no |
-| Battle.net | yes | by Battle.net's own service, in the background | counted by the launcher | no | no |
+| EA | yes | yes, the EA app only starts them | yes | yes | yes, without who is online |
+| Ubisoft | yes | yes, Ubisoft Connect only starts them | counted by the launcher | yes | yes |
+| Battle.net | yes | by Battle.net's own service, in the background | counted by the launcher | World of Warcraft | no |
 | Xbox (Windows) | PC games you played, and PC Game Pass if you like | by Windows, in the background | yes | yes | yes |
-| Amazon Games | yes | yes | counted by the launcher | no | no |
+| Rockstar Games | after signing in to its launcher | by the Rockstar Games Launcher | counted by the launcher | yes, with its site | yes, with its site, without who is online |
+| Riot Games (Windows) | all of them, they are free | by the Riot Client | counted by the launcher | League of Legends | while the Riot Client is open |
+| Amazon Games | yes | yes | counted by the launcher | the store has none | the store has none |
+| ZOOM Platform | yes | yes | counted by the launcher | the store has none | the store has none |
+| Game Jolt | games you follow or own | yes | counted by the launcher | yes | yes, without what they play |
+| itch.io | yes | yes | counted by the launcher | the store has none | the store has none |
 | RetroAchievements | | | | for emulator games | the people you follow |
 
 **Downloads**
@@ -59,25 +67,67 @@ What the store hands over is kept encrypted on your PC, and signing out deletes 
 - **Xbox games** are downloaded by Windows' own store service. You choose the drive, and Windows makes the folder on it. The
   Microsoft Store has to be signed in with the same account. Xbox only tells which games you played, not what you bought; what is
   missing shows up after the first start. Settings, Accounts can list everything in PC Game Pass.
+- **ZOOM Platform's games** are setups. The launcher downloads them and runs them quietly for the folder you picked; if one insists on
+  its window, it shows it. On Linux you can choose between the Linux and the Windows version, where a game has both.
+- **Game Jolt and itch.io** games are downloaded and unpacked into your folder, and updated by themselves. If a game has several
+  editions, you choose one. For itch.io the launcher needs a key: it opens the page, you press **Generate new API key**, and it
+  takes the key from there. Games that only have their own setup program go onto the list of installers.
+- **Rockstar's and Riot's games** can only be downloaded by the Rockstar Games Launcher and the Riot Client. This launcher gets those
+  for you, opens them at the right game, and follows how far they are. They ask for the folder themselves. Rockstar's games show up
+  after you signed in to its launcher once. Riot wants you to press Play in its client at every start.
 - **If a store changes something**, its download may stop working until the launcher is updated. A game's page then opens the game in
   the store's own app, and the launcher finds it once it is installed.
-- **Linux:** downloads from Epic and GOG need `python3`, which nearly every distribution has. The EA app, Ubisoft Connect and
-  Battle.net each get one Proton prefix that all their games share, so you sign in to them only once. The launcher installs them
-  before the first start of a game. There is no Xbox app for Linux, so its games can't be downloaded there.
+- **Linux:** downloads from Epic and GOG need `python3`, which nearly every distribution has. The EA app, Ubisoft Connect,
+  Battle.net and the Rockstar Games Launcher each get one Proton prefix that all their games share, so you sign in to them only once. The launcher installs them
+  before the first start of a game. There is no Xbox app for Linux, so its games can't be downloaded there. Riot's protection
+  against cheating doesn't run on Linux, so neither do its games.
 
 **Friends and what you play**
 
 - Your name is in the bar, with the game you play under it. Click it for your friends: who plays what, who is online, and from
-  which store they are.
+  which store they are. Click a friend to write to them.
 - Friends on GOG and Epic see what you play here too. Settings, Accounts turns that off. Steam shows its own games by itself.
+- EA and Rockstar only tell who your friends are, not who is online. Rockstar's come from its site, where you sign in once more under
+  Settings, Accounts.
+- Riot's friends and League's challenges are read from the Riot Client on your PC while it is open. Riot hasn't approved this launcher,
+  so this is off until you turn it on under Settings, Accounts.
+- Blizzard shows friends only in its own app. Other programs would have to pretend to be that app, which Blizzard's licence doesn't
+  allow and which can cost the account, so the launcher doesn't do it.
 - Epic has no official way to ask who is online. The launcher asks the way Epic's own app does; if Epic changes that, friends are
   still listed, without a status.
+
+**Messages and invites**
+
+All conversations are on one page: your name in the bar, then **Messages**. A number at your name shows what you haven't read, and a
+message that comes while you do something else shows up as a notification.
+
+| | Messages | Invites to a game |
+| --- | --- | --- |
+| Steam | here | Steam's own, into the game you are in, and joining friends. For other games in words |
+| Epic Games | here, if Epic lets the launcher in | in words |
+| Xbox (Windows) | here | in words |
+| Game Jolt | here | in words |
+| Riot Games (Windows) | here, while the Riot Client is open | League of Legends' own lobby invites, other games in words |
+| GOG | GOG's own chat page, shown here | the launcher copies the words, you paste them |
+| RetroAchievements | its own page for messages, shown here | the launcher copies the words, you paste them |
+| EA, Ubisoft, Rockstar Games | only in their own apps, which the launcher opens or gets for you | only in their own apps |
+
+- **An invite in words** is a normal message, so it works with every friend. If the friend uses this launcher too, they see a card with
+  the game and a button, also when they have it from another store.
+- **An invite you get** shows up as a card: **Join** leads right into the friend's game where the store allows it, **Play** or **Download**
+  opens the same game in your library.
+- **Nothing is stored:** messages stay with the store, the launcher keeps none on the drive. Steam shows you the way it did before: if
+  you are offline there, you stay offline.
+- **Epic's chat** is new, and Epic doesn't say how other apps may use it. If Epic refuses, the launcher says so.
+- Settings, Accounts switches the whole chat off.
 
 **Achievements**
 
 - A game's page lists them with the date, how many players have each one, and your progress. After you played, new ones are
   announced.
 - GOG games only unlock achievements while GOG Galaxy is running, because GOG's part inside the game only talks to Galaxy.
+- World of Warcraft's belong to a character: choose it under Settings, Accounts. Blizzard's other games have no list that the launcher can
+  read.
 - **RetroAchievements:** connect it with your user name and the web API key from
   [your settings there](https://retroachievements.org/settings). ROMs are recognised by their content, the same way emulators do
   it, also inside zip and 7z files. Compressed discs (CHD, RVZ, CSO) are recognised by their name. To unlock achievements,
@@ -90,12 +140,43 @@ What the store hands over is kept encrypted on your PC, and signing out deletes 
 - Click your name, then Profile: all hours, hours per week, your most played games and latest achievements.
 
 
+The stores' pages
+-------
+
+**The bag in the bar** opens the stores themselves inside the launcher: Steam, Epic Games, GOG, EA, Ubisoft, Battle.net, Xbox, Amazon
+Luna, ZOOM Platform, Game Jolt, itch.io, Humble, Rockstar Games and Riot Games. Browse, search and buy there as in a browser.
+
+- **The game on the page:** the launcher says if you have it already, also when it is from another store, with a button to play or
+  download it. Free games on Game Jolt and itch.io can be taken into the library from their page.
+- **Search:** the words stay when you switch to another store, so you can look for the same game there.
+- **Signing in** in the launcher also signs you in on the store's page, where the store allows that. What you buy shows up in the
+  library.
+- **Files** that a page hands out go into your Downloads folder. Setups and archives also go onto the list of installers.
+- **Fullscreen:** the menu has the stores too. With a controller, the left stick moves a pointer and the right one scrolls.
+
+The pages run apart from the launcher, like in a browser of their own, and can't reach your library or your files.
+
+
+The stores' own launchers
+-------
+
+Most games don't need them. If you want one anyway, Settings, Store launchers gets it for you.
+
+- **Windows:** Steam, Epic Games Launcher, GOG Galaxy, EA app, Ubisoft Connect, Battle.net, Rockstar Games Launcher, Amazon Games, Xbox
+  app, itch and Game Jolt. Each comes from the store's own address, and the launcher checks its signature. The Riot Client comes with
+  the first of Riot's games.
+- **Linux, made for it:** the launcher recognises your distribution and shows one command to copy into a terminal, for Steam and itch.
+  Steam comes from your distribution where it has it, itch from Flathub.
+- **Linux, made for Windows:** Epic Games Launcher, GOG Galaxy, EA app, Ubisoft Connect, Battle.net, Rockstar Games Launcher and Amazon Games
+  are installed with Proton, each in a prefix of its own. Games that you install in them show up in your library.
+
+
 Finding games
 -------
 
 - **Stores:** Steam, Epic Games, GOG Galaxy, GOG offline installers, EA app, Origin, Ubisoft Connect, Battle.net, Xbox app
-  (Windows), Rockstar Games, Amazon Games, itch.io, Humble App, Heroic, and Lutris (Linux). On Linux, the Windows stores are
-  looked for inside your Wine and Proton prefixes. If a store appears later, the launcher asks about it.
+  (Windows), Rockstar Games, Riot Client (Windows), Amazon Games, ZOOM Platform, Game Jolt, itch.io and Humble App. On Linux, the
+  Windows stores are looked for inside your Wine and Proton prefixes. If a store appears later, the launcher asks about it.
 - **Folders:** choose a folder with one folder per game, then pick the right program for each game.
 - **Installers:** choose any number of setup programs, zip, 7z or rar archives, or ISO images. They run one after another with
   their own setup windows, so you pick the drive there. Afterwards you pick each game's program.
@@ -161,7 +242,33 @@ F11 or the last icon in the bar opens a view for a TV, a handheld or a controlle
 | Next letter | LT, RT | L2, R2 | Page up, Page down |
 | Back, menu | B | Circle | Esc |
 
-The lists are also in the dropdown next to the sorting: go up from the top row to reach it.
+The lists are also in the dropdown next to the sorting: go up from the top row to reach it. The menu has everything else: friends, messages,
+stores, downloads, adding games, saves and settings.
+
+- **Text fields:** press A on one, and letters appear on the screen. In a conversation, Y writes, X invites, and there are quick answers.
+- **Sign-in pages, folders and files** open inside the launcher's own window in fullscreen. On a page, the left stick moves a pointer, A
+  clicks, X opens the letters and B goes back.
+
+
+Steam Deck
+-------
+
+1. In Desktop Mode, download the AppImage, make it executable (its properties, Permissions) and start it.
+2. Press **Add** in the bell, or Settings, App, **Add to Steam**. The launcher gets a place in Steam's library, with its own pictures.
+3. Back in Gaming Mode, it is under Non-Steam.
+
+This also works on Bazzite and other systems with Steam's Gaming Mode.
+
+- **Gaming Mode:** the launcher opens in its fullscreen view and does everything in its one window, first start included. Text is a little
+  larger, except on a TV. Links open in Steam's own browser, and a tap on a text field opens Steam's keyboard. Closing it really closes it.
+- **Single games in Steam:** a game's page has **Add to Steam** too. Steam then starts the game through the launcher, with its saves, hours
+  and the right Proton, and shows its cover.
+- **Ratings:** a game's page says if Valve calls it Verified or Playable on the Steam Deck, also for copies from other stores. The filter in
+  fullscreen can show only those.
+- **SD card:** it is in the list of folders when you download a game.
+- **Sleep:** time asleep doesn't count as played, and downloads carry on afterwards.
+- **Sign-ins** work in both modes. Gaming Mode has no keyring, so on such a device their key is in a file that only your user can read.
+- **SteamOS stays as it is:** its system is read-only, and nothing in the launcher needs a password there.
 
 
 Batteries
@@ -208,7 +315,7 @@ Proton (Linux)
 
 - The default is the newest GE-Proton. It is downloaded by itself and kept up to date.
 - You can pick any other build, as the default or for one game: GE-Proton, Proton-CachyOS, Proton-EM and DW-Proton in every
-  published version, Steam's own Protons, the ones your system installed, and those from Heroic and Lutris.
+  published version, Steam's own Protons, and the ones your system installed.
 - **Prerequisites** (Visual C++, DirectX, .NET and others) that come with a game are installed before its first start. More can
   be added on the game's page. When you choose another Proton version, they are installed again for it.
 - For Steam games the choice is changed in Steam's own settings, with Steam closed.
@@ -304,7 +411,18 @@ works was learned from [Maxima](https://github.com/ArmchairDevelopers/Maxima) an
 [Battle.Net-Installer](https://github.com/barncastle/Battle.Net-Installer) for Battle.net, and
 [winget](https://github.com/microsoft/winget-cli) for the Microsoft Store.
 
-Reborn Game Launcher isn't made or supported by Valve, Epic Games, GOG, EA, Ubisoft, Blizzard, Microsoft, Amazon or RetroAchievements.
+For the other stores, friends and achievements it was learned from [ZOOM Platform's own script](https://github.com/ZOOM-Platform/zoom-platform.sh)
+(BSD), [Game Jolt's client](https://github.com/gamejolt/gamejolt) (MIT), [itchiodl](https://github.com/Emersont1/itchio),
+[the Rockstar plugin for GOG Galaxy](https://github.com/tylerbrawl/Galaxy-Plugin-Rockstar), [SuccessStory](https://github.com/Lacro59/playnite-successstory-plugin)
+(MIT), [PlayniteAchievements](https://github.com/justin-delano/PlayniteAchievements) (MIT), [r6api.js](https://github.com/danielwerg/r6api.js)
+(MIT), [one-launch-rs](https://github.com/rjf2016/one-launch-rs) (MIT) and [the VALORANT API docs](https://github.com/techchrism/valorant-api-docs).
+How the chats work was learned from [node-steam-user](https://github.com/DoctorMcKay/node-steam-user) (MIT), [SteamTracking's
+protocol files](https://github.com/SteamDatabase/Protobufs), [fnbr.js](https://github.com/fnbrjs/fnbr.js) (MIT) and
+[xbox-webapi](https://github.com/OpenXbox/xbox-webapi-python) (MIT), and what the Steam Deck needs from
+[umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) (GPL 3) and [SDL](https://github.com/libsdl-org/SDL) (zlib).
+
+Reborn Game Launcher isn't made, endorsed or supported by Valve, Epic Games, GOG, EA, Ubisoft, Blizzard, Microsoft, Rockstar Games, Riot Games,
+Amazon, ZOOM Platform, Game Jolt, itch.io, Humble Bundle or RetroAchievements.
 
 Box art of console games comes from [libretro-thumbnails](https://github.com/libretro-thumbnails), arcade names from
 [FBNeo](https://github.com/libretro/FBNeo) and [MAME 2003-Plus](https://github.com/libretro/mame2003-plus-libretro). How to start

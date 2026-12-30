@@ -12,14 +12,19 @@ import { Demux, DemuxError, type Channel } from './demux'
 import { cleanTitle, folderName } from './ea'
 import { decode, encode, type Shape } from './pb'
 import { Fatal, Files, Gauge, Journal, crew, grab, safeJoin } from './pull'
-import type { AskSignIn, Own, Owned, Plan, SetupStep, Who, Work } from './types'
+import type { AskSignIn, Friend, Own, Owned, Plan, SetupStep, Trophy, Who, Work } from './types'
 import type { Vault } from './vault'
-import { HttpError, SignInOver, Web } from './web'
+import { chunks, HttpError, SignInOver, Web } from './web'
 
 // Not kept on the drive: the page notes its keys in plain text, and the launcher has its own copy, encrypted.
 const UBI_PARTITION = 'signin-ubisoft'
 const APP = '82b650c0-6cb3-40c0-9f41-25a53b62b206', PAGE = `https://connect.ubisoft.com/login?appId=${APP}&genomeId=42d07c95-9914-4450-8b38-267c4e462b21&lang=en-US&nextUrl=https:%2F%2Fconnect.ubisoft.com%2Fready`
-const SESSIONS = 'https://public-ubiservices.ubi.com/v3/profiles/sessions', ART = 'https://ubistatic3-a.akamaihd.net/orbit/uplay_launcher_3_0/assets/'
+/** Ubisoft Connect's own number at Ubisoft. */
+const CONNECT = 'f68a4bb5-608a-4ff2-8123-be8ef797e0a6'
+const TROPHIES = 'query GetAchievements($spaceId: String!, $productId: Int) { game(spaceId: $spaceId) { id viewer { meta { id achievements(productId: $productId) { nodes { id achievementId title description icon viewer { meta { id completionDate isCompleted } } } } } } } }'
+/** "Assassin's Creed Mirage (PC)" is a game, Ubisoft's own apps are not. */
+export const gameOf = (app: string) => (!app || /ubisoft connect|uplay|harbour|ubi(services|soft club)|\b(web|mobile|launcher|overlay|companion)\b/i.test(app) ? undefined : app.replace(/[™®©]/g, '').replace(/\s*[-–([]?\s*\b(PC|Steam|Epic|Uplay|Windows|PS[45]|PlayStation ?\d?|Xbox[\w ]*|XB1|XBSX|Switch|Stadia|Luna|Live|Prod(uction)?|Retail)\b[\w ]*[)\]]?\s*$/i, '').trim() || undefined)
+const SERVICES = 'https://public-ubiservices.ubi.com', SESSIONS = `${SERVICES}/v3/profiles/sessions`, ART = 'https://ubistatic3-a.akamaihd.net/orbit/uplay_launcher_3_0/assets/'
 /** The number of the Ubisoft Connect version that this was written for. The server tells the current one. */
 const CLIENT = 13393
 
@@ -148,7 +153,7 @@ export class Ubisoft {
     this.hangUp()
     return who
   }
-  async signOut() { this.hangUp(); this.lists.clear(); await this.vault.set('ubisoft', null) }
+  async signOut() { this.hangUp(); this.own = null; this.lists.clear(); await this.vault.set('ubisoft', null) }
 
   private renewing: Promise<Session> | null = null
   private session(fresh = false): Promise<Session> {
@@ -165,6 +170,61 @@ export class Ubisoft {
       if (this.saved) await this.vault.set('ubisoft', n)
       return n
     })().finally(() => { this.renewing = null }))
+  }
+
+  // ------------------------------------------------------------ friends and achievements
+
+  private ask(url: string, s: Pick<Session, 'ticket' | 'sessionId'>, app = APP, body?: object) {
+    return this.web.json<any>(url, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { Authorization: `Ubi_v1 t=${s.ticket}`, 'Ubi-AppId': app, 'Ubi-SessionId': s.sessionId, 'Ubi-LocaleCode': 'en-US', 'Content-Type': 'application/json', Accept: 'application/json' } })
+      .catch((e) => { if (e instanceof HttpError && e.status === 401) throw new SignInOver('Ubisoft'); throw e })
+  }
+  /** Names of the apps that friends are in. */
+  private apps = new Map<string, string>()
+
+  async friends(): Promise<Friend[]> {
+    const s = await this.session(), older = (e: unknown) => { if (e instanceof HttpError && [400, 404, 410].includes(e.status)) return this.ask(`${SERVICES}/v2/profiles/me/friends`, s); throw e }
+    const rows: any[] = (await this.ask(`${SERVICES}/v3/profiles/me/friends?locale=en-US`, s).catch(older))?.friends ?? []
+    const people = new Map<string, string>()
+    // Open invitations are in the same list.
+    for (const f of rows) { const id = f?.pid ?? f?.profileId ?? f?.friendId ?? f?.userId ?? f?.id; if (id && (!f.state || /^friends?$/i.test(f.state))) people.set(String(id), String(f.nameOnPlatform ?? f.name ?? '')) }
+    const bare = [...people].filter(([, n]) => !n).map(([id]) => id)
+    for (const part of chunks(bare, 50)) for (const p of (await this.ask(`${SERVICES}/v3/profiles?profileIds=${part.join(',')}`, s).catch(() => null))?.profiles ?? []) if (p?.profileId && p.nameOnPlatform) people.set(String(p.profileId), String(p.nameOnPlatform))
+    const states = new Map<string, any>()
+    for (const part of chunks([...people.keys()], 50)) for (const x of (await this.ask(`${SERVICES}/v1/users/onlineStatuses?UserIds=${part.join(',')}`, s).catch(() => null))?.onlineStatuses ?? []) if (x?.userId) states.set(String(x.userId), x)
+    const used = [...new Set([...states.values()].flatMap((x) => (x.connections ?? []).map((c: any) => String(c.applicationId ?? ''))))].filter((id) => id && !this.apps.has(id))
+    for (const part of chunks(used, 50)) for (const a of (await this.ask(`${SERVICES}/v1/applications?applicationIds=${part.join(',')}`, s).catch(() => null))?.applications ?? []) if (a?.applicationId) this.apps.set(String(a.applicationId), String(a.name ?? ''))
+    return [...people].filter(([, n]) => n).map(([id, name]): Friend => {
+      const x = states.get(id), on = String(x?.onlineStatus ?? '').toLowerCase()
+      const game = (x?.connections ?? []).map((c: any) => gameOf(this.apps.get(String(c.applicationId)) ?? '')).find(Boolean)
+      return { id, name, avatar: `https://ubisoft-avatars.akamaized.net/${id}/default_146_146.png`, state: !x ? 'unknown' : on === 'offline' ? 'offline' : game ? 'playing' : on === 'online' ? 'online' : 'away', game: on === 'offline' ? undefined : game }
+    })
+  }
+
+  /** The achievements belong to Ubisoft Connect, so the questions about them go out under its number. */
+  private own: { ticket: string; sessionId: string; until: number; spaces: Promise<Map<string, string>> } | null = null
+  private async asConnect() {
+    if (this.own && this.own.until > Date.now()) return this.own
+    const s = await this.session()
+    const r = await this.web.json<any>(SESSIONS, { method: 'PUT', body: JSON.stringify({ rememberMe: false }), headers: { Authorization: `Ubi_v1 t=${s.ticket}`, 'Content-Type': 'application/json', 'Ubi-AppId': CONNECT, 'Ubi-RequestedPlatformType': 'uplay', 'Ubi-SessionId': s.sessionId } })
+      .catch((e) => { if (e instanceof HttpError && [401, 403].includes(e.status)) throw new SignInOver('Ubisoft'); throw e })
+    if (!r?.ticket) throw new HttpError(200, 'Ubisoft didn’t hand over your achievements.')
+    const now = { ticket: String(r.ticket), sessionId: String(r.sessionId ?? s.sessionId) }
+    // Achievements are filed under the "space" of a game, not under its number in the shop.
+    const spaces = this.ask('https://api-ubiservices.ubi.com/v1/profiles/me/global/ubiconnect/entitlement/api/entitlements', now, CONNECT).then((x) => { const m = new Map<string, string>(); for (const e of x?.entitlements ?? []) if (e?.spaceId && e.productId && /^game$/i.test(e.type ?? '') && !m.has(String(e.productId))) m.set(String(e.productId), String(e.spaceId)); return m })
+    const own = { ...now, until: Date.now() + 45 * 60_000, spaces }
+    spaces.catch(() => { if (this.own === own) this.own = null })
+    return (this.own = own)
+  }
+
+  async trophies(id: string): Promise<Trophy[]> {
+    const s = await this.asConnect(), space = (await s.spaces).get(id)
+    if (!space) return []
+    const r = await this.ask(`${SERVICES}/v1/profiles/me/uplay/graphql`, s, CONNECT, { operationName: 'GetAchievements', query: TROPHIES, variables: { spaceId: space, productId: Number(id) } })
+    if (!r?.data?.game) { if ((r?.errors ?? []).every((e: any) => e?.extensions?.code === 'NOT_FOUND')) return []; throw new HttpError(200, 'Ubisoft didn’t hand over your achievements.', r) }
+    return (r.data.game.viewer?.meta?.achievements?.nodes ?? []).filter((n: any) => n?.achievementId && n.title).map((n: any): Trophy => {
+      const m = n.viewer?.meta, at = m?.completionDate ? Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(m.completionDate) ? m.completionDate : `${m.completionDate}Z`) : NaN
+      return { id: String(n.achievementId), name: String(n.title), about: n.description || undefined, icon: n.icon || undefined, done: !!m?.isCompleted, at: m?.isCompleted && Number.isFinite(at) ? at : undefined }
+    })
   }
 
   // ------------------------------------------------------------ the line to Ubisoft

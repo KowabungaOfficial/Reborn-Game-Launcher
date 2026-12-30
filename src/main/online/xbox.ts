@@ -5,6 +5,7 @@ import type { Fetch } from '../saves/manifest'
 import { cleanTitle } from './ea'
 import type { AskSignIn, Friend, Meterable, Owned, Plan, Trophy, Who } from './types'
 import type { Vault } from './vault'
+import type { XboxAsk } from './xboxchat'
 import { chunks, FORM, form, HttpError, SignInOver, Web } from './web'
 
 // The public id that Playnite registered with Microsoft for signing in to Xbox.
@@ -149,8 +150,8 @@ export class Xbox {
     if (!fresh && s.until > Date.now() + 10 * 60_000) return Promise.resolve(s)
     return (this.renewing ??= (async () => { const n = { ...s, ...(await this.trade({ grant_type: 'refresh_token', refresh_token: s.refresh })) }; if (this.saved) await this.vault.set('xbox', n); return n })().finally(() => { this.renewing = null }))
   }
-  private async call<T = any>(url: (xid: string) => string, o: { body?: unknown; version?: number } = {}): Promise<T> {
-    const go = (s: Saved) => this.web.json<T>(url(s.xid), { method: o.body ? 'POST' : 'GET', headers: { ...this.head(s, o.version), ...(o.body ? JSONH : {}) }, body: o.body ? JSON.stringify(o.body) : undefined })
+  private async call<T = any>(url: (xid: string) => string, o: { method?: string; body?: unknown; version?: number } = {}): Promise<T> {
+    const go = (s: Saved) => this.web.json<T>(url(s.xid), { method: o.method ?? (o.body ? 'POST' : 'GET'), headers: { ...this.head(s, o.version), ...(o.body ? JSONH : {}) }, body: o.body ? JSON.stringify(o.body) : undefined })
     try { return await go(await this.session()) } catch (e) { if (e instanceof HttpError && e.status === 401) return go(await this.session(true)); throw e }
   }
 
@@ -201,6 +202,10 @@ export class Xbox {
       return { id: String(a.id), name: a.name, about: (done ? a.description : a.lockedDescription || a.description) || undefined, icon, gray: icon, done, at: done && at > 0 ? at : undefined, hidden: !!a.isSecret && !done, rarity: a.rarity?.currentPercentage ?? undefined }
     })
   }
+
+  /** For the messages: Xbox' chat takes the same key. */
+  readonly chat: XboxAsk = (url, o = {}) => this.call(() => url, { version: 1, ...o })
+  get xid() { return this.saved?.xid }
 
   async friends(): Promise<Friend[]> {
     const r = await this.call(() => 'https://peoplehub.xboxlive.com/users/me/people/social/decoration/detail,preferredColor,presenceDetail', { version: 5 }).catch((e) => { if (e instanceof HttpError && [400, 403, 404].includes(e.status)) return null; throw e })

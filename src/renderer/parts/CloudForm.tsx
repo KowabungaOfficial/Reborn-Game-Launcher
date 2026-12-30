@@ -46,7 +46,7 @@ export function CloudForm({ onDone }: { onDone?(): void }) {
       {c.prompt && <form onSubmit={(e) => { e.preventDefault(); void api.cloudAnswer(reply) }}>
         <div className="field"><span>{c.prompt.label}</span>
           {c.prompt.options ? <Select wide label={c.prompt.label} value={reply || undefined} options={c.prompt.options} onChange={setReply} />
-            : <input autoFocus type={c.prompt.secret ? 'password' : 'text'} aria-label={c.prompt.label} value={reply} onChange={(e) => setReply(e.target.value)} />}
+            : <input autoFocus data-first="" type={c.prompt.secret ? 'password' : 'text'} aria-label={c.prompt.label} value={reply} onChange={(e) => setReply(e.target.value)} />}
           {c.prompt.help && <small className="faint">{c.prompt.help}</small>}
         </div>
         <button className="primary" disabled={!reply}>Continue</button>

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { systemName } from '../shared/systems'
-import type { Api, AppState, GameSource, GameView } from '../shared/types'
+import type { Api, AppState, GameSource, GameView, StoreId } from '../shared/types'
 
 declare global { interface Window { api: Api } }
 export const api = window.api
@@ -16,7 +16,7 @@ export interface Ui {
   get(id: string): void
   browse: Browse
 }
-export type Route = { page: 'library' } | { page: 'profile' } | { page: 'game'; id: string } | { page: 'saves' } | { page: 'settings'; section?: string }
+export type Route = { page: 'library' } | { page: 'profile' } | { page: 'game'; id: string } | { page: 'chat'; friend?: string } | { page: 'saves' } | { page: 'settings'; section?: string } | { page: 'stores'; store?: StoreId; url?: string }
 export const UiContext = createContext<Ui>(null as unknown as Ui)
 export const useUi = () => useContext(UiContext)
 
@@ -190,7 +190,7 @@ export const hours = (min: number) => { const h = min / 60; return h < 10 ? Stri
 
 const SOURCES: Record<GameSource, string> = {
   steam: 'Steam', epic: 'Epic Games', gog: 'GOG Galaxy', 'gog-offline': 'GOG offline', ea: 'EA app', origin: 'Origin', ubisoft: 'Ubisoft Connect', battlenet: 'Battle.net', xbox: 'Xbox app',
-  rockstar: 'Rockstar Games', amazon: 'Amazon Games', itch: 'itch.io', humble: 'Humble App', heroic: 'Heroic', lutris: 'Lutris', folder: 'Your folders', manual: 'Added by you', emulator: 'Emulators',
+  rockstar: 'Rockstar Games', amazon: 'Amazon Games', zoom: 'ZOOM Platform', gamejolt: 'Game Jolt', riot: 'Riot Client', itch: 'itch.io', humble: 'Humble App', folder: 'Your folders', manual: 'Added by you', emulator: 'Emulators',
 }
 /** Emulator games are listed by their console. */
 export const fromKey = (g: Pick<GameView, 'source' | 'system'>) => (g.system ? `sys:${g.system}` : g.source)

@@ -5,7 +5,7 @@ import { list, writeAtomic } from './fsx'
 import type { Fetch } from './saves/manifest'
 
 /** Only pictures of the services that the launcher shows: friends and achievements. */
-const HOSTS = /(^|\.)(steamstatic\.com|akamaihd\.net|gog\.com|gog-statics\.com|epicgames\.com|unrealengine\.com|epicgamescdn\.com|retroachievements\.org)$/
+const HOSTS = /(^|\.)(steamstatic\.com|akamaihd\.net|gog\.com|gog-statics\.com|epicgames\.com|unrealengine\.com|epicgamescdn\.com|retroachievements\.org|xboxlive\.com|xboxservices\.com|microsoft\.com|ea\.com|origin\.com|ubi\.com|ubisoft\.com|akamaized\.net|gjcdn\.net|gravatar\.com|itch\.zone|rsg\.sc|rockstargames\.com|blizzard\.com|battle\.net|worldofwarcraft\.com|communitydragon\.org)$/
 const KEEP = 60 * 86_400_000
 
 /** Small pictures from the web, kept so that they are there without a connection too. */
