@@ -1,0 +1,311 @@
+# Reborn Game Launcher
+
+A game launcher for Windows and Linux. It shows the games of all your stores in one library, downloads and starts them, shows your
+friends, achievements and hours, and keeps your saves in the cloud you choose.
+
+> [!NOTE]
+> Claude was used to do a lot of this work.
+
+
+Installation
+-------
+
+**Windows:** run `Reborn-Game-Launcher-Setup-<version>.exe` from the latest [release](../../releases). It isn't signed, so Windows
+may show "Windows protected your PC": choose **More info**, then **Run anyway**.
+
+**Linux:** make `Reborn-Game-Launcher-<version>-linux.AppImage` executable and start it, or unpack the `.tar.gz` and run `reborn-game-launcher`.
+
+**Portable:** unpack `Reborn-Game-Launcher-<version>-windows-portable.zip` or `-linux-portable.tar.gz` where you like, for example on a
+USB stick, and start the program in it. More [below](#portable-version).
+
+On the first start the launcher asks which stores to use, whether you want to sign in to them, and where your saves should go.
+
+
+Your stores in one place
+-------
+
+Sign in under Settings, Accounts, or during the setup. You do that on each store's own page: the launcher never sees your password.
+What the store hands over is kept encrypted on your PC, and signing out deletes it.
+
+| | All games you own | Downloads | Hours | Achievements | Friends |
+| --- | --- | --- | --- | --- | --- |
+| Steam | yes | by Steam, in the background | yes | yes | yes |
+| Epic Games | yes | yes | yes | yes | yes |
+| GOG | yes | yes | yes | yes | yes |
+| EA | yes | yes, the EA app only starts them | yes | yes | no |
+| Ubisoft | yes | yes, Ubisoft Connect only starts them | counted by the launcher | no | no |
+| Battle.net | yes | by Battle.net's own service, in the background | counted by the launcher | no | no |
+| Xbox (Windows) | PC games you played, and PC Game Pass if you like | by Windows, in the background | yes | yes | yes |
+| Amazon Games | yes | yes | counted by the launcher | no | no |
+| RetroAchievements | | | | for emulator games | the people you follow |
+
+**Downloads**
+
+- **Click a game that isn't installed.** The launcher shows how large it is and how much room there is, and you pick the folder.
+  Settings, Downloads sets one folder for all games, and can turn the question off: then one click starts the download.
+- **The icon in the bar** shows how far it is. Pause, go on, change the order or cancel there. What isn't finished goes on after
+  a restart.
+- **Updates** of games that the launcher downloaded come by themselves (you can turn that off). A game's page can check its files
+  and uninstall it; its saves are backed up first.
+- **Runtimes** that come with a game (Visual C++, DirectX and others) are installed after the download, with one question from
+  Windows for all of them. On Linux they go into the game's Proton prefix.
+- **Steam games** only run with Steam, so Steam also downloads them, without showing its window. Steam has to be installed, and
+  signed in once. If it is open, it restarts once when a download begins.
+- **EA and Ubisoft games** come straight from EA's and Ubisoft's servers. To start them, the EA app or Ubisoft Connect has to be on the
+  PC, because it checks that the game is yours. If it is missing, the launcher gets it from the store's own address,
+  checks its signature (on Windows), and installs it. You sign in there once.
+- **Battle.net games** are downloaded by the small service that Battle.net leaves on the PC. If Battle.net is missing, the launcher
+  gets it first. Close Battle.net's own window if a download doesn't begin.
+- **Xbox games** are downloaded by Windows' own store service. You choose the drive, and Windows makes the folder on it. The
+  Microsoft Store has to be signed in with the same account. Xbox only tells which games you played, not what you bought; what is
+  missing shows up after the first start. Settings, Accounts can list everything in PC Game Pass.
+- **If a store changes something**, its download may stop working until the launcher is updated. A game's page then opens the game in
+  the store's own app, and the launcher finds it once it is installed.
+- **Linux:** downloads from Epic and GOG need `python3`, which nearly every distribution has. The EA app, Ubisoft Connect and
+  Battle.net each get one Proton prefix that all their games share, so you sign in to them only once. The launcher installs them
+  before the first start of a game. There is no Xbox app for Linux, so its games can't be downloaded there.
+
+**Friends and what you play**
+
+- Your name is in the bar, with the game you play under it. Click it for your friends: who plays what, who is online, and from
+  which store they are.
+- Friends on GOG and Epic see what you play here too. Settings, Accounts turns that off. Steam shows its own games by itself.
+- Epic has no official way to ask who is online. The launcher asks the way Epic's own app does; if Epic changes that, friends are
+  still listed, without a status.
+
+**Achievements**
+
+- A game's page lists them with the date, how many players have each one, and your progress. After you played, new ones are
+  announced.
+- GOG games only unlock achievements while GOG Galaxy is running, because GOG's part inside the game only talks to Galaxy.
+- **RetroAchievements:** connect it with your user name and the web API key from
+  [your settings there](https://retroachievements.org/settings). ROMs are recognised by their content, the same way emulators do
+  it, also inside zip and 7z files. Compressed discs (CHD, RVZ, CSO) are recognised by their name. To unlock achievements,
+  sign in to RetroAchievements in your emulator too.
+
+**Hours**
+
+- The launcher counts how long you play every game, also those without a store, and takes over what the stores already counted.
+- With a cloud, the hours are backed up like your saves. Several PCs are added up, and a new PC gets everything back.
+- Click your name, then Profile: all hours, hours per week, your most played games and latest achievements.
+
+
+Finding games
+-------
+
+- **Stores:** Steam, Epic Games, GOG Galaxy, GOG offline installers, EA app, Origin, Ubisoft Connect, Battle.net, Xbox app
+  (Windows), Rockstar Games, Amazon Games, itch.io, Humble App, Heroic, and Lutris (Linux). On Linux, the Windows stores are
+  looked for inside your Wine and Proton prefixes. If a store appears later, the launcher asks about it.
+- **Folders:** choose a folder with one folder per game, then pick the right program for each game.
+- **Installers:** choose any number of setup programs, zip, 7z or rar archives, or ISO images. They run one after another with
+  their own setup windows, so you pick the drive there. Afterwards you pick each game's program.
+
+
+Emulator games
+-------
+
+**Add games** (the plus), **Import emulator games**. The launcher looks for your emulators and ROM folders, sorts the games by
+console, and adds them with one button. If it doesn't find your ROMs by itself, choose the folder: one folder for all consoles
+is fine.
+
+- **Consoles:** a folder's name decides, such as `PS2`, `snes` or `Sony - PlayStation 2`. Without that, the launcher goes by the
+  file type, or looks into the disc image. If a disc doesn't tell, it asks you.
+- **Clean-up:** discs of one game become one entry, tracks, BIOS files, updates and add-ons are left out, and names lose their
+  brackets. Of several versions, the best one is ticked; open a console to pick another.
+- **Emulators:** RetroArch (with the cores you have), Dolphin, PrimeHack, PCSX2, DuckStation, PPSSPP, RPCS3, shadPS4, Vita3K, Cemu,
+  xemu, Xenia, Azahar, Lime3DS, Citra, Ryujinx, Eden, Citron, Sudachi, suyu, yuzu, melonDS, DeSmuME, mGBA, Mesen, Snes9x, ares,
+  Project64, RMG, simple64, Flycast, redream, MAME, Supermodel, ScummVM, Stella, BigPEmu and BizHawk. On Linux also as a Flatpak
+  or an AppImage. Any other program can be chosen by hand.
+- **What plays what:** Settings, Emulators has one choice per console. A game's page can set another one for that game.
+- **New games** in your ROM folders are added by themselves. A game whose file moved keeps its play time and saves.
+- **Box art** is fetched when a game comes on screen.
+
+Saves of emulator games go into the cloud like all others, and the ROM may have another file name on your other PC:
+
+| Emulator | What is backed up |
+| --- | --- |
+| RetroArch, mGBA, melonDS, Snes9x, DeSmuME, Mesen, ares, MAME, Supermodel | The game's own save files |
+| Dolphin, PPSSPP, RPCS3, Vita3K, shadPS4, Cemu, Xenia, Azahar, Citra, Eden and the other yuzu family, Ryujinx, DuckStation | The saves filed under the game's number |
+| PCSX2, Flycast, redream, and Dolphin or DuckStation with one shared card | The memory cards, as one save for all games on them |
+| Others | The files that change while you play |
+| xemu | Nothing: its saves are inside a hard disk image |
+
+Saves of different emulators aren't mixed, because their files differ. Save states aren't uploaded: they often break with
+another version of an emulator. The launcher doesn't come with games, BIOS files or emulators.
+
+
+The library
+-------
+
+- **Views:** covers, a list, or a list of names next to the game's page. The icons in the middle of the bar switch between
+  them, sort, filter, turn the order around, pick a random game and add games.
+- **A cover:** click the artwork to play. The **i** opens the game's saves and options, the right button has more. Settings,
+  App can put a Play button under each cover. With the keyboard: arrows, Enter to play, I for its page.
+- **Games that aren't installed** are dimmed. The filter can show only installed games, or only the others.
+- **The bell** shows what waits for you: a new version, two different saves, new stores, mod updates.
+
+
+Fullscreen
+-------
+
+F11 or the last icon in the bar opens a view for a TV, a handheld or a controller. Settings, App can open it at every start.
+
+| | Xbox | PlayStation | Keyboard |
+| --- | --- | --- | --- |
+| Play | X | Square | Enter |
+| Details | A | Cross | I |
+| Game options | Menu | Options | O |
+| Search | Y | Triangle | S |
+| Filter | press the right stick | R3 | F |
+| Switch list: all, favorites, most played, recently played | LB, RB | L1, R1 | Q, E |
+| Next letter | LT, RT | L2, R2 | Page up, Page down |
+| Back, menu | B | Circle | Esc |
+
+The lists are also in the dropdown next to the sorting: go up from the top row to reach it.
+
+
+Batteries
+-------
+
+The top right shows an icon with a battery for each wireless device that tells its level: controllers, headphones, speakers,
+mice, keyboards, phones and more. Rest the pointer on it for the name and the number.
+
+- **Windows** gives the level of Bluetooth devices that support it. Xbox controllers on the wireless adapter only know four
+  steps. PlayStation and Switch controllers are asked directly.
+- **PlayStation controllers over Bluetooth** only tell their battery in their full mode, which Steam uses too. If an older
+  game mixes up the buttons afterwards, turn this off in Settings, App and restart the controller.
+- **Linux** uses UPower, or the kernel if that is missing.
+
+
+Cloud saves
+-------
+
+Settings, Cloud saves has one dropdown:
+
+| Group | Clouds |
+| --- | --- |
+| Open source | Nextcloud, Proton Drive, Filen, Internxt |
+| Other clouds | Google Drive, Microsoft OneDrive, Dropbox, Apple iCloud Drive, MEGA, Icedrive, pCloud, Koofr, Box, IDrive, Sync.com, Jottacloud, Tresorit |
+| Your own storage | WebDAV, S3-compatible storage, any synced folder |
+
+- **How:** after you play, the save is uploaded. Before you play, a newer save is fetched. If two PCs both have new progress,
+  the launcher asks which one goes on; the other one stays in the list.
+- **History:** the last 15 saves of each game are kept (you can change that) and you can go back to any of them.
+- **Between Windows and Linux:** a save from a Windows PC goes to the right place in a game's Proton prefix, and back.
+- **Steam Cloud:** games that have it are only backed up, so the two don't get in each other's way.
+- **Sync.com and Tresorit** don't let other apps sign in. The launcher uses the folder that their own app keeps in sync. The
+  other clouds can be used that way too.
+- **Google Drive:** Google is retiring the shared sign-in that rclone uses. If it is refused, use your own client ID (there
+  is a field for it) or the Google Drive app's folder.
+
+Where a game keeps its saves comes from [PCGamingWiki](https://www.pcgamingwiki.com) through the
+[Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest). For a game that isn't listed, add the folder on the
+game's page.
+
+
+Proton (Linux)
+-------
+
+- The default is the newest GE-Proton. It is downloaded by itself and kept up to date.
+- You can pick any other build, as the default or for one game: GE-Proton, Proton-CachyOS, Proton-EM and DW-Proton in every
+  published version, Steam's own Protons, the ones your system installed, and those from Heroic and Lutris.
+- **Prerequisites** (Visual C++, DirectX, .NET and others) that come with a game are installed before its first start. More can
+  be added on the game's page. When you choose another Proton version, they are installed again for it.
+- For Steam games the choice is changed in Steam's own settings, with Steam closed.
+- Games start through [umu](https://github.com/Open-Wine-Components/umu-launcher), which is used from your system or downloaded.
+
+
+Reborn and Revived mods
+-------
+
+If you have a game that KowabungaOfficial made a mod for, the launcher says what the mod fixes and adds, and asks: **Yes**, **No**
+(asked again at the next start) or **Don't ask again** (Settings, Mods brings the question back). Mods can also be installed,
+updated and removed on the game's page.
+
+The list is [`mods.json`](mods.json). The launcher reads it from this repository, so adding a mod needs no new version:
+
+| Field | Meaning |
+| --- | --- |
+| `titles`, `steam`, `files` | How the game is recognised: its names, Steam ids, and a file that only this game has |
+| `exe` | The program the mod's files go next to, when it isn't the first of `files` |
+| `marker` | A file or folder that is there once the mod is installed |
+| `zip` | The start of the zip's name on the release, before the version |
+| `fixes`, `adds` | What the question says |
+| `installer` | For mods with their own installer |
+| `overrides` | Linux: the libraries that Proton has to load from the game's folder |
+| `removal` | What has to be done in the game before the mod is removed |
+
+
+Portable version
+-------
+
+The portable version isn't installed. Settings, library, covers and saves are in the folder `data` next to the program, so you can
+copy or move the whole folder and carry on (close the launcher first). It has the same features, and updates itself the same way.
+
+- **Several PCs:** each PC signs in to your cloud and stores once. The sign-ins are encrypted for that PC, so a lost stick doesn't open your
+  accounts to others (on Linux this needs a keyring, such as GNOME Keyring or KWallet). Every PC also keeps track by itself of which
+  saves it has.
+- **Another drive letter:** games, ROMs and emulators on the same stick are found again when it changes.
+- **Next to the installed version:** both work on one PC, but each has its own library and settings.
+- **Not in Program Files:** the launcher has to be able to write to its own folder.
+- **Linux:** Proton needs a drive with a Linux file system, such as ext4 or btrfs. On exFAT or FAT32 sticks, only native games and
+  emulators work.
+
+The file `portable.txt` next to the program is what makes it portable.
+
+
+Updates
+-------
+
+When a newer version is released here, Reborn Game Launcher asks at the start (1.0.0 --> 1.0.1) and shows the release's description.
+**Yes** does the whole update inside the launcher: it downloads the new version, checks it, puts it in place and opens again
+where it was, with your library, settings and saves as they were. No setup program runs, and **Cancel** stops it. If the new
+version can't be put in place, the old one opens again. **No** asks again at the next start; **Never show again** turns it off
+(Settings, App turns it back on).
+
+Installed for all users on Windows, the launcher may not change its own folder, so there the setup program does it and Windows
+asks for permission. A Linux version from a package manager is updated by that package manager.
+
+To release a version: change `version` in `package.json`, push a tag with the same number (`v1.0.1`), wait for the build, write
+the description on the draft release, and publish it.
+
+
+Building
+-------
+
+Needs Node.js 22.
+
+```
+npm install
+npm start            # run it
+npm test             # tests
+npm run dist:win     # Windows setup, in release/
+npm run dist:linux   # AppImage and tar.gz
+```
+
+
+Credits
+-------
+
+[rclone](https://rclone.org) (MIT) does the uploads, [7-Zip](https://www.7-zip.org) (LGPL, with the unRAR restriction) opens
+archives, [Koffi](https://koffi.dev) (MIT) asks Windows for the battery levels, the font is
+[Geist](https://github.com/vercel/geist-font) (OFL).
+
+These programs, unchanged and started as programs of their own, download games. All three are under the GPL 3:
+[legendary](https://github.com/legendary-gl/legendary) for Epic Games, [gogdl](https://github.com/Heroic-Games-Launcher/heroic-gogdl)
+for GOG, and [nile](https://github.com/imLinguin/nile) for Amazon Games. Their versions are in [`scripts/tools.mjs`](scripts/tools.mjs).
+[rcheevos](https://github.com/RetroAchievements/rcheevos) (MIT) recognises ROMs for [RetroAchievements](https://retroachievements.org).
+How the stores answer was learned from [Playnite's extensions](https://github.com/JosefNemec/PlayniteExtensions) (MIT), the
+[unofficial GOG API documentation](https://gogapidocs.readthedocs.io) and [Heroic Games Launcher](https://heroicgameslauncher.com).
+
+The launcher downloads EA's and Ubisoft's games itself, and talks to Battle.net's and Windows' own services for the others. How that
+works was learned from [Maxima](https://github.com/ArmchairDevelopers/Maxima) and [Lutris](https://github.com/lutris/lutris) for EA,
+[UplayDB](https://github.com/UplayDB) and [ubisoft-demux-node](https://github.com/YoobieRE/ubisoft-demux-node) for Ubisoft,
+[Battle.Net-Installer](https://github.com/barncastle/Battle.Net-Installer) for Battle.net, and
+[winget](https://github.com/microsoft/winget-cli) for the Microsoft Store.
+
+Reborn Game Launcher isn't made or supported by Valve, Epic Games, GOG, EA, Ubisoft, Blizzard, Microsoft, Amazon or RetroAchievements.
+
+Box art of console games comes from [libretro-thumbnails](https://github.com/libretro-thumbnails), arcade names from
+[FBNeo](https://github.com/libretro/FBNeo) and [MAME 2003-Plus](https://github.com/libretro/mame2003-plus-libretro). How to start
+each emulator follows the definitions of [Playnite](https://github.com/JosefNemec/Playnite) (MIT).

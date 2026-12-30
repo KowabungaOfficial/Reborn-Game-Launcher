@@ -1,0 +1,82 @@
+{
+  "about": "Reborn Game Launcher offers these mods when the game is in someone's library. It reads this file from the main branch, so a new mod only needs a new entry here. See README.md.",
+  "mods": [
+    {
+      "id": "sunset-overdrive-reborn", "name": "Sunset Overdrive Reborn", "repo": "KowabungaOfficial/Sunset-Overdrive-Reborn",
+      "game": "Sunset Overdrive", "titles": ["Sunset Overdrive"], "steam": ["847370"], "files": ["Sunset.exe"], "marker": "xinput9_1_0.dll", "zip": "Sunset-Overdrive-Reborn-",
+      "fixes": [
+        "Black bars at the sides on 21:9 and 32:9 screens",
+        "The false “Save files have been corrupted” message",
+        "Stutter while you travel when the game is on a fast drive",
+        "Draw distance and detail sliders that the game never used",
+        "Autosaves that delete the save before them: old saves are now kept"
+      ],
+      "adds": ["Online co-op, Chaos Squad and split screen for up to four players", "Vulkan by default, any resolution, field of view from 60 to 120", "TAA, sharper shadows, and switches for post-processing", "Almost every controller, with matching button pictures and gyro aiming"],
+      "overrides": "xinput9_1_0=n,b"
+    },
+    {
+      "id": "iron-brigade-reborn", "name": "Iron Brigade Reborn", "repo": "KowabungaOfficial/Iron-Brigade-Reborn",
+      "game": "Iron Brigade", "titles": ["Iron Brigade", "Iron Brigade Rise of the Martian Bear"], "steam": ["115120"], "files": ["IronBrigade.exe"], "marker": "dinput8.dll", "zip": "Iron-Brigade-Reborn-",
+      "fixes": [
+        "Menus and HUD that are cut off on ultrawide screens",
+        "Sound that stays silent after the sound device changes",
+        "Grass that glows much brighter than the ground",
+        "The camera turning at one speed for both mouse and controller"
+      ],
+      "adds": ["Up to 240 fps at the right game speed, 4K, field of view up to 120", "Online co-op that players host themselves, and split screen for up to four", "Borderless window, supersampling, TAA and sharper shadows", "Almost every controller, with matching button icons"],
+      "overrides": "dinput8=n,b"
+    },
+    {
+      "id": "the-amazing-spider-man-reborn", "name": "The Amazing Spider-Man Reborn", "repo": "KowabungaOfficial/The-Amazing-Spider-Man-Reborn",
+      "game": "The Amazing Spider-Man", "titles": ["The Amazing Spider-Man", "Amazing Spider-Man", "The Amazing Spider-Man (2012)"], "steam": ["212580"], "files": ["ASMLauncher.exe"], "exe": "Game.exe", "marker": "ASMReborn", "zip": "Amazing-Spider-Man-Reborn-",
+      "fixes": [
+        "Random crashes from running out of memory (applies the 4GB patch)",
+        "Poor performance on AMD graphics cards",
+        "Start-up crashes and the fallback to 800x600",
+        "Video memory reported wrongly on modern cards",
+        "Movement and game speed above 60 fps"
+      ],
+      "adds": ["4K and ultrawide, 120 fps and beyond, field of view up to 120", "Saving where you stand", "New video, graphics and controller tabs in the game’s own settings", "Almost every controller, with matching button prompts"],
+      "overrides": "d3d9=n,b",
+      "removal": "First open the mod’s menu in the game (F1), go to Fixes, turn off the extra tabs in the game’s Settings menu, quit, and start the game once more. That puts the game’s own files back."
+    },
+    {
+      "id": "the-amazing-spider-man-2-reborn", "name": "The Amazing Spider-Man 2 Reborn", "repo": "KowabungaOfficial/The-Amazing-Spider-Man-2-Reborn",
+      "game": "The Amazing Spider-Man 2", "titles": ["The Amazing Spider-Man 2", "Amazing Spider-Man 2"], "steam": ["267550"], "files": ["ASM2Launcher.exe"], "exe": "Game.exe", "marker": "ASM2Reborn", "zip": "(The-)?Amazing-Spider-Man-2-Reborn-",
+      "fixes": [
+        "Movement, physics and cutscenes at high frame rates",
+        "Video memory reported wrongly on modern cards",
+        "The “safe mode” question after the game didn’t close cleanly",
+        "Only one autosave: the last three can be loaded",
+        "The old launcher, which is no longer needed"
+      ],
+      "adds": ["Vulkan by default, 4K and ultrawide, 30 to 500 fps, field of view up to 120", "TAA, SMAA, and shadows up to 8192", "New controller, video and graphics tabs in the game’s own settings", "Almost every controller, with buttons you can rearrange"],
+      "overrides": "d3d9=n,b",
+      "removal": "First open the mod’s menu in the game (F1), go to Fixes, turn off “Skip start-up movies”, and quit. That gives the start-up movies their names back."
+    },
+    {
+      "id": "fallout-3-goty-edition-reborn", "name": "Fallout 3 GOTY Edition Reborn", "repo": "KowabungaOfficial/Fallout-3-GOTY-Edition-Reborn",
+      "game": "Fallout 3", "titles": ["Fallout 3", "Fallout 3 Game of the Year Edition", "Fallout 3 GOTY Edition"], "steam": [], "files": ["Fallout3.exe"], "marker": "Fallout3Reborn", "zip": "Fallout-3-GOTY-Edition-Reborn-",
+      "stores": ["gog", "gog-offline", "heroic", "lutris", "folder", "manual"], "note": "Made for the GOG version, Game of the Year Edition 1.7.0.3.",
+      "fixes": [
+        "Freezes and crashes, also on processors with many cores",
+        "Stutter, and the hang when you quit",
+        "Days that pass at the wrong speed at high frame rates",
+        "Mistakes in quests, conversations, perks and items",
+        "Cracks in the land and things that hang in the air"
+      ],
+      "adds": ["Vulkan by default, 4K, 8K and ultrawide, 30 to 240 fps at the right game speed", "TAA, ambient occlusion, contact shadows and longer draw distances", "Sprinting, a loot list and a photo mode", "Eight new pages in the game’s own settings, and backups of the last five saves"],
+      "overrides": "d3d9=n,b"
+    },
+    {
+      "id": "decksplash-revived", "name": "Decksplash Revived", "repo": "KowabungaOfficial/Decksplash-Revived",
+      "game": "Decksplash", "titles": ["Decksplash"], "steam": ["709310"], "files": ["Decksplash.exe"], "marker": "Decksplash_Data/Managed/DeckSplashRevival.dll", "zip": "Decksplash-Revived-",
+      "installer": "Decksplash Revived/Install Decksplash Revived.bat",
+      "fixes": [
+        "The game not starting any more: it needs no Easy Anti-Cheat, Steam login or the servers that were shut down"
+      ],
+      "adds": ["Bots, split screen for up to four, and online matches that players host", "Ten new maps, and music you can extend with your own", "Modern PC settings, field of view and controller support", "Earning decks, wheels and trucks works again"],
+      "removal": "Run “Uninstall Decksplash Revived.bat” in the “Decksplash Revived” folder inside the game’s folder. It puts the original files back."
+    }
+  ]
+}

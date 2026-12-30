@@ -1,0 +1,1011 @@
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, protocol, safeStorage, screen, session as webSession, shell, Tray } from 'electron'
+import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { METHODS, type Handlers } from '../shared/methods'
+import type { AppState, CloudView, ConflictInfo, EmuGame, Game, GameView, PartView, PlayResult, ProtonBuild, RunView, Settings, StoreId, Toast } from '../shared/types'
+import { providerById } from '../shared/providers'
+import { systemName } from '../shared/systems'
+import { errorText } from '../shared/util'
+import { ARCHIVE, SevenZip } from './archives'
+import { connect, guessFolder, openCloud, type CloudConfig, type ConnectUi } from './cloud/connect'
+import { Rclone } from './cloud/rclone'
+import { Covers } from './covers'
+import { Emulators, namesFor, type Player } from './emu'
+import type { SavePlan } from './emu/saves'
+import { BoxArt } from './emu/art'
+import { cleanEnv, realEnv, run } from './env'
+import { findExes, scanGameFolder } from './exes'
+import { isDir, isFile, list, pathKey, readJson, readText, writeAtomic } from './fsx'
+import { Installs } from './installs'
+import { padModel } from '../shared/pads'
+import { Batteries } from './batteries'
+import { Library } from './library'
+import { Mods } from './mods'
+import { Online } from './online'
+import { askSignIn, forgetSignIn, keepSignIn, plainAgent } from './online/window'
+import { WebPictures } from './pictures'
+import { bundledParts, downloadParts, makeSkeleton, PartInstaller, preparePrefix, runInPrefix, toWine, type Part } from './parts'
+import { follow, linuxProcesses, needsProton, start, type Session } from './play'
+import { prefixEnv } from './prefix'
+import { FAMILIES, prefixRoot, Protons, setSteamTool, steamTool } from './proton'
+import { Releases } from './releases'
+import { raw, there, workDir } from './swap'
+import { Updater, type Kind } from './updater'
+import { OLD_NAME, prepareData } from './takeover'
+import { SaveEngine, type EngineGame } from './saves/engine'
+import { savePathProblem } from './saves/locate'
+import { SaveDatabase } from './saves/manifest'
+import { steamLibraries, steamRoot } from './stores/steam'
+
+const DEV = !app.isPackaged
+const { dataDir, pcDir, portable, tookOver } = prepareData()
+if (!app.requestSingleInstanceLock()) app.exit(0)
+app.setAppUserModelId('io.github.kowabungaofficial.RebornGameLauncher')
+protocol.registerSchemesAsPrivileged([{ scheme: 'art', privileges: { standard: true, secure: true } }])
+
+const DEFAULTS: Settings = {
+  theme: 'dark', stores: null, askedStores: [], gameFolders: [], uploadAfterPlay: true, fetchBeforePlay: true, keep: 15,
+  includeConfig: false, minimizeOnPlay: true, closeToTray: false, openAtLogin: false, cloudFolder: 'Reborn Game Launcher', proton: 'latest:ge',
+  updateNotices: true, modOffers: true, modsMuted: [], startFullscreen: false, playButtons: false, batteries: true, padFullReports: true,
+  installDir: '', askInstall: true, autoUpdateGames: true, sharePlaying: true, gamePass: false,
+}
+
+interface Stored { look?: number; settings: Settings; setupDone: boolean; device: { id: string; name: string }; cloud: CloudConfig | null; lastSync?: number; /** Portable: the cloud that was used last, on whichever PC. */ cloudName?: string; window?: { x: number; y: number; width: number; height: number; max?: boolean } }
+
+const LINUX = process.platform === 'linux'
+const exe = (n: string) => (process.platform === 'win32' ? `${n}.exe` : n)
+/** Helper programs sit next to the app when packaged, and in vendor/ during development. */
+/** The folder this launcher runs from. */
+const appDir = path.dirname(process.execPath)
+const tool = (folder: string, name: string) => (DEV ? path.join(app.getAppPath(), 'vendor', process.platform, folder, exe(name)) : path.join(process.resourcesPath, 'tools', folder, exe(name)))
+
+let win: BrowserWindow | null = null
+let tray: Tray | null = null
+let quitting = false
+let stored: Stored
+let rc: Rclone
+let env: ReturnType<typeof realEnv>
+let library: Library
+let batteries: Batteries
+let db: SaveDatabase
+let engine: SaveEngine
+let covers: Covers
+let emus: Emulators
+let boxArt: BoxArt
+let protons: Protons | null = null
+let partInstaller: PartInstaller | null = null
+let installs: Installs
+let mods: Mods
+let updater: Updater
+let online: Online
+let pictures: WebPictures
+/** Mods answered with "No" are asked about again at the next start. */
+const modsAsked = new Set<string>()
+let cloud: CloudView = { status: 'off', folder: 'Reborn Game Launcher' }
+let scanning = false
+let runView: RunView | null = null
+let session: Session | null = null
+let bulk: AppState['bulk']
+let newStores: StoreId[] = []
+let saveData: AppState['saveData'] = { ready: false }
+const downloads: Record<string, number> = {}
+const steamTools = new Map<string, string>()
+const fetchNet = (url: string, init?: any) => net.fetch(url, init) as unknown as Promise<Response>
+
+// ---------------------------------------------------------------- telling the window
+
+let pushTimer: NodeJS.Timeout | null = null
+let pushTook = 0
+/** The games as the window has them. A large library is only sent again when something in it changed. */
+let sentGames = ''
+let sentFriends = ''
+function push() {
+  pushTimer ??= setTimeout(() => {
+    pushTimer = null
+    if (!win) return
+    const t = performance.now(), s = state(), games = JSON.stringify(s.games), friends = JSON.stringify(s.friends)
+    win.webContents.send('state', { ...s, games: games === sentGames ? null : s.games, friends: friends === sentFriends ? null : s.friends })
+    sentGames = games
+    sentFriends = friends
+    pushTook = performance.now() - t
+  }, Math.max(60, Math.min(1000, pushTook * 4)))
+}
+let toastId = 0
+function toast(kind: Toast['kind'], text: string) { win?.webContents.send('toast', { id: ++toastId, kind, text } satisfies Toast) }
+
+const isEmu = (g: Game): g is Game & { emu: EmuGame } => !!g.emu
+const NO_PLAN: SavePlan = { slug: '', dirs: {}, hits: async () => [] }
+function emuGame(g: Game & { emu: EmuGame }): EngineGame {
+  const p: SavePlan = emus.plan(g) ?? { ...NO_PLAN, slug: `${g.emu.saveName}-${g.emu.system}` }
+  // With folders of its own added, a game no longer has exactly the same files as the others on its memory card.
+  const alone = !p.shared || !!g.savePaths?.length
+  const slug = p.shared && alone ? `${g.emu.saveName}-${p.slug}` : p.slug
+  return { id: `emulator-save:${slug}`, title: alone ? g.title : p.shared!, source: g.source, sourceId: g.sourceId, installDir: g.installDir, savePaths: g.savePaths, minutes: Math.round(g.trackedMinutes), spots: { slug, dirs: p.dirs, stem: p.stem, hits: p.hits } }
+}
+const engineGame = (g: Game): EngineGame => isEmu(g) ? emuGame(g) : ({
+  id: g.id, title: g.title, source: g.source, sourceId: g.sourceId.replace(/@[0-9a-f]{6}$/, ''), installDir: g.installDir, steamAppId: g.steamAppId, prefix: g.prefix, storeRoot: g.storeRoot,
+  savePaths: g.savePaths, minutes: Math.round(g.playedMinutes ?? g.trackedMinutes), backupOnly: !g.savePull && steamCloud(g),
+})
+/** Steam keeps these games' saves in step by itself; restoring underneath it would make the two fight. */
+const steamCloud = (g: Game) => g.source === 'steam' && !!db.find(g)?.cloud?.includes('steam')
+const wantsPull = (g: Game) => g.savePull ?? (stored.settings.fetchBeforePlay && !steamCloud(g))
+const wantsAuto = (g: Game) => g.saveAuto ?? true
+/** All games of one Windows emulator share its prefix, with its settings and profiles. */
+const ownPrefix = (g: Game) => g.winePrefix || (g.emu && path.join(dataDir, 'prefixes', `emulator-${emus.playerOf(g.emu)?.app.def.id ?? 'none'}`)) || path.join(dataDir, 'prefixes', g.id.replace(/[^\w-]+/g, '_').slice(-60))
+
+/** Linux: the EA app, Ubisoft Connect and Battle.net each have one prefix, together with their games. */
+const sharedPrefixes: NonNullable<ConstructorParameters<typeof Online>[0]['shared']> = {
+  prefix: (s) => path.join(dataDir, 'prefixes', `store-${s}`),
+  async env(s) { const root = await prefixRoot(this.prefix(s)); return root ? prefixEnv(env, root) : null },
+  async run(s, file, args, wait) {
+    const prefix = this.prefix(s), build = await protons!.pick(stored.settings.proton)
+    await preparePrefix(protons!, build, prefix)
+    if (wait) { await runInPrefix(protons!, build, prefix, file, args, path.dirname(file), { along: true }); return }
+    const c = await protons!.command(build, prefix, { along: true })
+    await new Promise<void>((ok, no) => {
+      const p = spawn(c.cmd[0]!, [...c.cmd.slice(1), file, ...args], { cwd: path.dirname(file), env: cleanEnv(c.env), detached: true, stdio: 'ignore' })
+      p.once('spawn', () => { p.unref(); ok() })
+      p.once('error', no)
+    })
+  },
+}
+
+function gameView(g: Game): GameView {
+  const emu = g.emu && emus.plan(g as Game & { emu: EmuGame })
+  const art = (k: 'cover' | 'hero') => (g[k] ? `art://${k}/${encodeURIComponent(g.id)}?v=${g[k]}` : undefined)
+  const steamWindows = LINUX && g.source === 'steam' && (!!g.prefix || steamTools.has(g.id))
+  const time = online.minutes(g), away = !!g.missing && !!g.owned && !!stored.settings.stores?.includes(g.source as StoreId), web = online.trophies.counts[g.id]
+  return {
+    id: g.id, title: g.customTitle || g.title, source: g.source, installDir: g.installDir, minutes: Math.round(Math.max(g.playedMinutes ?? 0, g.trackedMinutes, time.minutes)),
+    lastPlayed: Math.max(g.lastPlayed ?? 0, g.trackedLast ?? 0, time.last ?? 0) || undefined, addedAt: g.addedAt, favorite: !!g.favorite, hidden: !!g.hidden, missing: !!g.missing && !away,
+    away, canInstall: away && !g.needs, needs: g.needs, opensIn: away ? ({ ea: 'the EA app', ubisoft: 'Ubisoft Connect', battlenet: 'Battle.net', xbox: 'the Xbox app' } as Record<string, string>)[g.source] : undefined, own: !!g.own && !g.missing, outdated: !!g.newer && !g.missing, uninstalls: !g.missing && (!!g.own || g.source === 'steam' || (!LINUX && (g.source === 'xbox' || g.source === 'battlenet'))), trophies: web && { unlocked: web.unlocked, total: web.total },
+    needsExe: !g.launch && !g.emu && !g.missing, system: g.emu?.system, rom: g.emu?.rom, player: g.emu?.player, noSaves: emu?.none, sharedSave: g.savePaths?.length ? undefined : emu?.shared, directExe: g.launch?.kind === 'exe' && !/galaxyclient|battle\.net\.exe/i.test(g.launch.exe) ? g.launch.exe : undefined, launchOptions: g.launchOptions ?? '', winePrefix: g.winePrefix,
+    runner: needsProton(g, env) ? 'proton' : steamWindows ? 'steam' : undefined, proton: g.proton, steamTool: steamTools.get(g.id),
+    saveAuto: wantsAuto(g), savePull: wantsPull(g), steamCloud: steamCloud(g), cover: g.emu || away ? `art://cover/${encodeURIComponent(g.id)}?v=${g.cover ?? 0}` : art('cover'), hero: art('hero'), save: engine.summary(engineGame(g)),
+  }
+}
+
+/** One question at a time, and never while a game or a setup needs attention. */
+function modAsk(views: ReturnType<Mods['views']>): string | undefined {
+  if (!stored.setupDone || !stored.settings.modOffers || runView || scanning || installs.busy || updater.view.asking) return undefined
+  const m = views.find((v) => v.state === 'offer' && !v.muted && !modsAsked.has(`${v.gameId} ${v.id}`))
+  return m && `${m.gameId} ${m.id}`
+}
+
+function state(): AppState {
+  const modViews = mods.views(stored.settings.modsMuted)
+  return {
+    mods: modViews, modAsk: modAsk(modViews), update: updater.view,
+    platform: process.platform, version: app.getVersion(), portable: portable ? dataDir : undefined, cloudBefore: portable && !stored.cloud ? stored.cloudName : undefined, deviceName: stored.device.name, setupDone: stored.setupDone, settings: stored.settings,
+    stores: library.stores.map((s) => ({ ...s, enabled: !!stored.settings.stores?.includes(s.id), count: stored.settings.stores?.includes(s.id) ? [...library.games.values()].filter((g) => g.source === s.id && !g.missing).length : s.count })), newStores,
+    games: [...library.games.values()].map(gameView), cloud: { ...cloud, folder: stored.settings.cloudFolder, lastSync: stored.lastSync }, scanning, run: runView, bulk, saveData, emu: emus.view(),
+    proton: protons ? { builds: protons.builds, families: FAMILIES.map(({ id, name, by, about }) => ({ id, name, by, about })), downloads: { ...downloads } } : undefined,
+    install: installs.view(), batteries: stored.settings.batteries ? batteries.list : [], fullscreen: win?.isFullScreen() ?? false,
+    me: online.me(), gamesDir: gamesDir(), accounts: online.views(), friends: online.friends, downloads: online.downloads.view(),
+  }
+}
+
+const gamesDir = () => (portable ? path.join(path.dirname(dataDir), 'Games') : path.join(env.home, 'Games'))
+
+async function saveStored() {
+  if (!portable) return writeAtomic(path.join(dataDir, 'settings.json'), JSON.stringify(stored, null, 1))
+  const { device, cloud: signedIn, lastSync, window, ...shared } = stored
+  if (signedIn) shared.cloudName = stored.cloudName = providerById(signedIn.provider)?.name
+  await writeAtomic(path.join(pcDir, 'pc.json'), JSON.stringify({ device, cloud: signedIn, lastSync, window }, null, 1))
+  await writeAtomic(path.join(dataDir, 'settings.json'), JSON.stringify(shared, null, 1))
+}
+const game = (id: string) => { const g = library.games.get(id); if (!g) throw new Error('This game is no longer in your library.'); return g }
+
+// ---------------------------------------------------------------- library
+
+async function rescan() {
+  if (scanning) return
+  scanning = true
+  push()
+  try {
+    let { added } = await library.scan(stored.settings.stores ?? [])
+    added += await emus.rescan()
+    await library.save()
+    if (stored.setupDone) newStores = library.stores.filter((s) => s.found && !s.enabled && !stored.settings.askedStores.includes(s.id)).map((s) => s.id)
+    await refreshLinux()
+    if (added && stored.setupDone) toast('good', added === 1 ? '1 new game found.' : `${added} new games found.`)
+  } catch (e) { toast('bad', errorText(e)) } finally { scanning = false; push() }
+  void fetchCovers()
+  void mods.match([...library.games.values()].filter((g) => !g.emu)).catch(() => {})
+  void online.lookAtRoms().catch(() => {})
+}
+
+/** Prefixes appear after a game's first start, and Steam's choices change behind our back. */
+async function refreshLinux() {
+  if (!LINUX) return
+  await protons!.scan().catch(() => {})
+  steamTools.clear()
+  const root = await steamRoot(env)
+  const conf = root ? await readText(path.join(root, 'config', 'config.vdf')) : null
+  for (const g of library.games.values()) {
+    if (g.source === 'steam' && conf) {
+      const t = steamTool(conf, g.steamAppId!)
+      if (t || (await list(g.installDir)).some((f) => /\.exe$/i.test(f.name))) steamTools.set(g.id, t)
+    } else if (needsProton(g, env) && !g.inPrefix) g.prefix = await prefixRoot(ownPrefix(g))
+  }
+}
+
+let coverRun: Promise<void> | null = null
+function fetchCovers() {
+  coverRun ??= (async () => {
+    let dirty = false
+    const todo = [...library.games.values()].filter((g) => !g.missing && !g.emu)
+    const next = async () => { for (let g; (g = todo.shift()); ) if (await covers.ensure(g).catch(() => false)) { dirty = true; push() } }
+    await Promise.all([next(), next(), next(), next()])
+    if (dirty) await library.save()
+  })().finally(() => { coverRun = null })
+  return coverRun
+}
+
+async function updateSaveData() {
+  try {
+    saveData = { ready: db.ready, message: db.ready ? undefined : 'Getting the list of save locations…' }
+    push()
+    if (await db.update()) void fetchCovers()
+    saveData = { ready: db.ready }
+  } catch (e) { saveData = { ready: db.ready, message: db.ready ? undefined : `Save locations aren’t known yet. ${errorText(e)}` } }
+  push()
+}
+
+// ---------------------------------------------------------------- cloud
+
+let answer: ((v: string) => void) | null = null
+let cancelConnect = false
+
+async function useCloud(c: CloudConfig | null, fresh: boolean) {
+  if (!c) { cloud = { status: 'off', folder: stored.settings.cloudFolder }; await engine.setCloud(null, fresh); online.hours.setCloud(null); push(); return }
+  const rcloud = openCloud(rc, c, stored.settings.cloudFolder)
+  cloud = { status: 'ready', provider: c.provider, method: c.method, account: c.account, folder: stored.settings.cloudFolder }
+  await engine.setCloud(rcloud, fresh)
+  online.hours.setCloud(rcloud)
+  push()
+  try {
+    await engine.refreshAll()
+    if (cloud.status === 'error') cloud = { ...cloud, status: 'ready', message: undefined }
+    push()
+    void rcloud.about().then((a) => { cloud = { ...cloud, ...a }; push() })
+  } catch (e) { cloud = { ...cloud, status: 'error', message: errorText(e) }; push() }
+}
+
+/** Thousands of ROMs can be in the library, but only what was played has saves. */
+async function emusWithSaves(games: (Game & { emu: EmuGame })[]): Promise<Game[]> {
+  const memo = new Map<string, ReturnType<typeof list>>(), seen = new Set<string>(), out: Game[] = []
+  const ls: typeof list = (d) => { let p = memo.get(d); if (!p) memo.set(d, (p = list(d))); return p }
+  for (const [i, g] of games.entries()) {
+    if (i % 40 === 0) await new Promise((r) => setImmediate(r))
+    const e = engineGame(g)
+    if (seen.has(e.id)) continue
+    seen.add(e.id)
+    if (g.savePaths?.length || engine.summary(e).blocks.length || (await emus.plan(g)?.hits(ls))?.length) out.push(g)
+  }
+  return out
+}
+
+async function backupAll(quiet: boolean) {
+  if (bulk) return
+  const all = [...library.games.values()].filter((g) => !g.missing && wantsAuto(g) && g.id !== runView?.gameId)
+  const games = [...all.filter((g) => !g.emu), ...(await emusWithSaves(all.filter(isEmu)))]
+  let made = 0, failed = 0, conflicts = 0, uploaded = 0
+  bulk = { done: 0, total: games.length, label: '' }
+  try {
+    for (const g of games) {
+      bulk = { ...bulk, label: g.customTitle || g.title }
+      push()
+      try {
+        const r = await engine.backup(engineGame(g), quiet ? 'changed' : 'manual', quiet)
+        if (r.made) made++
+        if (r.uploaded) uploaded++
+        if (r.conflict) conflicts++
+      } catch { failed++ }
+      bulk = { ...bulk, done: bulk.done + 1 }
+    }
+  } finally { bulk = undefined }
+  if (uploaded) { stored.lastSync = Date.now(); await saveStored() }
+  push()
+  if (conflicts) toast('info', conflicts === 1 ? 'One game has two different saves. Choose one on the Saves page.' : `${conflicts} games have two different saves. Choose on the Saves page.`)
+  else if (!quiet) toast(failed ? 'bad' : 'good', failed ? `${failed} ${failed === 1 ? 'game' : 'games'} could not be backed up. See the Saves page.` : made ? `${made} new ${made === 1 ? 'save' : 'saves'} backed up.` : 'Everything is already backed up.')
+}
+
+// ---------------------------------------------------------------- playing
+
+async function backupAfter(g: Game) {
+  try {
+    const r = await engine.backup(engineGame(g), 'after-play')
+    if (r.uploaded) { stored.lastSync = Date.now(); await saveStored() }
+    if (r.conflict) toast('info', `${g.title}: another PC has newer progress. Choose which save to keep.`)
+    else if (r.made) toast('good', r.uploaded ? `${g.title}: save uploaded.` : `${g.title}: save backed up on this PC.`)
+  } catch (e) { toast('bad', `${g.title}: ${errorText(e)}`) }
+}
+
+/** What a game should have in its prefix: what the person chose, or whatever came with the game. */
+async function wantedParts(g: Game): Promise<{ part: Part; on: boolean }[]> {
+  const own = await bundledParts(g.installDir)
+  // What the store lists for a game that the launcher downloaded, unless it is one of the files above.
+  for (const s of g.own?.target === 'windows' ? g.own.setup ?? [] : []) if (!own.some((p) => p.file === s.exe || p.name === s.name)) own.push({ id: `own:${s.name}${s.own ? `/${s.own}` : ''}`, name: s.name, from: 'game', file: s.exe, args: /scriptinterpreter/i.test(s.exe) ? s.args.map((a) => a.replace(/^(\/(?:DIR|supportDir)=)(\/.*)$/, (_, k, p) => k + toWine(p))) : s.args })
+  const all = [...own, ...downloadParts()]
+  return all.map((part) => ({ part, on: g.parts ? g.parts.includes(part.id) : part.from === 'game' }))
+}
+
+/** Prerequisites live in the prefix and a different Proton can undo them, so they are put back after a switch. */
+async function ensureParts(g: Game, build: ProtonBuild, note: (s: string) => void, force = false) {
+  const todo = (await wantedParts(g)).filter((x) => x.on && (force || g.partsDone?.[x.part.id] !== build.id)).map((x) => x.part)
+  const failed: string[] = []
+  for (const [i, p] of todo.entries()) {
+    note(`Installing ${p.name}${todo.length > 1 ? ` (${i + 1} of ${todo.length})` : ''}`)
+    try { await partInstaller!.install(p, build, ownPrefix(g), g.steamAppId) } catch (e) { failed.push(errorText(e)) }
+    // Noted even after a failure, so one broken installer doesn't delay every start. It can be repeated by hand.
+    g.partsDone = { ...g.partsDone, [p.id]: build.id }
+  }
+  if (todo.length) await library.save()
+  return failed
+}
+
+async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<PlayResult> {
+  const g = game(id)
+  if (runView) return { ok: false, error: 'Another game is still running.' }
+  let player = g.emu && emus.playerOf(g.emu)
+  if (g.emu && !player) { await emus.look(); player = emus.playerOf(g.emu) } // installed a moment ago?
+  if (g.emu && !player) return { ok: false, needsEmulator: g.emu.system, names: namesFor(g.emu.system) }
+  if (g.missing && g.owned) return { ok: false, needsInstall: true }
+  if (online.downloads.of(id)?.status === 'running') return { ok: false, error: `${g.customTitle || g.title} is being updated right now.` }
+  const lacks = g.own && !LINUX ? await online.helperMissing(g) : undefined
+  if (lacks) return { ok: false, needsHelper: lacks }
+  if (!g.launch && !g.emu) return { ok: false, needsExe: true }
+  /** What is started: the game itself, or its emulator. */
+  let run = g
+  if (isEmu(g)) try {
+    await emus.reread(player!.app)
+    const launch = await emus.command(g.emu, player!)
+    // Its emulator is followed by the program on Windows, and by the ROM it was given on Linux.
+    run = { ...g, launch, installDir: LINUX ? launch.argv!.find((a) => a.startsWith('/') && a.includes(path.parse(g.emu.rom).name)) ?? g.emu.rom : launch.exe }
+  } catch (e) { return { ok: false, error: errorText(e) } }
+  const windows = needsProton(run, env)
+  runView = { gameId: id, phase: 'checking', since: Date.now(), note: 'Checking saves' }
+  push()
+  const note = (s: string) => { if (runView) { runView = { ...runView, note: s }; push() } }
+  try {
+    if (windows && !g.inPrefix && !g.prefix) {
+      if (!(await prefixRoot(ownPrefix(g)))) await makeSkeleton(ownPrefix(g))
+      g.prefix = await prefixRoot(ownPrefix(g))
+    }
+    if (choice === 'local' || choice === 'cloud') await engine.resolve(engineGame(g), choice)
+    else if (choice !== 'skip' && cloud.status !== 'off' && wantsPull(g)) {
+      const r = await engine.prepare(engineGame(g))
+      if (r.action === 'conflict') { runView = null; push(); return { ok: false, conflict: { ...r.info, gameId: id, title: g.customTitle || g.title } } }
+      if (r.action === 'offline') toast('info', `${r.error} Playing with the saves on this PC.`)
+      if (r.action === 'fetched') toast('good', `Got your newer save from ${r.from}.`)
+    }
+    let command = null
+    if (windows) {
+      note('Getting Proton ready')
+      const build = await protons!.pick(g.proton ?? stored.settings.proton)
+      if (g.own && !g.inPrefix) await online.helperReady(g, note)
+      const failed = g.inPrefix || g.emu ? [] : await ensureParts(g, build, note)
+      for (const f of failed) toast('bad', f)
+      command = await protons!.command(build, g.inPrefix ? g.prefix! : ownPrefix(g), { steamId: g.emu ? undefined : g.steamAppId ?? db.find(engineGame(g))?.steam, store: g.source.startsWith('gog') ? 'gog' : g.source === 'epic' ? 'egs' : g.source === 'ea' ? 'ea' : g.source === 'ubisoft' ? 'ubisoft' : undefined, along: g.inPrefix || path.basename(ownPrefix(g)).startsWith('store-') })
+    }
+    const own = windows && mods.overrides(g.id)
+    if (command && own) command = { ...command, env: { ...command.env, WINEDLLOVERRIDES: [process.env.WINEDLLOVERRIDES, own].filter(Boolean).join(';') } }
+    runView = { gameId: id, phase: 'starting', since: Date.now(), note: windows && command ? 'Starting with Proton' : undefined }
+    push()
+    const noticed = isEmu(g) ? await emus.watch(g, player as Player) : null
+    if (g.own) { note('Signing in to the game'); run = { ...run, launch: await online.launchOf(g) } }
+    const began = Date.now()
+    const child = await start(run, run.launch!, env, { url: (u) => shell.openExternal(u), file: (p) => shell.openPath(p) }, command)
+    const names = new Set(g.emu ? [path.basename((run.launch as { exe: string }).exe).toLowerCase()] : (await findExes(g.installDir, g.title, env.platform, 6)).map((e) => path.basename(e.path).toLowerCase()))
+    session = follow(run, child, env, names, () => {
+      runView = { gameId: id, phase: 'running', since: Date.now() }
+      online.setPlaying(g)
+      push()
+      if (stored.settings.minimizeOnPlay) win?.minimize()
+    })
+    void session.done.then(async ({ minutes, seen }) => {
+      session = null
+      online.setPlaying(null)
+      if (seen) {
+        await online.ended(g, began, minutes).catch(() => {})
+        g.trackedMinutes += minutes
+        g.trackedLast = Date.now()
+        if (g.playedMinutes !== undefined) g.playedMinutes += Math.round(minutes)
+      } else toast('info', `${g.title} did not start, or could not be followed.`)
+      if (windows && !g.inPrefix) g.prefix = await prefixRoot(ownPrefix(g))
+      else if (LINUX && g.source === 'steam' && !g.prefix) await rescan()
+      if (g.emu) await emus.reread(player!.app).catch(() => {})
+      if (seen) await noticed?.()
+      await library.save()
+      if (stored.settings.minimizeOnPlay && seen) win?.restore()
+      if (wantsAuto(g) && (stored.settings.uploadAfterPlay || cloud.status === 'off')) {
+        runView = { gameId: id, phase: 'saving', since: Date.now() }
+        push()
+        await new Promise((r) => setTimeout(r, 1500)) // the last writes of a closing game
+        await backupAfter(g)
+      }
+      runView = null
+      push()
+      if (quitting) void quitWhenIdle()
+    })
+    return { ok: true }
+  } catch (e) {
+    runView = null
+    push()
+    return { ok: false, error: errorText(e) }
+  }
+}
+
+// ---------------------------------------------------------------- everything the window can ask for
+
+const pick = async (o: Electron.OpenDialogOptions) => { const r = await dialog.showOpenDialog(win!, o); return r.canceled ? [] : r.filePaths }
+const exeFilter = LINUX ? [] : [{ name: 'Programs', extensions: ['exe', 'bat', 'cmd'] }]
+
+const handlers: Handlers = {
+  state: async () => state(),
+  detectStores: async () => { const { views } = await library.detect(stored.settings.stores); push(); return views },
+  async chooseStores(ids) {
+    const known = new Set(library.stores.map((s) => s.id))
+    stored.settings.stores = ids.filter((i) => known.has(i))
+    stored.settings.askedStores = [...new Set([...stored.settings.askedStores, ...library.stores.filter((s) => s.found).map((s) => s.id)])]
+    newStores = []
+    for (const g of [...library.games.values()]) if (known.has(g.source as StoreId) && !stored.settings.stores.includes(g.source as StoreId)) g.missing = true
+    await saveStored()
+    void rescan()
+  },
+  async finishSetup() { stored.setupDone = true; await saveStored(); push() },
+  async dismissNewStores() { stored.settings.askedStores = [...new Set([...stored.settings.askedStores, ...newStores])]; newStores = []; await saveStored(); push() },
+  rescan,
+  pickFolder: async (title, startAt) => (await pick({ title, defaultPath: startAt, properties: ['openDirectory', 'createDirectory'] }))[0] ?? null,
+  pickExe: async (dir) => (await pick({ title: 'Choose the program that starts the game', defaultPath: dir, properties: ['openFile'], filters: exeFilter }))[0] ?? null,
+  scanFolder: async (dir) => { if (!(await isDir(dir))) throw new Error('That folder doesn’t exist.'); return scanGameFolder(dir, env.platform, (d) => library.hasDir(d)) },
+  async addFolderGames(dir, picks) {
+    const ok = []
+    for (const p of picks) if (p?.exe && (await isFile(p.exe)) && (await isDir(p.dir))) ok.push(p)
+    await library.addPicks(ok)
+    if (!stored.settings.gameFolders.some((f) => pathKey(f, !LINUX) === pathKey(dir, !LINUX))) stored.settings.gameFolders.push(dir)
+    await saveStored()
+    await refreshLinux()
+    push()
+    void fetchCovers()
+    return ok.length
+  },
+  async forgetFolder(dir) { stored.settings.gameFolders = stored.settings.gameFolders.filter((f) => f !== dir); await saveStored(); push() },
+  async addGame(title, file) {
+    if (!(await isFile(file))) throw new Error('That program doesn’t exist.')
+    const [id] = await library.addPicks([{ dir: path.dirname(file), title, exe: file }], 'manual')
+    await refreshLinux()
+    push()
+    void fetchCovers()
+    return id!
+  },
+  listExes: async (id) => findExes(game(id).installDir, game(id).title, env.platform, 6),
+  async updateGame(id, p) {
+    const g = game(id)
+    for (const k of ['customTitle', 'launchOptions', 'winePrefix', 'proton'] as const) if (k in p) g[k] = p[k] ? String(p[k]) : undefined
+    for (const k of ['favorite', 'hidden', 'saveAuto', 'savePull'] as const) if (k in p) g[k] = !!p[k]
+    if ('winePrefix' in p) await refreshLinux()
+    // The new name may be the one that box art is filed under.
+    if ('customTitle' in p && g.emu && !g.customCover) { await covers.forget(id); boxArt.forget(id); g.cover = Date.now() }
+    await library.save()
+    push()
+  },
+  async setExe(id, file) {
+    if (!(await isFile(file))) throw new Error('That program doesn’t exist.')
+    const g = game(id)
+    g.launch = { kind: 'exe', exe: file, cwd: path.dirname(file) }
+    g.launchPicked = true
+    await library.save()
+    push()
+  },
+  async setCover(id) {
+    const f = (await pick({ title: 'Choose a cover', properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['png', 'jpg', 'jpeg', 'webp', 'avif', 'gif'] }] }))[0]
+    if (!f) return
+    await covers.setCustom(game(id), f)
+    await library.save()
+    push()
+  },
+  romFind: (folders, assign) => emus.find(folders?.map(String), assign),
+  async romAdd(choice) {
+    const n = await emus.add({ off: choice.off ?? [], players: choice.players ?? {}, skip: choice.skip ?? [] })
+    push()
+    void online.lookAtRoms().catch(() => {})
+    return n
+  },
+  async romForget(dir) { await emus.forgetFolder(dir); push() },
+  async setPlayer(system, player, id) {
+    if (id) { const g = game(id); if (g.emu) g.emu.player = player || undefined; await library.save() } else await emus.setDefault(system, player)
+    push()
+  },
+  async addEmulator(system) {
+    const f = (await pick({ title: system ? `Choose the emulator for ${systemName(system)}` : 'Choose an emulator', properties: ['openFile'], filters: exeFilter }))[0]
+    if (!f) return null
+    try { return await emus.addOwn(f, system) } finally { push() }
+  },
+  async removeEmulator(key) { await emus.removeOwn(key); push() },
+  async removeGame(id) { const g = game(id); library.games.delete(g.id); await emus.skip(g); await covers.forget(id); await library.save(); push() },
+  play,
+  async endSession() { session?.end() },
+  async backup(id) {
+    const g = game(id)
+    const r = await engine.backup(engineGame(g), 'manual')
+    if (r.uploaded) { stored.lastSync = Date.now(); await saveStored() }
+    toast(r.conflict ? 'info' : 'good', r.conflict ? 'Another PC has newer progress. Choose which save to keep.' : r.uploaded ? 'Save uploaded.' : r.made ? 'Save backed up on this PC.' : 'Nothing changed since the last save.')
+  },
+  backupAll: () => backupAll(false),
+  saves: (id) => engine.snapshots(engineGame(game(id))),
+  locations: (id) => engine.locations(engineGame(game(id))),
+  async addSavePath(id, kind) {
+    const g = game(id)
+    const p = (await pick({ title: kind === 'folder' ? 'Choose the save folder' : 'Choose the save file', defaultPath: g.prefix ? path.join(g.prefix, 'drive_c', 'users') : undefined, properties: [kind === 'folder' ? 'openDirectory' : 'openFile', 'showHiddenFiles'] }))[0]
+    if (!p) return
+    const problem = await savePathProblem(p, engineGame(g), env)
+    if (problem) throw new Error(problem)
+    g.savePaths = [...new Set([...(g.savePaths ?? []), p])]
+    await library.save()
+    push()
+  },
+  async removeSavePath(id, p) { const g = game(id); g.savePaths = g.savePaths?.filter((x) => x !== p); await library.save(); push() },
+  async restore(id, snap) {
+    if (runView?.gameId === id) throw new Error('Close the game first.')
+    const g = game(id)
+    if (needsProton(g, env) && !g.prefix && !g.inPrefix) { await makeSkeleton(ownPrefix(g)); g.prefix = await prefixRoot(ownPrefix(g)) }
+    return engine.restore(engineGame(g), snap)
+  },
+  conflict: async (id): Promise<ConflictInfo | null> => { const g = game(id); const c = await engine.conflict(engineGame(g)); push(); return c && { ...c, gameId: id, title: g.customTitle || g.title } },
+  async resolve(id, choice) { await engine.resolve(engineGame(game(id)), choice); stored.lastSync = Date.now(); await saveStored() },
+  async openPath(p) { if (await isDir(p)) await shell.openPath(p); else if (await isFile(p)) shell.showItemInFolder(p) },
+  async openLink(u) { if (/^https:\/\//.test(u) || /^http:\/\/(127\.0\.0\.1|localhost):53682\//.test(u) || u === cloud.link) await shell.openExternal(u) },
+  async setSettings(p) {
+    const s = stored.settings
+    const before = s.cloudFolder
+    for (const k of ['uploadAfterPlay', 'fetchBeforePlay', 'includeConfig', 'minimizeOnPlay', 'closeToTray', 'openAtLogin', 'updateNotices', 'modOffers', 'startFullscreen', 'playButtons', 'batteries', 'padFullReports', 'askInstall', 'autoUpdateGames', 'sharePlaying', 'gamePass'] as const) if (typeof p[k] === 'boolean') s[k] = p[k]
+    if (p.theme && ['system', 'dark', 'light'].includes(p.theme)) { s.theme = p.theme; nativeTheme.themeSource = p.theme; paintTitleBar() }
+    if (typeof p.keep === 'number') s.keep = Math.min(100, Math.max(1, Math.round(p.keep)))
+    if (typeof p.proton === 'string') s.proton = p.proton
+    if (typeof p.installDir === 'string' && (!p.installDir || path.isAbsolute(p.installDir))) s.installDir = p.installDir
+    if ('profileFrom' in p) s.profileFrom = p.profileFrom
+    if (typeof p.cloudFolder === 'string' && p.cloudFolder.trim()) s.cloudFolder = p.cloudFolder.trim()
+    await saveStored()
+    if ('openAtLogin' in p && !portable) await setLogin(s.openAtLogin)
+    if ('closeToTray' in p) syncTray()
+    if (p.batteries) void batteries.refresh()
+    if ('sharePlaying' in p) void online.present()
+    if ('gamePass' in p && online.has('xbox')) void online.reload('xbox')
+    if (before !== s.cloudFolder && stored.cloud) await useCloud(stored.cloud, true)
+    push()
+  },
+  async cloudConnect(id, method, values) {
+    if (cloud.status === 'connecting') return
+    const back = cloud
+    cancelConnect = false
+    const p = providerById(id)
+    cloud = { status: 'connecting', provider: id, method, folder: stored.settings.cloudFolder, message: `Connecting to ${p?.name ?? 'the cloud'}…` }
+    push()
+    const ui: ConnectUi = {
+      deviceName: stored.device.name, cancelled: () => cancelConnect, fetch: fetchNet, open: (u) => void shell.openExternal(u),
+      status: (message, link) => { if (!cancelConnect) { cloud = { ...cloud, message, link: link ?? cloud.link, prompt: undefined }; push() } },
+      ask: (prompt) => new Promise((ok) => { answer = (v) => { answer = null; cloud = { ...cloud, prompt: undefined, message: 'Checking…' }; push(); ok(v) }; cloud = { ...cloud, prompt }; push() }),
+    }
+    try {
+      const c = await connect(rc, id, method, values, stored.settings.cloudFolder, path.join(dataDir, 'tmp'), ui)
+      // Another PC may have stored its saves here when the launcher was still called Savepoint.
+      if (stored.settings.cloudFolder === DEFAULTS.cloudFolder) {
+        const saves = async (folder: string) => (await openCloud(rc, c, folder).list('', true)).some((f) => f.path.endsWith('.zip'))
+        if (!(await saves(DEFAULTS.cloudFolder)) && (await saves(OLD_NAME).catch(() => false))) stored.settings.cloudFolder = OLD_NAME
+      }
+      const old = stored.cloud
+      stored.cloud = c
+      await saveStored()
+      if (old?.remote) await rc.call('config/delete', { name: old.remote }).catch(() => {})
+      await useCloud(c, true)
+      toast('good', `Connected to ${p!.name}.`)
+      void backupAll(true)
+    } catch (e) {
+      cloud = back.status === 'connecting' ? { status: 'off', folder: stored.settings.cloudFolder } : back
+      push()
+      if (!cancelConnect) throw e
+    }
+  },
+  async cloudAnswer(v) { answer?.(String(v)) },
+  async cloudCancel() { cancelConnect = true; answer?.(''); await rc.stop() },
+  async cloudDisconnect() {
+    const old = stored.cloud
+    stored.cloud = null
+    stored.cloudName = undefined
+    await saveStored()
+    if (old?.remote) await rc.call('config/delete', { name: old.remote }).catch(() => {})
+    await useCloud(null, true)
+  },
+  cloudGuessFolder: (id) => guessFolder(id, env),
+
+  async protonVersions(f, fresh) { const r = await protons!.check(f, fresh); push(); return r },
+  async protonDownload(f, name) {
+    const rel = protons!.releases[f]?.find((r) => r.name === name)
+    if (!rel) throw new Error('That version is no longer offered.')
+    await protons!.download(rel)
+    push()
+    toast('good', `${name} is ready.`)
+  },
+  async protonRemove(id) { await protons!.remove(id); if (stored.settings.proton === id) { stored.settings.proton = 'latest:ge'; await saveStored() } push() },
+  async setSteamTool(id, name) {
+    const g = game(id)
+    const root = await steamRoot(env)
+    const file = root && path.join(root, 'config', 'config.vdf')
+    const text = file && (await readText(file))
+    if (!file || !text) throw new Error('Steam’s settings file was not found.')
+    if ((await linuxProcesses()).some((p) => p.name === 'steam')) throw new Error('Close Steam first. It would undo the change when it closes.')
+    const next = setSteamTool(text, g.steamAppId!, name)
+    if (steamTool(next, g.steamAppId!) !== name) throw new Error('Steam’s settings file has a layout that the launcher doesn’t know, so nothing was changed.')
+    await writeAtomic(`${file}.rgl-backup`, text)
+    await writeAtomic(file, next)
+    await refreshLinux()
+    push()
+  },
+  async parts(id): Promise<PartView[]> {
+    const g = game(id)
+    const choice = g.proton ?? stored.settings.proton
+    const now = choice.startsWith('latest:') ? protons?.builds.filter((b) => b.family === choice.slice(7)).map((b) => b.id) ?? [] : [choice]
+    return (await wantedParts(g)).map(({ part, on }) => ({ id: part.id, name: part.name, from: part.from, on, ready: now.includes(g.partsDone?.[part.id] ?? '-') }))
+  },
+  async setPart(id, part, on) {
+    const g = game(id)
+    const cur = new Set((await wantedParts(g)).filter((x) => x.on).map((x) => x.part.id))
+    if (on) cur.add(part); else cur.delete(part)
+    g.parts = [...cur]
+    await library.save()
+    push()
+  },
+  async installParts(id) {
+    const g = game(id)
+    if (runView) throw new Error('A game is running.')
+    runView = { gameId: id, phase: 'checking', since: Date.now(), note: 'Getting Proton ready' }
+    push()
+    try {
+      const build = await protons!.pick(g.proton ?? stored.settings.proton)
+      const failed = await ensureParts(g, build, (s) => { runView = { ...runView!, note: s }; push() }, true)
+      g.prefix = await prefixRoot(ownPrefix(g))
+      if (failed.length) throw new Error(failed.join(' '))
+      toast('good', 'Prerequisites are installed.')
+    } finally { runView = null; push() }
+  },
+
+  async addInstallers() {
+    const files = await pick({
+      title: 'Choose installers, archives or disc images', properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Installers, archives and disc images', extensions: ['exe', 'msi', 'sh', 'zip', '7z', 'rar', 'iso', 'img', 'tar', 'gz', 'xz', 'bz2', 'zst', 'tgz', 'cab', '001'] }, { name: 'All files', extensions: ['*'] }],
+    })
+    // Leave out the later parts of a split archive; 7-Zip finds them by itself.
+    await installs.add(files.filter((f) => !/\.part0*([2-9]|\d{2,})\.rar$/i.test(f) && !/\.(bin|r\d\d)$/i.test(f)).filter((f) => ARCHIVE.test(f) || /\.(exe|msi|sh)$/i.test(f)))
+  },
+  changeInstaller: (id, p) => installs.change(id, p),
+  async startInstalls(p) { void installs.start(p) },
+  async skipInstall(id) { installs.skip(id) },
+  async pickInstalled(id, file) { await installs.pick(id, file); void fetchCovers() },
+  async pickInstalledDir(id) {
+    const i = installs.items.find((x) => x.id === id)
+    const at = i?.prefix && (await prefixRoot(i.prefix))
+    const d = (await pick({ title: 'Choose the folder the game was installed to', defaultPath: at ? path.join(at, 'drive_c') : undefined, properties: ['openDirectory', 'showHiddenFiles'] }))[0]
+    if (d) await installs.pickDir(id, d)
+  },
+  async finishInstalls() { installs.finish() },
+
+  async modAnswer(gameId, mod, a) {
+    modsAsked.add(`${gameId} ${mod}`)
+    if (a === 'never') { stored.settings.modsMuted = [...new Set([...stored.settings.modsMuted, mod])]; await saveStored() }
+    push()
+    if (a === 'yes') await handlers.modInstall(gameId, mod)
+  },
+  async modInstall(gameId, mod) {
+    if (runView?.gameId === gameId) throw new Error('Close the game first.')
+    modsAsked.add(`${gameId} ${mod}`)
+    const v = mods.views([]).find((m) => m.gameId === gameId && m.id === mod)
+    await mods.install(gameId, mod)
+    toast('good', `${v?.name ?? 'The mod'} is installed.`)
+  },
+  async modRemove(gameId) { if (runView?.gameId === gameId) throw new Error('Close the game first.'); await mods.remove(gameId); toast('good', 'The mod is removed.') },
+  async modAskAgain(mod) {
+    stored.settings.modsMuted = stored.settings.modsMuted.filter((m) => m !== mod)
+    for (const k of modsAsked) if (k.endsWith(` ${mod}`)) modsAsked.delete(k)
+    await saveStored()
+    push()
+  },
+  async fullscreen(on) { win?.setFullScreen(!!on); push() },
+  async batteryReport(list) {
+    batteries.report((Array.isArray(list) ? list : []).slice(0, 8).map((b) => ({ id: String(b.id).slice(0, 80), name: String(b.name).slice(0, 80), kind: b.kind === 'pc' ? 'pc' : 'controller', percent: Math.min(100, Math.max(0, Math.round(Number(b.percent) || 0))), rough: b.rough || undefined, charging: b.charging || undefined })))
+  },
+  async batteryRefresh() { await batteries.refresh() },
+  signIn: (id, v) => online.signIn(id, v),
+  signOut: (id) => online.signOut(id),
+  refreshAccounts: () => online.refresh(),
+  installPlan: (id, c) => online.plan(id, c),
+  install: (id, c) => online.install(id, c),
+  openElsewhere: (id) => online.openElsewhere(id),
+  getHelper: (id) => online.getHelper(id),
+  refreshGame: (id, kind) => online.refreshGame(id, kind),
+  async uninstall(id, anyway) {
+    if (runView?.gameId === id) throw new Error('Close the game first.')
+    // Some games keep their saves in their own folder, so these are put somewhere safe first.
+    if (!anyway) await engine.backup(engineGame(game(id)), 'manual').catch((e) => { throw new Error(`Its saves couldn’t be backed up, so nothing was deleted. ${errorText(e)}`) })
+    return online.uninstall(id)
+  },
+  download: (id, what) => online.downloads.act(id, what),
+  trophies: (id, fresh) => online.trophyList(id, !!fresh),
+  profile: () => online.profile(),
+  async quit() { void quitWhenIdle() },
+  async shade(on) { shaded = !!on; paintTitleBar() },
+  async updateCheck() { await updater.check(true) },
+  async updateCancel() { updater.cancel() },
+  async updateAnswer(a) {
+    if (a === 'yes') return updater.install()
+    updater.later()
+    if (a === 'never') { stored.settings.updateNotices = false; await saveStored(); toast('info', 'You won’t be asked about new versions. Settings, App turns this back on.'); push() }
+  },
+  async copyText(t) { clipboard.writeText(String(t).slice(0, 2000)) },
+}
+
+// ---------------------------------------------------------------- window, tray, start and end
+
+/** The window's buttons lie on the page's own background; only their signs have a color. */
+const SIGNS = { dark: { on: '#b4c5d6', shaded: '#4d5a68' }, light: { on: '#3b566c', shaded: '#2b3f50' } }
+const BACK = { dark: '#03060b', light: '#edf7ff' }
+const BAR_HEIGHT = 52
+let shaded = false
+const look = () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light')
+const overlay = () => ({ color: '#00000000', symbolColor: SIGNS[look()][shaded ? 'shaded' : 'on'], height: BAR_HEIGHT })
+const paintTitleBar = () => { try { win?.setTitleBarOverlay(overlay()) } catch { /* window without overlay */ } }
+
+/** The window opens where it was closed, unless that screen is gone. */
+function lastPlace() {
+  const w = stored.window
+  if (!w || !screen.getAllDisplays().some(({ workArea: a }) => w.x + w.width > a.x + 80 && w.x < a.x + a.width - 80 && w.y >= a.y - 10 && w.y < a.y + a.height - 80)) return {}
+  return { x: w.x, y: w.y, width: w.width, height: w.height }
+}
+let placeTimer: NodeJS.Timeout | undefined
+function rememberPlace() {
+  clearTimeout(placeTimer)
+  placeTimer = setTimeout(() => {
+    if (!win || win.isMinimized() || !win.isVisible() || win.isFullScreen()) return
+    stored.window = { ...win.getNormalBounds(), max: win.isMaximized() }
+    void saveStored()
+  }, 600)
+}
+
+function createWindow() {
+  const big = stored.settings.startFullscreen || process.argv.includes('--fullscreen')
+  win = new BrowserWindow({
+    width: 1240, height: 800, ...lastPlace(), minWidth: 860, minHeight: 560, show: false, backgroundColor: BACK[look()], fullscreen: big && stored.setupDone, title: 'Reborn Game Launcher', icon: iconPath(),
+    titleBarStyle: 'hidden', titleBarOverlay: overlay(),
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
+  })
+  win.once('ready-to-show', () => {
+    if (!process.argv.includes('--hidden')) { if (stored.window?.max) win?.maximize(); win?.show() }
+    // After an update: tells the helper window that it can close.
+    void there(workDir(appDir)).then((x) => { if (x) return raw.writeFile(path.join(workDir(appDir), 'started'), '') }).catch(() => {})
+  })
+  for (const e of ['show', 'restore', 'enter-full-screen'] as const) win.on(e as 'show', () => void batteries.refresh())
+  win.on('enter-full-screen', push)
+  win.on('leave-full-screen', () => { paintTitleBar(); push() })
+  win.on('resize', rememberPlace)
+  win.on('move', rememberPlace)
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (e) => e.preventDefault())
+  win.on('close', (e) => {
+    if (quitting) return
+    if (updater.view.status === 'restarting') { e.preventDefault(); return } // the update closes the window itself
+    updater.cancel()
+    if (stored.settings.closeToTray || runView || bulk || installs.busy || online.downloads.busy) { e.preventDefault(); win?.hide(); syncTray(true) }
+  })
+  win.on('closed', () => { win = null })
+  sentGames = sentFriends = ''
+  void win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'))
+}
+/** Box scans are larger than any cover on screen. */
+function smallCover(b: Buffer): Buffer | null {
+  const i = nativeImage.createFromBuffer(b), { width, height } = i.getSize()
+  if (!width || !height) return null
+  const k = Math.min(1, 720 / height, 720 / width)
+  return (k < 1 ? i.resize({ width: Math.round(width * k), height: Math.round(height * k), quality: 'best' }) : i).toJPEG(86)
+}
+const iconPath = () => path.join(__dirname, '..', 'renderer', 'icon.png')
+function show() { if (!win) createWindow(); else { if (win.isMinimized()) win.restore(); win.show(); win.focus() } }
+
+function syncTray(need = false) {
+  const want = need || stored.settings.closeToTray
+  if (want && !tray) {
+    tray = new Tray(nativeImage.createFromPath(iconPath()).resize({ width: 22, height: 22 }))
+    tray.setToolTip('Reborn Game Launcher')
+    tray.on('click', show)
+    tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Reborn Game Launcher', click: show }, { type: 'separator' }, { label: 'Quit', click: () => void quitWhenIdle() }]))
+  } else if (!want && tray) { tray.destroy(); tray = null }
+}
+
+/** Finishes uploads before closing, so a save is never cut off halfway. */
+async function quitWhenIdle() {
+  quitting = true
+  win?.hide()
+  await Promise.race([Promise.all([engine?.idle(), online?.stop()]), new Promise((r) => setTimeout(r, 120_000))])
+  await rc?.stop()
+  app.exit(0)
+}
+
+async function setLogin(on: boolean) {
+  if (!LINUX) return app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] })
+  const f = path.join(env.xdgConfig, 'autostart', 'reborn-game-launcher.desktop')
+  if (!on) return fs.rm(f, { force: true })
+  await writeAtomic(f, `[Desktop Entry]\nType=Application\nName=Reborn Game Launcher\nExec="${process.env.APPIMAGE || process.execPath}" --hidden\nTerminal=false\n`)
+}
+
+/** The key that encrypts cloud sign-ins, itself protected by Windows or the Linux keyring. */
+async function secret(): Promise<string> {
+  const f = path.join(pcDir, 'key.bin')
+  const raw = await fs.readFile(f).catch(() => null)
+  const can = safeStorage.isEncryptionAvailable()
+  if (raw) {
+    try { return raw[0] === 1 ? safeStorage.decryptString(raw.subarray(1)) : raw.subarray(1).toString('utf8') } catch {
+      // The keyring was reset: the old sign-in can't be read any more.
+      await fs.rm(path.join(pcDir, 'rclone.conf'), { force: true })
+      stored.cloud = null
+    }
+  }
+  const key = randomBytes(32).toString('hex')
+  await writeAtomic(f, can ? Buffer.concat([Buffer.from([1]), safeStorage.encryptString(key)]) : Buffer.concat([Buffer.from([0]), Buffer.from(key)]))
+  await fs.chmod(f, 0o600).catch(() => {})
+  return key
+}
+
+/** Says how an update went, and removes what is left of it. */
+async function afterUpdate() {
+  const from = process.argv.find((a) => a.startsWith('--updated-from='))?.slice('--updated-from='.length)
+  do await new Promise((r) => setTimeout(r, 1200)); while (win?.webContents.isLoading())
+  if (from) toast('good', `Reborn Game Launcher is now version ${app.getVersion()}.`)
+  if (process.argv.includes('--update-failed')) toast('bad', `The update could not be put in place, so this is still version ${app.getVersion()}. Try again later.`)
+  if (portable && stored.setupDone && !stored.cloud && stored.cloudName) toast('info', `Connect ${stored.cloudName} on this PC too, so your saves come along. The bell at the top takes you there.`)
+  if (DEV) return
+  if (from && !LINUX && !portable) {
+    // Windows' list of installed apps still shows the version that the setup wrote there.
+    const root = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall'
+    const mine = Object.values(await env.reg(root)).find((k) => k.values.uninstallstring?.toLowerCase().includes(appDir.toLowerCase()))
+    if (mine) for (const [name, value] of [['DisplayVersion', app.getVersion()], ['DisplayName', `Reborn Game Launcher ${app.getVersion()}`]]) await run('reg.exe', ['add', mine.path, '/v', name!, '/t', 'REG_SZ', '/d', value!, '/f']).catch(() => {})
+  }
+  await updater.tidy()
+}
+
+async function main() {
+  await app.whenReady()
+  Menu.setApplicationMenu(null)
+  await fs.mkdir(dataDir, { recursive: true })
+  await fs.rm(path.join(dataDir, 'tmp'), { recursive: true, force: true }).catch(() => {})
+  const j: Partial<Stored> = { ...(await readJson<Partial<Stored>>(path.join(dataDir, 'settings.json'))), ...(portable && (await readJson<Partial<Stored>>(path.join(pcDir, 'pc.json')))) }
+  stored = {
+    settings: { ...DEFAULTS, ...j?.settings }, setupDone: j?.setupDone ?? false, cloud: j?.cloud ?? null, lastSync: j?.lastSync, window: j?.window, cloudName: j?.cloudName,
+    device: j?.device ?? { id: randomBytes(3).toString('hex'), name: (process.env.RGL_DEVICE || os.hostname() || 'This PC') + (portable ? ' (portable)' : '') },
+  }
+  if (tookOver) {
+    // Nothing is in the cloud yet, so the folder there can have the new name too.
+    if (!stored.cloud && stored.settings.cloudFolder === OLD_NAME) stored.settings.cloudFolder = DEFAULTS.cloudFolder
+    // The entry that starts the launcher at sign-in still names the old program.
+    if (LINUX) await fs.rm(path.join(realEnv(app.getPath('documents')).xdgConfig, 'autostart', 'savepoint.desktop'), { force: true })
+  }
+  // The look from version 1.0.0 on is made for dark. Who picks another one afterwards keeps it.
+  if ((j?.look ?? 0) < 2 && stored.settings.theme === 'system') stored.settings.theme = 'dark'
+  stored.look = 2
+  nativeTheme.themeSource = stored.settings.theme
+  batteries = new Batteries({ linux: LINUX, koffi: tool('koffi', 'koffi.node').replace(/\.node\.exe$/, '.node'), changed: push, wanted: () => stored.settings.batteries && !!win?.isVisible() && !win.isMinimized() })
+  // Controllers are the only devices the page may read, and only to show their battery.
+  webSession.defaultSession.setDevicePermissionHandler((d) => d.deviceType === 'hid' && !!padModel((d.device as any).vendorId, (d.device as any).productId))
+  env = realEnv(app.getPath('documents'))
+  if (tookOver && stored.settings.openAtLogin) await setLogin(true).catch(() => {})
+  const key = await secret()
+  rc = new Rclone(process.env.RGL_RCLONE || tool('rclone', 'rclone'), path.join(pcDir, 'rclone.conf'), key)
+  await saveStored()
+  library = new Library(dataDir, env)
+  await library.load()
+  db = new SaveDatabase(dataDir, path.join(__dirname, 'manifest-worker.cjs'), fetchNet, process.env.RGL_MANIFEST_URL)
+  await db.load()
+  engine = new SaveEngine({ dir: dataDir, pcDir, env, device: stored.device, lookup: (g) => (g.spots ? null : db.find(g)), keep: () => stored.settings.keep, includeConfig: () => stored.settings.includeConfig, changed: push })
+  await engine.init()
+  covers = new Covers(path.join(dataDir, 'covers'), fetchNet, (g) => db.find(engineGame(g))?.steam, async (g) => (g.source === 'gog' ? online.gog.art(g.sourceId) : { hero: g.heroUrl }), smallCover)
+  pictures = new WebPictures(path.join(dataDir, 'art', 'web'), fetchNet)
+  emus = new Emulators({ dir: dataDir, env, library, fetch: fetchNet })
+  boxArt = new BoxArt({
+    dir: path.join(dataDir, 'art'), fetch: fetchNet, shrink: smallCover,
+    // Games that also came out on Steam have a cover there. The older consoles have their own.
+    async other(g, title) {
+      const steam = ['switch', 'ps4', 'ps3', 'xbox360', 'vita', 'wiiu', '3ds'].includes(g.system) ? db.find({ title, source: 'manual', sourceId: '' })?.steam : undefined
+      const r = steam ? await fetchNet(`https://shared.steamstatic.com/store_item_assets/steam/apps/${steam}/library_600x900.jpg`).catch(() => null) : null
+      if (r?.ok) return Buffer.from(await r.arrayBuffer())
+      const icon = ['ps4', 'vita'].includes(g.system) ? path.join(path.dirname(g.rom), 'sce_sys', 'icon0.png') : g.system === 'ps3' ? path.join(path.dirname(path.dirname(g.rom)), 'ICON0.PNG') : ''
+      return icon ? fs.readFile(icon).catch(() => null) : null
+    },
+  })
+  await boxArt.init()
+  if (LINUX) {
+    const steam = async () => { const root = await steamRoot(env); return { root, libraries: root ? await steamLibraries(root) : [] } }
+    protons = new Protons(dataDir, env, fetchNet, steam, (n, s) => { if (s === null) delete downloads[n]; else downloads[n] = s; if (runView && s !== null) runView = { ...runView, note: `Downloading ${n}: ${Math.round(s * 100)}%` }; push() })
+    await protons.init()
+    partInstaller = new PartInstaller(dataDir, protons, fetchNet)
+  }
+  const seven = new SevenZip(process.env.RGL_7Z || tool('7zip', LINUX ? '7zz' : '7z'))
+  online = new Online({
+    dir: dataDir, pcDir, env, library, seven, secret: key, device: stored.device, fetch: fetchNet, tool, worker: path.join(__dirname, 'hash-worker.cjs'), wasm: path.join(__dirname, 'rahash.wasm'),
+    pageFetch: (partition) => { const s = webSession.fromPartition(partition); s.setUserAgent(plainAgent(s.getUserAgent())); return (url, init) => s.fetch(url, init as RequestInit) as unknown as Promise<Response> },
+    ask: (p) => askSignIn(win, p), forget: forgetSignIn, keep: keepSignIn, openUrl: (u) => shell.openExternal(u), shared: LINUX ? sharedPrefixes : undefined, settings: () => stored.settings, saveSettings: saveStored, defaultFolder: gamesDir(),
+    visible: () => !!win?.isVisible() && !win.isMinimized(), changed: push, rescan,
+    // While setting up, the rows on the page say the same, and a notice would lie over the buttons.
+    toast: (kind, text) => { if (stored.setupDone || kind === 'bad') toast(kind, text) },
+    arrived(g) { void fetchCovers(); void refreshLinux().then(push); void mods.match([...library.games.values()].filter((x) => !x.emu && !x.missing)).catch(() => {}); void engine.refreshAll().catch(() => {}); push(); void g },
+  })
+  await online.init()
+  const releases = new Releases(fetchNet)
+  mods = new Mods({ dir: dataDir, pcDir, env, seven, releases, fetch: fetchNet, changed: push })
+  await mods.init()
+  const kind: Kind = LINUX ? (process.env.APPIMAGE ? 'appimage' : 'folder') : 'windows'
+  updater = new Updater({
+    current: app.getVersion(), kind, portable, dir: dataDir, appDir, exe: process.execPath, releases, seven, changed: push, quit: quitWhenIdle, open: (u) => void shell.openExternal(u),
+    look: () => ({ bounds: win?.getBounds(), dark: nativeTheme.shouldUseDarkColors }),
+  })
+  installs = new Installs({
+    env, dir: dataDir, seven, protons, game: (id) => library.games.get(id), defaultProton: () => stored.settings.proton, changed: push,
+    async add({ title, dir, exe: file, prefix, proton }) {
+      const [id] = await library.addPicks([{ title, dir, exe: file }])
+      const g = game(id!)
+      if (prefix) g.winePrefix = prefix
+      if (proton) g.proton = proton
+      await refreshLinux()
+      await library.save()
+      return id!
+    },
+  })
+
+  protocol.handle('art', async (req) => {
+    const u = new URL(req.url)
+    if (u.hostname === 'web') { const p = await pictures.get(decodeURIComponent(u.pathname.slice(1))); return p ? new Response(new Uint8Array(p.data), { headers: { 'Content-Type': p.type, 'Cache-Control': 'max-age=86400' } }) : new Response('', { status: 404 }) }
+    const kind = u.hostname === 'hero' ? 'hero' : 'cover'
+    const id = decodeURIComponent(u.pathname.slice(1))
+    const g = library.games.get(id)
+    let data = g ? await fs.readFile(covers.file(id, kind)).catch(() => null) : null
+    // Box art of emulator games is fetched the first time their cover comes on screen.
+    if (!data && g?.emu && kind === 'cover' && (await boxArt.get(id, g.customTitle ? { ...g.emu, name: g.customTitle, tags: undefined } : g.emu, g.customTitle || g.title, covers.file(id, kind)))) data = await fs.readFile(covers.file(id, kind)).catch(() => null)
+    // Games that aren't installed get theirs the same way, or a large account would load a thousand pictures at once.
+    if (!data && g?.owned && g.missing && (await covers.ensure(g, [kind]).catch(() => false))) { data = await fs.readFile(covers.file(id, kind)).catch(() => null); void library.save(); if (kind === 'hero') push() }
+    return data ? new Response(new Uint8Array(data), { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=31536000' } }) : new Response('', { status: 404 })
+  })
+  for (const m of METHODS) {
+    ipcMain.handle(`api:${m}`, async (e, ...args) => {
+      if (e.senderFrame !== win?.webContents.mainFrame) return { error: 'Not allowed.' }
+      try { return { value: await (handlers[m] as (...a: unknown[]) => unknown)(...args) } } catch (x) { return { error: errorText(x) } }
+    })
+  }
+  createWindow()
+  batteries.start()
+  syncTray()
+  nativeTheme.on('updated', paintTitleBar)
+  app.on('second-instance', show)
+  app.on('activate', show)
+  app.on('window-all-closed', () => { if (!tray) void quitWhenIdle() })
+  app.on('before-quit', (e) => { if (!quitting) { e.preventDefault(); void quitWhenIdle() } })
+
+  void afterUpdate()
+  await emus.init().catch(() => {})
+  await refreshLinux()
+  const connected = stored.cloud ? useCloud(stored.cloud, false) : undefined
+  push()
+  if (stored.settings.updateNotices && (!DEV || process.env.RGL_UPDATE_TEST)) void updater.watch()
+  await mods.refreshList().catch(() => {})
+  if (stored.setupDone) await rescan()
+  online.start()
+  await updateSaveData()
+  if (protons && stored.settings.proton.startsWith('latest:') && protons.builds.some((b) => b.family === stored.settings.proton.slice(7))) void protons.updateLatest(stored.settings.proton.slice(7)).then((b) => b && push(), () => {})
+  if (stored.cloud) {
+    await connected
+    // Catches games that were played without the launcher.
+    if (cloud.status === 'ready' && stored.settings.uploadAfterPlay) await backupAll(true)
+  }
+}
+
+main().catch((e) => { dialog.showErrorBox('Reborn Game Launcher could not start', errorText(e)); app.exit(1) })

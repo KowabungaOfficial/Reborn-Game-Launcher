@@ -1,0 +1,227 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { GameView } from '../../shared/types'
+import { api, byText, fromKey, fromName, played, sourceName, sourcesOf, useTick, useUi, useWindow, type Have } from '../lib'
+import { steer, useGamepad, type Brand, type Press } from '../gamepad'
+import { Batteries } from '../parts/Batteries'
+import { downloadOf, DownloadList, Meter, progressLine, shortLine } from '../parts/downloads'
+import { Avatar, Friends, useMe } from '../parts/people'
+import { Cover, Icon, saveLine } from '../parts/bits'
+import { GamePage } from './Game'
+import { Profile } from './Profile'
+
+type Tab = 'all' | 'favorites' | 'most' | 'recent'
+const TABS: { id: Tab; label: string; by: string; way: 'up' | 'down' }[] = [{ id: 'all', label: 'All', by: 'Name', way: 'up' }, { id: 'favorites', label: 'Favorites', by: 'Name', way: 'up' }, { id: 'most', label: 'Most played', by: 'Time played', way: 'down' }, { id: 'recent', label: 'Recently played', by: 'Last played', way: 'down' }]
+const LETTERS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#']
+const letterOf = (t: string) => { const c = t.normalize('NFD')[0]?.toUpperCase() ?? '#'; return /[A-Z]/.test(c) ? c : '#' }
+/** The launcher's order, so that numbers come last like on the strip of letters. */
+const byName = (a: GameView, b: GameView) => Number(letterOf(a.title) === '#') - Number(letterOf(b.title) === '#') || byText(a.title, b.title)
+type Layer = 'details' | 'options' | 'search' | 'filter' | 'menu' | 'show' | 'friends' | 'downloads' | 'profile'
+
+/** The view for a TV, a handheld or a controller. */
+export function Big() {
+  const { s, play, fail, go } = useUi()
+  const [tab, setTab] = useState<Tab>('all')
+  const [from, setFrom] = useState('all')
+  const [have, setHave] = useState<Have>('all')
+  const me = useMe()
+  const [query, setQuery] = useState('')
+  const [sel, setSel] = useState<string>()
+  const [layer, setLayer] = useState<Layer>()
+  /** The dropdown above the covers is chosen instead of a game. */
+  const [head, setHead] = useState(false)
+  const drop = useRef<HTMLButtonElement>(null)
+  const root = useRef<HTMLDivElement>(null)
+  const layerRef = useRef<HTMLDivElement>(null)
+  const column = useRef<number>(undefined)
+  useTick(20_000)
+  const quiet = useIdlePointer()
+
+  const here = s.games.filter((g) => !g.missing && !g.hidden)
+  const games = useMemo(() => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+    const list = here.filter((g) => (have === 'all' || g.away === (have === 'away')) && (from === 'all' || fromKey(g) === from) && (tab === 'favorites' ? g.favorite : tab === 'most' ? g.minutes > 0 : tab === 'recent' ? !!g.lastPlayed : true) && words.every((w) => g.title.toLowerCase().includes(w)))
+    return list.sort(tab === 'most' ? (a, b) => b.minutes - a.minutes || byName(a, b) : tab === 'recent' ? (a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0) || byName(a, b) : byName)
+  }, [s.games, tab, from, query, have])
+  const at = Math.max(0, games.findIndex((g) => g.id === sel)), g = games[at] as GameView | undefined
+  const now = TABS.find((t) => t.id === tab)!
+  const ul = useRef<HTMLUListElement>(null), part = useWindow(ul, games.length, at)
+  const letters = now.by === 'Name' ? new Set(games.map((x) => letterOf(x.title))) : null
+
+  const tile = () => root.current?.querySelector<HTMLElement>('.big-grid [data-chosen]')
+  useLayoutEffect(() => { tile()?.scrollIntoView({ block: 'center', behavior: 'smooth' }) }, [g?.id, tab, games.length])
+  useEffect(() => { if (layer) (layerRef.current?.querySelector<HTMLElement>('[data-first]') ?? layerRef.current?.querySelector<HTMLElement>('.primary:not(:disabled), button:not(:disabled)'))?.focus({ focusVisible: true } as FocusOptions); else if (head) drop.current?.focus({ focusVisible: true } as FocusOptions); else tile()?.focus({ preventScroll: true }) }, [layer, head])
+
+  // Scrolling far away takes the focused cover out of the page.
+  useEffect(() => { if (!layer && !head && document.activeElement === document.body) tile()?.focus({ preventScroll: true }) }, [part.from, part.to, g?.id])
+
+  const move = (d: number) => { const n = games[Math.max(0, Math.min(games.length - 1, at + d))]; if (n) setSel(n.id) }
+  const cols = () => { const all = [...(root.current?.querySelectorAll('.big-grid > li') ?? [])], top = all[0]?.getBoundingClientRect().top ?? 0, n = all.findIndex((x) => x.getBoundingClientRect().top > top + 5); return n < 0 ? all.length || 1 : n }
+  const turn = (d: number) => { setTab(TABS[(TABS.findIndex((t) => t.id === tab) + d + TABS.length) % TABS.length]!.id); setSel(undefined) }
+  const toLetter = (l: string) => { const n = games.find((x) => letterOf(x.title) === l); if (n) setSel(n.id) }
+  const hop = (d: number) => {
+    if (!letters || !g) return move(d * cols() * 3)
+    const have = LETTERS.filter((l) => letters.has(l)), n = have[have.indexOf(letterOf(g.title)) + d]
+    if (n) toLetter(n); else setSel(games[d < 0 ? 0 : games.length - 1]!.id)
+  }
+
+  const press = (p: Press) => {
+    const dialog = document.querySelector('dialog[open]')
+    if (dialog) return steer(dialog, p, () => dialog.dispatchEvent(new Event('cancel', { cancelable: true })))
+    if (layer && layerRef.current) {
+      if (layer === 'search') { if (p === 'x') return setQuery((q) => q.slice(0, -1)); if (p === 'y') return setQuery((q) => (q ? `${q} ` : q)); if (p === 'start') return setLayer(undefined) }
+      if (layer === 'details' && p === 'x' && g) return play(g.id)
+      return steer(layerRef.current, p, () => setLayer(undefined))
+    }
+    if (head) {
+      if (p === 'a' || p === 'x') return setLayer('show')
+      if (p === 'left' || p === 'right') return turn(p === 'left' ? -1 : 1)
+      if (p === 'up') return
+      setHead(false)
+      if (p === 'down' || p === 'b') return
+    }
+    if (p === 'up' || p === 'down') {
+      // The column is kept, also across a last row that is shorter.
+      const c = cols(), row = Math.floor(at / c), to = row + (p === 'up' ? -1 : 1), col = column.current ?? at % c
+      if (to < 0 || !games.length) return setHead(true)
+      if (to > Math.floor((games.length - 1) / c)) return
+      setSel(games[Math.min(games.length - 1, to * c + col)]!.id)
+      column.current = col
+      return
+    }
+    column.current = undefined
+    if (p === 'left' || p === 'right') move(p === 'left' ? -1 : 1)
+    else if (p === 'lb' || p === 'rb') turn(p === 'lb' ? -1 : 1)
+    else if (p === 'lt' || p === 'rt') hop(p === 'lt' ? -1 : 1)
+    else if (p === 'x') { if (g && (!s.run || g.away)) play(g.id) }
+    else if (p === 'a') { if (g) setLayer('details') }
+    else if (p === 'start') { if (g) setLayer('options') }
+    else if (p === 'y') setLayer('search')
+    else if (p === 'r3') setLayer('filter')
+    else if (p === 'back') setLayer('menu')
+    else if (p === 'b') { if (query) setQuery(''); else if (from !== 'all') setFrom('all'); else if (have !== 'all') setHave('all'); else setLayer('menu') }
+  }
+  const brand = useGamepad(true, press)
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]') || e.ctrlKey || e.altKey || e.metaKey) return
+      const typing = e.target instanceof HTMLInputElement
+      if (layer) {
+        if (e.key === 'Escape') { e.preventDefault(); setLayer(undefined) } else if (!typing && e.key.startsWith('Arrow') && layerRef.current && !(e.target as HTMLElement).matches('[role=combobox]')) { e.preventDefault(); press(e.key.slice(5).toLowerCase() as Press) }
+        return
+      }
+      const key = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'x', i: 'a', o: 'start', s: 'y', f: 'r3', q: 'lb', e: 'rb', PageUp: 'lt', PageDown: 'rt', Escape: 'b' }[e.key.length === 1 ? e.key.toLowerCase() : e.key] as Press | undefined
+      if (key) { e.preventDefault(); press(key) }
+    }
+    addEventListener('keydown', h)
+    return () => removeEventListener('keydown', h)
+  })
+
+  const leave = (then?: () => void) => { void api.fullscreen(false).catch(fail); then?.() }
+  const show = (id: string) => { setQuery(''); setFrom('all'); setHave('all'); setSel(id); setLayer('details') }
+  const update = (p: Parameters<typeof api.updateGame>[1]) => { if (g) void api.updateGame(g.id, p).catch(fail); setLayer(undefined) }
+  const hint = (p: Press, label: string) => <button className="hint" tabIndex={-1} onClick={() => press(p)}><Glyph p={p} brand={brand} />{label}</button>
+  const waiting = s.games.filter((x) => x.save.state === 'conflict').length + (s.update.status === 'available' ? 1 : 0)
+
+  return (
+    <div className={`tv${quiet ? ' quiet' : ''}`} ref={root}>
+      <Backdrop g={g} />
+      <header className="big-bar">
+        <button className="big-me" tabIndex={-1} aria-label={`${me.name}, ${me.line}. Friends`} onClick={() => setLayer('friends')}><Avatar name={me.name} src={me.avatar} state={me.state} /><span><b>{me.name}</b><small className={me.playing ? 'good' : ''}>{me.line}</small></span></button>
+        <Clock />
+        <div className="big-end"><Batteries big /><button className="tool" tabIndex={-1} aria-label={waiting ? `Menu, ${waiting} waiting` : 'Menu'} onClick={() => setLayer('menu')}><Icon name="more" />{!!waiting && <span className="badge">{waiting}</span>}</button></div>
+      </header>
+
+      <main className="big-main" aria-hidden={!!layer && layer !== 'search'}>
+        <h1>Library <span>({games.length})</span><i />{query ? <em>Search: {query}</em> : <em>Sorting: {now.by} <Icon name={now.way} /></em>}<i /><button ref={drop} className="drop" tabIndex={-1} aria-haspopup="menu" aria-expanded={layer === 'show'} aria-label={`Show: ${now.label}`} onClick={() => { setHead(true); setLayer('show') }}>{now.label}<Icon name="down" /></button>{from !== 'all' && <em>From: {sourceName(from)}</em>}{have !== 'all' && <em>{have === 'here' ? 'Installed' : 'Not installed'}</em>}</h1>
+        {games.length ? <ul className="big-grid grid windowed" ref={ul} style={part.style}>{games.slice(part.from, part.to).map((x) => (
+          <li key={x.id} className={x.away ? 'tile away' : 'tile'}><div className="frame">
+            <button className="tile-open" data-chosen={(x.id === g?.id) || undefined} data-dim={head || undefined} aria-pressed={x.id === g?.id} aria-label={`${x.title}, ${played(x.minutes, x.lastPlayed)}`} tabIndex={x.id === g?.id ? 0 : -1} onClick={() => { setHead(false); if (x.id === g?.id) setLayer('details'); else setSel(x.id) }} onDoubleClick={() => play(x.id)}><Cover g={x} />{downloadOf(s.downloads, x.id) && <span className="tile-meter"><Meter d={downloadOf(s.downloads, x.id)!} /></span>}</button>
+          </div><p className="tile-line"><Icon name={downloadOf(s.downloads, x.id) || (x.away && !x.minutes) ? 'download' : 'clock'} /><span>{s.run?.gameId === x.id ? 'Running' : downloadOf(s.downloads, x.id) ? shortLine(downloadOf(s.downloads, x.id)!) : x.away && !x.minutes ? 'Not installed' : played(x.minutes, x.lastPlayed)}</span><span className="flags">{['conflict', 'error'].includes(x.save.state) && <span className={saveLine(x.save, true).tone}><Icon name="alert" /></span>}{x.favorite && <Icon name="star" fill />}</span></p></li>
+        ))}</ul> : <p className="big-none">{query ? `Nothing matches “${query}”.` : tab === 'favorites' ? 'No favorites yet. Open a game’s options to add one.' : 'Nothing here yet.'}</p>}
+        {letters && <nav className="letters" aria-label="Letters">{LETTERS.map((l) => <button key={l} tabIndex={-1} disabled={!letters.has(l)} aria-current={!!g && letterOf(g.title) === l || undefined} onClick={() => toLetter(l)}>{l}</button>)}</nav>}
+      </main>
+
+      <footer className="big-hints">
+        {head && !layer ? <>{hint(brand ? 'a' : 'x', 'Open')}{hint('b', 'Back')}<span className="grow" /><span className="hint"><Glyph p="lb" brand={brand} /><Glyph p="rb" brand={brand} />Switch list</span></>
+          : !layer || layer === 'search' && !brand ? <>{g && (!s.run || g.away) && !g.needs && !downloadOf(s.downloads, g.id) && hint('x', g.away ? 'Download' : g.needsExe ? 'Choose the program' : 'Play')}{g && hint('a', 'Details')}{g && hint('start', 'Game options')}{hint('y', 'Search')}{hint('r3', 'Filter')}<span className="grow" /><span className="hint"><Glyph p="lb" brand={brand} /><Glyph p="rb" brand={brand} />Switch list</span></>
+          : <>{brand && <span className="hint"><Glyph p="a" brand={brand} />{layer === 'search' ? 'Type' : 'Select'}</span>}{layer === 'search' && brand && <><span className="hint"><Glyph p="x" brand={brand} />Delete</span><span className="hint"><Glyph p="y" brand={brand} />Space</span></>}{layer === 'details' && g && (!s.run || g.away) && !g.needs && !downloadOf(s.downloads, g.id) && <button className="hint" tabIndex={-1} onClick={() => play(g.id)}><Glyph p="x" brand={brand} />{g.away ? 'Download' : 'Play'}</button>}<button className="hint" tabIndex={-1} onClick={() => setLayer(undefined)}><Glyph p="b" brand={brand} />{layer === 'search' ? 'Done' : 'Back'}</button></>}
+      </footer>
+
+      {layer && <div className={`big-layer ${layer}`} ref={layerRef} onPointerDown={(e) => { if (e.target === e.currentTarget) setLayer(undefined) }}>
+        {layer === 'show' && <div className="big-drop" role="menu" aria-label="Show" style={{ left: drop.current?.getBoundingClientRect().left, top: drop.current?.getBoundingClientRect().bottom }}>{TABS.map((t) => <button key={t.id} role="menuitemradio" aria-checked={t.id === tab} data-first={t.id === tab || undefined} onClick={() => { setTab(t.id); setSel(undefined); setHead(false); setLayer(undefined) }}>{t.label}{t.id === tab && <Icon name="check" />}</button>)}</div>}
+        {layer === 'details' && g && <div className="big-details"><GamePage id={g.id} key={g.id} /></div>}
+        {layer === 'options' && g && <div className="big-panel"><h2>{g.title}</h2><p className="faint">{played(g.minutes, g.lastPlayed)}, {fromName(g)}</p>
+          {g.away ? <button disabled={!!g.needs || !!downloadOf(s.downloads, g.id)} onClick={() => { setLayer(undefined); play(g.id) }}><Icon name="download" />{g.needs ? `Needs ${g.needs}` : 'Download'}</button> : <button disabled={!!s.run} onClick={() => { setLayer(undefined); play(g.id) }}><Icon name="play" />Play</button>}
+          <button onClick={() => update({ favorite: !g.favorite })}><Icon name="star" fill={g.favorite} />{g.favorite ? 'Remove from favorites' : 'Add to favorites'}</button>
+          {!g.away && <button onClick={() => { setLayer(undefined); void api.backup(g.id).catch(fail) }}><Icon name="cloud" />Back up its save now</button>}
+          <button onClick={() => setLayer('details')}><Icon name="info" />{g.away ? 'More about it' : 'Achievements, saves and options'}</button>
+          <button onClick={() => update({ hidden: true })}><Icon name="close" />Hide from the library</button></div>}
+        {layer === 'friends' && <div className="big-panel people"><Friends big={{ profile: () => setLayer('profile'), open: show }} close={() => leave()} /></div>}
+        {layer === 'profile' && <div className="big-details"><Profile open={show} /></div>}
+        {layer === 'downloads' && <div className="big-panel"><h2>Downloads</h2><DownloadList /></div>}
+        {layer === 'filter' && <div className="big-panel"><h2>Show games from</h2>{here.some((x) => x.away) && ([['all', 'Installed and not installed'], ['here', 'Only installed'], ['away', 'Only not installed']] as const).map(([v, label]) => <button key={`have-${v}`} aria-pressed={have === v} onClick={() => { setHave(v); setSel(undefined); setLayer(undefined) }}><Icon name={have === v ? 'check' : 'download'} />{label}</button>)}{[['all', 'Everywhere'], ...sourcesOf(here).map((x) => [x, sourceName(x)])].map(([id, label]) => <button key={id} aria-pressed={from === id} data-first={from === id || undefined} onClick={() => { setFrom(id!); setSel(undefined); setLayer(undefined) }}><Icon name={from === id ? 'check' : 'controller'} />{label}</button>)}</div>}
+        {layer === 'menu' && <div className="big-panel"><h2>Reborn Game Launcher</h2>
+          {s.update.status === 'available' && <button onClick={() => { setLayer(undefined); void api.updateCheck().catch(fail) }}><Icon name="download" />Update to {s.update.version}</button>}
+          <button onClick={() => setLayer('friends')}><Icon name="people" />Friends{s.friends.some((f) => f.state === 'playing') ? `, ${s.friends.filter((f) => f.state === 'playing').length} playing` : ''}</button>
+          {!!s.downloads.length && <button onClick={() => setLayer('downloads')}><Icon name="download" />Downloads</button>}
+          <button onClick={() => setLayer('profile')}><Icon name="trophy" />Your hours and achievements</button>
+          <button onClick={() => { setLayer(undefined); void api.backupAll().catch(fail) }} disabled={!!s.bulk}><Icon name="cloud" />Back up all saves now</button>
+          <button onClick={() => leave(() => go({ page: 'saves' }))}><Icon name="list" />Saves</button>
+          <button onClick={() => leave(() => go({ page: 'settings' }))}><Icon name="gear" />Settings</button>
+          <button onClick={() => leave()}><Icon name="details" />Leave fullscreen</button>
+          <button onClick={() => void api.quit()}><Icon name="power" />Close Reborn Game Launcher</button></div>}
+        {layer === 'search' && <Keys query={query} setQuery={(f) => { setQuery(f); setSel(undefined) }} done={() => setLayer(undefined)} pad={!!brand} />}
+      </div>}
+    </div>
+  )
+}
+
+/** The chosen game's artwork, faded into the page. The one before stays below while the new one appears. */
+function Backdrop({ g }: { g?: GameView }) {
+  const [shown, setShown] = useState<{ url?: string; soft: boolean; key: string }[]>([])
+  useEffect(() => {
+    const next = { url: g?.hero ?? g?.cover, soft: !g?.hero, key: g?.id ?? 'none' }
+    // Wait a moment, so that running along a row doesn't flash every picture.
+    const t = setTimeout(() => setShown((x) => (x.at(-1)?.key === next.key && x.at(-1)?.url === next.url ? x : [...x.slice(-1), next])), 140)
+    return () => clearTimeout(t)
+  }, [g?.id, g?.hero, g?.cover])
+  return <div className="big-art" aria-hidden="true">{shown.map((x) => <div key={x.key + (x.url ?? '')} className={x.soft ? 'soft' : ''} style={x.url ? { backgroundImage: `url("${x.url}")` } : undefined} />)}</div>
+}
+
+const Clock = () => <time className="clock">{new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
+
+const ROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm']
+/** Search, with keys on the screen for a controller. A real keyboard just types. */
+function Keys({ query, setQuery, done, pad }: { query: string; setQuery(f: string | ((q: string) => string)): void; done(): void; pad: boolean }) {
+  const add = (c: string) => setQuery(query + c)
+  return <div className="big-panel keys">
+    <label className="search"><Icon name="search" /><input data-first={!pad || undefined} type="search" placeholder="Search your games" aria-label="Search your games" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done() } }} /></label>
+    {ROWS.map((r) => <div className="keys-row" key={r}>{[...r].map((c) => <button key={c} tabIndex={-1} data-first={(pad && c === 'g') || undefined} onClick={() => add(c)}>{c}</button>)}</div>)}
+    <div className="keys-row"><button tabIndex={-1} className="wide" onClick={() => add(' ')}>Space</button><button tabIndex={-1} className="wide" onClick={() => setQuery(query.slice(0, -1))}>Delete</button><button tabIndex={-1} className="wide" onClick={() => setQuery('')}>Clear</button><button tabIndex={-1} className="wide primary" onClick={done}>Done</button></div>
+  </div>
+}
+
+const LABELS: Record<Brand, Partial<Record<Press, string>>> = {
+  xbox: { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', start: '≡', r3: 'R', back: '⧉' },
+  playstation: { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', start: '≡', r3: 'R3', back: '⧉' },
+  nintendo: { a: 'B', b: 'A', x: 'Y', y: 'X', lb: 'L', rb: 'R', start: '+', r3: 'R', back: '−' },
+}
+const KEYS: Partial<Record<Press, string>> = { a: 'I', b: 'Esc', x: 'Enter', y: 'S', lb: 'Q', rb: 'E', start: 'O', r3: 'F' }
+/** The button to press, as it is printed on what the person is holding. */
+function Glyph({ p, brand }: { p: Press; brand: Brand | null }) {
+  const t = (brand ? LABELS[brand] : KEYS)[p] ?? ''
+  return <kbd className={brand ? (['lb', 'rb'].includes(p) ? 'pad shoulder' : 'pad') : ''}>{t}</kbd>
+}
+
+/** The pointer disappears when it isn't used. */
+function useIdlePointer() {
+  const [quiet, set] = useState(false)
+  useEffect(() => {
+    let t = 0, x = -1, y = -1
+    const h = (e: PointerEvent) => { if (e.screenX === x && e.screenY === y) return; x = e.screenX; y = e.screenY; set(false); clearTimeout(t); t = window.setTimeout(() => set(true), 2500) }
+    addEventListener('pointermove', h)
+    t = window.setTimeout(() => set(true), 2500)
+    return () => { removeEventListener('pointermove', h); clearTimeout(t) }
+  }, [])
+  return quiet
+}

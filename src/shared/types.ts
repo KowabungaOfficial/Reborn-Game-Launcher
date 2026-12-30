@@ -1,0 +1,646 @@
+export type StoreId =
+  | 'steam' | 'epic' | 'gog' | 'gog-offline' | 'ea' | 'origin' | 'ubisoft' | 'battlenet' | 'xbox'
+  | 'rockstar' | 'amazon' | 'itch' | 'humble' | 'heroic' | 'lutris'
+
+export type GameSource = StoreId | 'folder' | 'manual' | 'emulator'
+
+export type LaunchSpec =
+  /** Hand a link such as steam://rungameid/1 to the store app. */
+  | { kind: 'url'; url: string }
+  /** Start a program directly. */
+  | { kind: 'exe'; exe: string; args?: string; cwd?: string; /** Exact arguments, one by one. */ argv?: string[]; env?: Record<string, string> }
+  /** Start a Microsoft Store / Xbox app by its app id. */
+  | { kind: 'appx'; aumid: string }
+
+/** What a store scanner returns. */
+export interface FoundGame {
+  source: GameSource
+  sourceId: string
+  title: string
+  installDir: string
+  /** Missing when the scanner could not tell which program starts the game: the person picks it. */
+  launch?: LaunchSpec
+  steamAppId?: string
+  /** Wine/Proton prefix (the folder that holds drive_c), on Linux. */
+  prefix?: string
+  /** Installed by a Windows store app inside a Wine prefix: runs through Proton, in that prefix. */
+  inPrefix?: boolean
+  /** Folder of the store app itself; some games keep saves in there. */
+  storeRoot?: string
+  coverUrl?: string
+  coverFile?: string
+  heroFile?: string
+  /** Other numbers that the store knows this game by. */
+  ids?: string[]
+  /** Minutes and time reported by the store. */
+  playedMinutes?: number
+  lastPlayed?: number
+}
+
+/** What makes a game run in an emulator. */
+export interface EmuGame {
+  system: string
+  /** What the emulator opens. */
+  rom: string
+  /** File name without its ending: box art and many saves are filed under it. */
+  name: string
+  tags?: string
+  discs?: string[]
+  /** The number of the game, as the console knows it. */
+  titleId?: string
+  packed?: boolean
+  /** "<emulator>" or "<emulator>#<core>". Unset means: the one chosen for the system. */
+  player?: string
+  /** Names its saves, the same on every PC. */
+  saveName: string
+  /** Save files that were seen changing while it ran. */
+  learnt?: string[]
+}
+
+/** Services with an account: for games, friends and achievements. */
+export type AccountId = 'steam' | 'epic' | 'gog' | 'amazon' | 'ea' | 'ubisoft' | 'battlenet' | 'xbox' | 'retro'
+
+/** Installed by the launcher itself, without the store's app. */
+export interface OwnInstall {
+  store: AccountId
+  id: string
+  dir: string
+  target: 'windows' | 'linux'
+  version?: string
+  exe?: string
+  args?: string
+  cwd?: string
+  /** How it starts, when that isn't simply its program. */
+  launch?: LaunchSpec
+  /** `own`: belongs to this game and version alone, so it isn't skipped because another game had the same file. */
+  setup?: { name: string; exe: string; args: string[]; own?: string }[]
+  size?: number
+}
+
+export interface Game extends FoundGame {
+  id: string
+  emu?: EmuGame
+  /** Belongs to an account the person signed in to. */
+  owned?: boolean
+  /** Another store's own app has to install it. */
+  needs?: string
+  /** There is a version made for Linux. */
+  linux?: boolean
+  heroUrl?: string
+  own?: OwnInstall
+  /** The newest version in the store, when it differs from the one that is installed. */
+  newer?: string
+  addedAt: number
+  /** Play time measured here. */
+  trackedMinutes: number
+  trackedLast?: number
+  favorite?: boolean
+  hidden?: boolean
+  /** The store no longer reports it as installed. */
+  missing?: boolean
+  customTitle?: string
+  /** Steam-style launch options, for games started directly. */
+  launchOptions?: string
+  /** The person chose the program themselves; scans leave it alone. */
+  launchPicked?: boolean
+  winePrefix?: string
+  /** Proton choice for this game (Linux). Unset means the default. */
+  proton?: string
+  /** Prerequisites to have in the prefix (Linux). Unset means: the ones that came with the game. */
+  parts?: string[]
+  /** Which Proton build each prerequisite was last installed with. */
+  partsDone?: Record<string, string>
+  /** Extra save folders or files the person added. */
+  savePaths?: string[]
+  /** Back up and upload after playing. */
+  saveAuto?: boolean
+  /** Fetch a newer cloud save before playing. Unset means: decide per game. */
+  savePull?: boolean
+  cover?: number
+  hero?: number
+  customCover?: boolean
+}
+
+export type SaveState = 'none' | 'unknown-location' | 'local' | 'pending' | 'synced' | 'conflict' | 'working' | 'error'
+
+export interface SaveBlock { id: string; cloud: boolean; at: number }
+
+export interface SaveSummary {
+  state: SaveState
+  message?: string
+  lastSavedAt?: number
+  blocks: SaveBlock[]
+}
+
+export interface GameView {
+  id: string
+  title: string
+  source: GameSource
+  /** Emulator games: the console, and what plays them. */
+  system?: string
+  rom?: string
+  player?: string
+  /** All games of its emulator share these saves, such as a memory card. */
+  sharedSave?: string
+  /** Why saves can't be backed up. */
+  noSaves?: string
+  installDir: string
+  minutes: number
+  lastPlayed?: number
+  addedAt: number
+  favorite: boolean
+  hidden: boolean
+  /** Gone from this PC, and nothing here can bring it back. */
+  missing: boolean
+  /** Owned, but not installed. */
+  away: boolean
+  /** Can be downloaded inside the launcher. */
+  canInstall: boolean
+  /** What has to install it instead. */
+  /** This store's own app can show the game too, for example "Battle.net". */
+  opensIn?: string
+  needs?: string
+  /** Installed by the launcher: it can also update, check and uninstall it. */
+  own: boolean
+  outdated: boolean
+  uninstalls: boolean
+  trophies?: { unlocked: number; total: number }
+  needsExe: boolean
+  directExe?: string
+  launchOptions: string
+  winePrefix?: string
+  /** How a Windows game gets to run on Linux: with a Proton chosen here, or one chosen in Steam. */
+  runner?: 'proton' | 'steam'
+  proton?: string
+  steamTool?: string
+  saveAuto: boolean
+  savePull: boolean
+  steamCloud: boolean
+  cover?: string
+  hero?: string
+  save: SaveSummary
+}
+
+export type SnapshotReason = 'after-play' | 'manual' | 'changed' | 'before-restore' | 'kept'
+
+export interface SnapshotMeta {
+  v: 1
+  id: string
+  game: { title: string; slug: string; source: GameSource; steamAppId?: string }
+  createdAt: number
+  /** Newest change among the save files; decides which save is the latest. */
+  savedAt: number
+  device: { id: string; name: string; os: string }
+  hash: string
+  size: number
+  files: { p: string; s: number; m: number }[]
+  reason: SnapshotReason
+  /** Uploaded while another PC had newer progress. Never treated as the latest save. */
+  diverged?: boolean
+  minutes?: number
+}
+
+export interface SnapshotView {
+  id: string
+  savedAt: number
+  createdAt: number
+  size: number
+  fileCount: number
+  device: string
+  thisDevice: boolean
+  local: boolean
+  cloud: boolean
+  current: boolean
+  reason: SnapshotReason
+  diverged: boolean
+}
+
+export interface SaveLocation { path: string; files: number; size: number; custom: boolean }
+
+export interface ConflictInfo {
+  gameId: string
+  title: string
+  local: { savedAt?: number; size: number; files: number }
+  cloud: { id: string; savedAt: number; size: number; files: number; device: string }
+}
+
+export interface StoreView {
+  id: StoreId
+  name: string
+  found: boolean
+  enabled: boolean
+  count: number
+  error?: string
+}
+
+export interface FolderCandidate {
+  dir: string
+  title: string
+  exes: { path: string; label: string; size: number; likely: boolean }[]
+  alreadyAdded: boolean
+}
+
+export interface FolderPick { dir: string; title: string; exe: string }
+
+export type ConnectMethod = 'signin' | 'folder'
+
+export interface CloudPrompt { label: string; help?: string; options?: { value: string; label: string }[]; secret?: boolean }
+
+export interface CloudView {
+  status: 'off' | 'connecting' | 'ready' | 'error'
+  provider?: string
+  method?: ConnectMethod
+  account?: string
+  folder: string
+  used?: number
+  total?: number
+  /** What is happening, or what went wrong. */
+  message?: string
+  /** A sign-in page that can be opened again. */
+  link?: string
+  prompt?: CloudPrompt
+  lastSync?: number
+}
+
+export type BatteryKind = 'controller' | 'headphones' | 'speaker' | 'mouse' | 'keyboard' | 'pen' | 'phone' | 'watch' | 'pc' | 'other'
+export interface BatteryView {
+  id: string
+  name: string
+  kind: BatteryKind
+  percent: number
+  /** The device only knows steps such as "low" or "full". */
+  rough?: boolean
+  charging?: boolean
+}
+export interface Settings {
+  theme: 'system' | 'dark' | 'light'
+  stores: StoreId[] | null
+  /** Store apps the person has already been asked about. */
+  askedStores: StoreId[]
+  gameFolders: string[]
+  uploadAfterPlay: boolean
+  fetchBeforePlay: boolean
+  keep: number
+  includeConfig: boolean
+  minimizeOnPlay: boolean
+  closeToTray: boolean
+  openAtLogin: boolean
+  cloudFolder: string
+  /** A build's id, or "latest:<family>" for the newest release of a family. */
+  proton: string
+  /** Ask about new versions of Reborn Game Launcher. */
+  updateNotices: boolean
+  /** Start in the big view for a TV or handheld. */
+  startFullscreen: boolean
+  /** A Play button under each cover. Clicking the cover plays either way. */
+  playButtons: boolean
+  /** Battery icons of wireless devices, at the top right. */
+  batteries: boolean
+  /** Switch PlayStation controllers to full Bluetooth reports, which hold their battery. */
+  padFullReports: boolean
+  /** Offer the Reborn and Revived mods. */
+  modOffers: boolean
+  /** Mods the person never wants to be asked about. */
+  modsMuted: string[]
+  /** Where downloaded games go, unless another folder is picked. */
+  installDir: string
+  /** Show the folder and size before every download. */
+  askInstall: boolean
+  autoUpdateGames: boolean
+  /** Friends on GOG and Epic can see what is played here. */
+  sharePlaying: boolean
+  /** List everything in PC Game Pass, not only what was played already. */
+  gamePass: boolean
+  /** Name at the top right: from this account. */
+  profileFrom?: AccountId
+}
+
+export interface AccountView {
+  id: AccountId
+  name: string
+  status: 'off' | 'working' | 'on' | 'over'
+  user?: string
+  avatar?: string
+  games?: number
+  message?: string
+}
+export type Presence = 'playing' | 'online' | 'away' | 'offline'
+export interface FriendView {
+  id: string
+  from: AccountId
+  name: string
+  avatar?: string
+  state: Presence
+  game?: string
+  /** The same game in this library. */
+  gameId?: string
+  note?: string
+  last?: number
+}
+export interface MeView { name: string; avatar?: string; from?: AccountId; playing?: string; since?: number }
+
+export interface TrophyView { id: string; name: string; about?: string; icon?: string; gray?: string; at?: number; done: boolean; hidden?: boolean; rarity?: number; points?: number; share?: number }
+export interface TrophyList { from: AccountId; at: number; items: TrophyView[]; note?: string; page?: string }
+
+export interface DownloadView {
+  gameId: string
+  title: string
+  from: AccountId
+  kind: 'install' | 'update' | 'repair'
+  status: 'waiting' | 'running' | 'paused' | 'failed' | 'done'
+  dir: string
+  message?: string
+  share?: number
+  done?: number
+  total?: number
+  speed?: number
+  /** Seconds. */
+  left?: number
+}
+/** Everything the download dialog shows. */
+export interface InstallPlan {
+  dir: string
+  download?: number
+  disk?: number
+  free?: number
+  targets: ('windows' | 'linux')[]
+  target: 'windows' | 'linux'
+  /** Folders to choose from: the default, and Steam's own. */
+  folders: string[]
+  problem?: string
+  note?: string
+  /** Only a drive can be chosen, the folder is up to Windows. */
+  drives?: { path: string; free?: number }[]
+  /** The store's own app, which has to be there for the game to start. */
+  helper?: { name: string; missing: boolean; must?: boolean }
+  /** The store's own app can take over when the launcher can't do it. */
+  elsewhere?: string
+}
+export interface ProfileView {
+  minutes: number
+  games: number
+  trophies: { unlocked: number; total: number; perfect: number }
+  /** The last eight weeks, oldest first. */
+  weeks: { from: number; minutes: number }[]
+  top: { id?: string; title: string; minutes: number }[]
+  recent: { gameId?: string; game: string; name: string; about?: string; icon?: string; at: number; rarity?: number }[]
+  /** Hours are added up from this many PCs. */
+  devices: number
+  backedUp?: number
+  backupError?: string
+}
+
+export interface ModView {
+  id: string
+  gameId: string
+  name: string
+  game: string
+  repo: string
+  fixes: string[]
+  adds: string[]
+  note?: string
+  state: 'offer' | 'busy' | 'installed' | 'update'
+  version?: string
+  installed?: string
+  size?: number
+  share?: number
+  error?: string
+  /** Has to be installed by hand on this system. */
+  manual: boolean
+  removal?: string
+  muted: boolean
+  overrides?: string
+}
+
+export interface UpdateView {
+  current: string
+  version?: string
+  notes?: string
+  size?: number
+  page?: string
+  status: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'unpacking' | 'restarting' | 'failed'
+  share?: number
+  error?: string
+  /** The question is on screen. */
+  asking?: boolean
+  /** Installed by a package manager, which has to update it; the button opens the release page. */
+  manual?: boolean
+}
+
+export interface ProtonBuild {
+  id: string
+  name: string
+  path: string
+  from: 'Steam' | 'Steam folder' | 'System' | 'Heroic' | 'Lutris' | 'Launcher'
+  family?: string
+  /** What Steam calls this build in its own settings. */
+  steamName?: string
+  removable: boolean
+}
+
+export interface ProtonFamily { id: string; name: string; by: string; about: string }
+
+export interface ProtonRelease { family: string; name: string; url: string; sum?: string; size: number; date: number; preview: boolean }
+
+/** A prerequisite such as a Visual C++ runtime. */
+export interface PartView {
+  id: string
+  name: string
+  /** From the game's own folder, or downloaded with Winetricks. */
+  from: 'game' | 'download'
+  on: boolean
+  /** Installed with the Proton version that the game uses now. */
+  ready: boolean
+}
+
+export type InstallStatus = 'reading' | 'password' | 'ready' | 'waiting' | 'unpacking' | 'running' | 'pick' | 'done' | 'failed'
+
+export interface InstallItem {
+  id: string
+  /** The file that was picked: a setup program, an archive or a disc image. */
+  file: string
+  title: string
+  kind: 'setup' | 'archive'
+  /** Programs inside the archive or image. */
+  setups: { path: string; likely: boolean }[]
+  setup?: string
+  /** Unpack only: the archive holds the game itself. */
+  portable?: boolean
+  /** Add-on or patch for this game (game id) or for an earlier item in the list. */
+  into?: string
+  status: InstallStatus
+  message?: string
+  dir?: string
+  exes?: FolderCandidate['exes']
+  exe?: string
+  gameId?: string
+}
+
+export interface InstallState { items: InstallItem[]; busy: boolean; drives: { letter: string; path: string }[] }
+
+export interface ProtonState {
+  builds: ProtonBuild[]
+  families: ProtonFamily[]
+  /** Share done (0 to 1) per version being downloaded. */
+  downloads: Record<string, number>
+}
+
+export interface RunView { gameId: string; phase: 'checking' | 'starting' | 'running' | 'saving'; since: number; note?: string }
+
+export interface AppState {
+  platform: string
+  version: string
+  /** The portable version: the folder that holds everything. */
+  portable?: string
+  /** Portable: a cloud was used on another PC, but this one isn't signed in yet. */
+  cloudBefore?: string
+  deviceName: string
+  setupDone: boolean
+  settings: Settings
+  stores: StoreView[]
+  /** Installed store apps found since the person was last asked. */
+  newStores: StoreId[]
+  games: GameView[]
+  cloud: CloudView
+  scanning: boolean
+  run: RunView | null
+  bulk?: { done: number; total: number; label: string }
+  saveData: { ready: boolean; message?: string }
+  emu: EmuState
+  proton?: ProtonState
+  install?: InstallState
+  mods: ModView[]
+  /** The mod to ask about right now, as "<game id> <mod id>". */
+  modAsk?: string
+  update: UpdateView
+  batteries: BatteryView[]
+  fullscreen: boolean
+  me: MeView
+  /** Where games go when no other folder was chosen. */
+  gamesDir: string
+  accounts: AccountView[]
+  friends: FriendView[]
+  downloads: DownloadView[]
+}
+
+export interface PlayerOption { value: string; label: string }
+export interface EmuSystemView { id: string; name: string; count: number; players: PlayerOption[]; chosen?: string }
+/** Emulators and ROM folders, for the settings. */
+export interface EmuState {
+  folders: string[]
+  /** Systems with games in the library. */
+  systems: EmuSystemView[]
+  apps: { key: string; name: string; path: string; own: boolean }[]
+}
+
+export interface RomRow { key: string; title: string; tags: string; extra: boolean; discs: number }
+export interface RomGroup { system: string; name: string; players: PlayerOption[]; chosen?: string; games: RomRow[]; already: number }
+/** What the import found, before anything is added. */
+export interface RomFind {
+  folders: { path: string; from?: string }[]
+  groups: RomGroup[]
+  /** Folders whose console nobody can tell from the files. */
+  unsure: { dir: string; count: number; examples: string[] }[]
+  emulators: string[]
+}
+export interface RomChoice { off: string[]; players: Record<string, string>; skip: string[] }
+
+export type PlayResult = { ok: true } | { ok: false; error: string } | { ok: false; conflict: ConflictInfo } | { ok: false; needsExe: true } | { ok: false; needsEmulator: string; names: string[] } | { ok: false; needsInstall: true } | { ok: false; needsHelper: string }
+
+export interface Toast { id: number; kind: 'info' | 'good' | 'bad'; text: string }
+
+export interface Api {
+  state(): Promise<AppState>
+  detectStores(): Promise<StoreView[]>
+  chooseStores(ids: StoreId[]): Promise<void>
+  finishSetup(): Promise<void>
+  dismissNewStores(): Promise<void>
+  rescan(): Promise<void>
+  pickFolder(title: string, start?: string): Promise<string | null>
+  pickExe(dir?: string): Promise<string | null>
+  scanFolder(dir: string): Promise<FolderCandidate[]>
+  addFolderGames(dir: string, picks: FolderPick[]): Promise<number>
+  forgetFolder(dir: string): Promise<void>
+  /** Looks for ROMs: in these folders, or without them wherever emulators keep theirs. */
+  romFind(folders?: string[], assign?: Record<string, string>): Promise<RomFind>
+  romAdd(choice: RomChoice): Promise<number>
+  romForget(dir: string): Promise<void>
+  /** The default emulator of a system, or of one game. An empty text goes back to automatic. */
+  setPlayer(system: string, player: string, gameId?: string): Promise<void>
+  /** The person picks an emulator's program. Returns the choice for this system. */
+  addEmulator(system?: string): Promise<string | null>
+  removeEmulator(key: string): Promise<void>
+  addGame(title: string, exe: string): Promise<string>
+  listExes(gameId: string): Promise<FolderCandidate['exes']>
+  updateGame(id: string, patch: Partial<Pick<Game, 'customTitle' | 'favorite' | 'hidden' | 'launchOptions' | 'winePrefix' | 'proton' | 'saveAuto' | 'savePull'>>): Promise<void>
+  setExe(id: string, exe: string): Promise<void>
+  setCover(id: string): Promise<void>
+  removeGame(id: string): Promise<void>
+  play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<PlayResult>
+  endSession(): Promise<void>
+  backup(id: string): Promise<void>
+  backupAll(): Promise<void>
+  saves(id: string): Promise<SnapshotView[]>
+  locations(id: string): Promise<SaveLocation[]>
+  addSavePath(id: string, kind: 'folder' | 'file'): Promise<void>
+  removeSavePath(id: string, path: string): Promise<void>
+  restore(id: string, snapshot: string): Promise<{ restored: number; skipped: number }>
+  conflict(id: string): Promise<ConflictInfo | null>
+  resolve(id: string, choice: 'local' | 'cloud'): Promise<void>
+  openPath(path: string): Promise<void>
+  openLink(url: string): Promise<void>
+  setSettings(patch: Partial<Settings>): Promise<void>
+  cloudConnect(provider: string, method: ConnectMethod, values: Record<string, string>): Promise<void>
+  cloudAnswer(value: string): Promise<void>
+  cloudCancel(): Promise<void>
+  cloudDisconnect(): Promise<void>
+  cloudGuessFolder(provider: string): Promise<string | null>
+  protonVersions(family: string, fresh?: boolean): Promise<ProtonRelease[]>
+  protonDownload(family: string, name: string): Promise<void>
+  protonRemove(id: string): Promise<void>
+  setSteamTool(gameId: string, tool: string): Promise<void>
+  parts(gameId: string): Promise<PartView[]>
+  setPart(gameId: string, part: string, on: boolean): Promise<void>
+  installParts(gameId: string): Promise<void>
+  addInstallers(): Promise<void>
+  changeInstaller(id: string, patch: { title?: string; into?: string | null; setup?: string; password?: string; portable?: boolean; remove?: boolean; move?: -1 | 1 }): Promise<void>
+  startInstalls(proton?: string): Promise<void>
+  skipInstall(id: string): Promise<void>
+  pickInstalled(id: string, exe: string): Promise<void>
+  pickInstalledDir(id: string): Promise<void>
+  finishInstalls(): Promise<void>
+  modAnswer(gameId: string, mod: string, answer: 'yes' | 'no' | 'never'): Promise<void>
+  modInstall(gameId: string, mod: string): Promise<void>
+  modRemove(gameId: string): Promise<void>
+  modAskAgain(mod: string): Promise<void>
+  updateCheck(): Promise<void>
+  updateAnswer(answer: 'yes' | 'no' | 'never'): Promise<void>
+  updateCancel(): Promise<void>
+  copyText(text: string): Promise<void>
+  /** A dialog is open: dim the window's own buttons with the page. */
+  shade(on: boolean): Promise<void>
+  fullscreen(on: boolean): Promise<void>
+  /** Levels that only the window can read. */
+  batteryReport(list: BatteryView[]): Promise<void>
+  batteryRefresh(): Promise<void>
+  signIn(id: AccountId, values?: { user: string; key: string }): Promise<void>
+  signOut(id: AccountId): Promise<void>
+  refreshAccounts(): Promise<void>
+  installPlan(id: string, choice?: { dir?: string; target?: 'windows' | 'linux' }): Promise<InstallPlan>
+  install(id: string, choice: { dir: string; target: 'windows' | 'linux'; helper?: boolean }): Promise<void>
+  /** Installs the store's app that this game needs to start. */
+  getHelper(id: string): Promise<void>
+  /** Shows the game in its store's own app. */
+  openElsewhere(id: string): Promise<void>
+  /** Update, or check and repair, a game that the launcher installed. */
+  refreshGame(id: string, kind: 'update' | 'repair'): Promise<void>
+  /** Backs up the saves first and stops if that fails, unless `anyway`. */
+  uninstall(id: string, anyway?: boolean): Promise<void>
+  download(id: string, what: 'pause' | 'resume' | 'cancel' | 'first' | 'clear'): Promise<void>
+  trophies(id: string, fresh?: boolean): Promise<TrophyList | null>
+  profile(): Promise<ProfileView>
+  quit(): Promise<void>
+  /** `games` is null when they are the same as before. */
+  onState(cb: (s: Omit<AppState, 'games' | 'friends'> & { games: GameView[] | null; friends: FriendView[] | null }) => void): () => void
+  onToast(cb: (t: Toast) => void): () => void
+}

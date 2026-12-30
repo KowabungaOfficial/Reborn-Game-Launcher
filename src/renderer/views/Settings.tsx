@@ -1,0 +1,134 @@
+import { useEffect, useRef, useState } from 'react'
+import { providerById } from '../../shared/providers'
+import type { Settings } from '../../shared/types'
+import { ago, api, bytes, useUi } from '../lib'
+import { Dialog, Select, Switch } from '../parts/bits'
+import { AccountSettings } from '../parts/accounts'
+import { EmulatorSettings } from '../parts/emulators'
+import { CloudForm } from '../parts/CloudForm'
+import { ProtonLibrary, ProtonSelect } from '../parts/proton'
+import { ChooseStores } from './Library'
+
+export function SettingsPage({ section }: { section?: string }) {
+  const { s, fail, addGames } = useUi()
+  const [stores, setStores] = useState(false)
+  const [change, setChange] = useState(false)
+  const [off, setOff] = useState(false)
+  const root = useRef<HTMLElement>(null)
+  useEffect(() => { if (section) root.current?.querySelector(`#${section}`)?.scrollIntoView({ block: 'start' }) }, [section])
+  // The list on the left follows what is on screen.
+  const [at, setAt] = useState('accounts')
+  useEffect(() => {
+    const box = root.current!.parentElement!
+    const follow = () => {
+      const all = [...root.current!.querySelectorAll<HTMLElement>('.settings-body > section')]
+      const end = box.scrollTop + box.clientHeight >= box.scrollHeight - 4
+      setAt((end ? all.at(-1) : all.filter((x) => x.getBoundingClientRect().top < box.getBoundingClientRect().top + 140).at(-1) ?? all[0])!.id)
+    }
+    follow()
+    box.addEventListener('scroll', follow, { passive: true })
+    return () => box.removeEventListener('scroll', follow)
+  }, [])
+  const set = (p: Partial<Settings>) => void api.setSettings(p).catch(fail)
+  const st = s.settings, c = s.cloud
+  const p = providerById(c.provider)
+  const connected = (c.status === 'ready' || c.status === 'error') && !change
+  const used = st.stores ?? []
+  const sections = [['accounts', 'Accounts'], ['cloud', 'Cloud backup'], ['games', 'Stores and folders'], ['downloads', 'Downloads'], ['emulators', 'Emulators'], ['mods', 'Mods'], ...(s.proton ? [['proton', 'Proton']] : []), ['app', 'App']] as [string, string][]
+  return (
+    <section className="settings" ref={root}>
+      <nav aria-label="Settings">{sections.map(([id, label]) => <a key={id} href={`#${id}`} aria-current={at === id || undefined} onClick={(e) => { e.preventDefault(); root.current?.querySelector(`#${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>{label}</a>)}</nav>
+      <div className="settings-body">
+        <section id="accounts" className="panel">
+          <h2>Accounts</h2>
+          <AccountSettings />
+        </section>
+
+        <section id="cloud" className="panel">
+          <h2>Cloud backup</h2>
+          <p className="help">For your saves, and for the hours you played.</p>
+          {connected ? <>
+            <div className="row"><div><b>{p?.name}</b><p className={c.status === 'error' ? 'bad' : 'help'}>{c.status === 'error' ? c.message : <>{c.account ? `${c.account}. ` : ''}{c.used !== undefined && c.total ? `${bytes(c.used)} of ${bytes(c.total)} used. ` : ''}{c.lastSync ? `Last upload ${ago(c.lastSync)}.` : 'Nothing uploaded yet.'}</>}</p></div>
+              <div className="actions"><button className="secondary" onClick={() => setChange(true)}>Change</button><button className="secondary" onClick={() => setOff(true)}>Disconnect</button></div></div>
+          </> : <>
+            <p>{s.cloudBefore && c.status === 'off' ? `This portable launcher used ${s.cloudBefore} before. Connect it on this PC too, and your saves come along.` : 'Pick where your saves should go.'}</p>
+            <CloudForm onDone={() => setChange(false)} />
+            {change && c.status !== 'connecting' && <button className="ghost" onClick={() => setChange(false)}>Keep {p?.name}</button>}
+          </>}
+          <Switch label="Upload saves after I play" on={st.uploadAfterPlay} onChange={(v) => set({ uploadAfterPlay: v })} />
+          <Switch label="Get newer saves before I play" on={st.fetchBeforePlay} help="If both PCs have new progress, the launcher asks which one to use." onChange={(v) => set({ fetchBeforePlay: v })} />
+          <Switch label="Include game settings" on={st.includeConfig} help="Graphics and control settings often differ between PCs, so this is off." onChange={(v) => set({ includeConfig: v })} />
+          <div className="row"><div><b>Saves to keep per game</b><p className="help">Older ones are deleted, here and in the cloud.</p></div><Select label="Saves to keep per game" value={String(st.keep)} options={[...new Set([5, 10, 15, 30, 60, 100, st.keep])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: String(n) }))} onChange={(v) => set({ keep: Number(v) })} /></div>
+          <FolderName value={st.cloudFolder} onSave={(cloudFolder) => set({ cloudFolder })} />
+        </section>
+
+        <section id="games" className="panel">
+          <h2>Stores and folders</h2>
+          <div className="row"><div><b>Stores</b><p className="help">{used.length ? s.stores.filter((x) => x.enabled).map((x) => `${x.name} (${x.count})`).join(', ') : 'None chosen'}</p></div><div className="actions"><button className="secondary" onClick={() => setStores(true)}>Choose</button><button className="secondary" disabled={s.scanning} onClick={() => void api.rescan()}>{s.scanning ? 'Looking…' : 'Look for new games'}</button></div></div>
+          <h3>Game folders</h3>
+          {!!st.gameFolders.length && <ul className="lines">{st.gameFolders.map((f) => <li key={f}><div className="path">{f}</div><button className="secondary" onClick={() => addGames('folder', f)}>Scan again</button><button className="ghost" onClick={() => void api.forgetFolder(f)}>Forget</button></li>)}</ul>}
+          <div className="actions"><button className="secondary" onClick={() => addGames('folder')}>Add a folder</button><button className="secondary" onClick={() => addGames('installers')}>Run installers</button></div>
+        </section>
+
+        <section id="downloads" className="panel">
+          <h2>Downloads</h2>
+          <DefaultFolder />
+          <Switch label="Ask before every download" on={st.askInstall} help="Shows how large the game is and lets you pick another folder. When this is off, one click on a game starts its download." onChange={(v) => set({ askInstall: v })} />
+          <Switch label="Keep games up to date" on={st.autoUpdateGames} help="For games that the launcher downloaded. Steam looks after its own." onChange={(v) => set({ autoUpdateGames: v })} />
+        </section>
+
+        <section id="emulators" className="panel">
+          <h2>Emulators</h2>
+          <EmulatorSettings />
+        </section>
+
+        <section id="mods" className="panel">
+          <h2>Mods</h2>
+          <Switch label="Offer Reborn and Revived mods for my games" help="When you have a game that KowabungaOfficial made a mod for, the launcher tells you what the mod fixes and asks if you want it." on={st.modOffers} onChange={(v) => set({ modOffers: v })} />
+          {!!st.modsMuted.length && <><h3>Not asked again</h3><ul className="lines">{st.modsMuted.map((id) => <li key={id}><div><b>{s.mods.find((m) => m.id === id)?.name ?? modName(id)}</b></div><button className="secondary" onClick={() => void api.modAskAgain(id).catch(fail)}>Ask me again</button></li>)}</ul></>}
+        </section>
+
+        {s.proton && <section id="proton" className="panel">
+          <h2>Proton</h2>
+          <p>Runs Windows games that aren’t started by Steam. Each game can use a different version, on its own page.</p>
+          <div className="field"><span>Default version</span><ProtonSelect value={st.proton} onChange={(v) => v && set({ proton: v })} /></div>
+          <h3>All versions</h3>
+          <ProtonLibrary />
+        </section>}
+
+        <section id="app" className="panel">
+          <h2>App</h2>
+          <div className="row"><b>Look</b><Select label="Look" value={st.theme} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'Same as system' }]} onChange={(v) => set({ theme: v as Settings['theme'] })} /></div>
+          <Switch label="Show a Play button under each game" on={st.playButtons} help="Clicking a game’s artwork starts it either way." onChange={(v) => set({ playButtons: v })} />
+          <Switch label="Open in fullscreen" on={st.startFullscreen} help="The big view for a TV, a handheld or a controller. F11 switches at any time." onChange={(v) => set({ startFullscreen: v })} />
+          <Switch label="Show batteries of wireless devices" on={st.batteries} onChange={(v) => set({ batteries: v })} />
+          {st.batteries && s.platform === 'win32' && <Switch label="Read PlayStation controllers over Bluetooth" on={st.padFullReports} help="They only tell their battery in their full mode, which Steam uses too. If an older game mixes up the buttons afterwards, turn this off and restart the controller." onChange={(v) => set({ padFullReports: v })} />}
+          <Switch label="Minimize when a game starts" on={st.minimizeOnPlay} onChange={(v) => set({ minimizeOnPlay: v })} />
+          <Switch label="Keep running in the tray when closed" on={st.closeToTray} onChange={(v) => set({ closeToTray: v })} />
+          {!s.portable && <Switch label="Open when I sign in to this PC" on={st.openAtLogin} onChange={(v) => set({ openAtLogin: v })} />}
+          <Switch label="Tell me about new versions" on={st.updateNotices} onChange={(v) => set({ updateNotices: v })} />
+          <div className="row"><div><b>Version {s.version}</b><p className={s.update.status === 'failed' ? 'bad' : 'help'}>{{ idle: '', checking: 'Looking on GitHub…', current: 'This is the newest version.', available: `${s.update.current} --> ${s.update.version}`, downloading: 'Downloading…', unpacking: 'Getting the new version ready…', restarting: 'Restarting…', failed: s.update.error }[s.update.status]}</p></div><button className="secondary" disabled={s.update.status === 'checking'} onClick={() => void api.updateCheck().catch(fail)}>Check for updates</button></div>
+          {s.portable && <div className="row"><div><b>Portable version</b><p className="help">Everything is in the launcher’s own folder. Close it and copy the folder to take it along; each PC signs in to your cloud once.</p></div><button className="secondary" onClick={() => void api.openPath(s.portable!).catch(fail)}>Open its data</button></div>}
+          <p className="quiet-note">Save locations come from <button className="link" onClick={() => void api.openLink('https://www.pcgamingwiki.com')}>PCGamingWiki</button> through the <button className="link" onClick={() => void api.openLink('https://github.com/mtkennerly/ludusavi-manifest')}>Ludusavi manifest</button>. Uploads use <button className="link" onClick={() => void api.openLink('https://rclone.org')}>rclone</button>, archives open with <button className="link" onClick={() => void api.openLink('https://www.7-zip.org')}>7-Zip</button>. Box art of console games comes from <button className="link" onClick={() => void api.openLink('https://github.com/libretro-thumbnails')}>libretro-thumbnails</button>. Games are downloaded with <button className="link" onClick={() => void api.openLink('https://github.com/legendary-gl/legendary')}>legendary</button> (Epic), <button className="link" onClick={() => void api.openLink('https://github.com/Heroic-Games-Launcher/heroic-gogdl')}>gogdl</button> (GOG) and <button className="link" onClick={() => void api.openLink('https://github.com/imLinguin/nile')}>nile</button> (Amazon). Achievements of emulator games come from <button className="link" onClick={() => void api.openLink('https://retroachievements.org')}>RetroAchievements</button>.</p>
+        </section>
+      </div>
+      {stores && <ChooseStores onClose={() => setStores(false)} fail={fail} />}
+      {off && <Dialog title={`Disconnect ${p?.name}?`} onClose={() => setOff(false)} actions={<button className="primary" onClick={() => { setOff(false); void api.cloudDisconnect().catch(fail) }}>Disconnect</button>}><p>Saves already in {p?.name} stay there. New ones are only kept on this PC until you connect a cloud again.</p></Dialog>}
+    </section>
+  )
+}
+
+const modName = (id: string) => id.split('-').map((w) => w[0]!.toUpperCase() + w.slice(1)).join(' ')
+
+/** Where new games go. */
+function DefaultFolder() {
+  const { s, fail } = useUi()
+  const dir = s.settings.installDir
+  const pick = () => void api.pickFolder('Where should downloaded games go?', dir || s.gamesDir).then((d) => { if (d) return api.setSettings({ installDir: d }) }).catch(fail)
+  return <div className="row"><div><b>Folder for new games</b><p className="help path">{dir || s.gamesDir}</p></div><div className="actions"><button className="secondary" onClick={pick}>Change</button>{dir && <button className="ghost" onClick={() => void api.setSettings({ installDir: '' }).catch(fail)}>Use the usual one</button>}</div></div>
+}
+
+function FolderName({ value, onSave }: { value: string; onSave(v: string): void }) {
+  const [v, set] = useState(value)
+  return <label className="field"><span>Folder in the cloud</span><input value={v} spellCheck={false} onChange={(e) => set(e.target.value)} onBlur={() => { if (v.trim() && v !== value) onSave(v.trim()); else set(value) }} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} /><small className="faint">Use the same name on every PC.</small></label>
+}

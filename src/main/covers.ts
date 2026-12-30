@@ -1,0 +1,64 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import type { Game } from '../shared/types'
+import { exists, writeAtomic } from './fsx'
+import type { Fetch } from './saves/manifest'
+
+const CDN = 'https://shared.steamstatic.com/store_item_assets/steam/apps'
+
+/** Keeps a copy of each game's artwork in the launcher's own folder. */
+export class Covers {
+  private tried = new Set<string>()
+  constructor(private dir: string, private fetch: Fetch, private steamIdFor: (g: Game) => string | undefined, private more?: (g: Game) => Promise<{ cover?: string; hero?: string }>, private shrink?: (b: Buffer) => Buffer | null) {}
+
+  file(id: string, kind: 'cover' | 'hero') { return path.join(this.dir, `${encodeURIComponent(id).replace(/%/g, '_')}.${kind}`) }
+
+  private async copy(from: string, to: string) {
+    await fs.mkdir(this.dir, { recursive: true })
+    await fs.copyFile(from, to)
+  }
+
+  private async download(url: string, to: string): Promise<boolean> {
+    try {
+      const r = await this.fetch(url, { signal: AbortSignal.timeout(20_000) })
+      if (!r.ok || !/^image\//.test(r.headers.get('content-type') ?? '')) return false
+      const b = Buffer.from(await r.arrayBuffer())
+      if (b.length < 1000 || b.length > 25_000_000) return false
+      // Store pictures can be much larger than any cover on screen.
+      await writeAtomic(to, (b.length > 900_000 && to.endsWith('.cover') && this.shrink?.(b)) || b)
+      return true
+    } catch { return false }
+  }
+
+  /** Fills in what is missing. Returns true when something new arrived. */
+  async ensure(g: Game, kinds: ('cover' | 'hero')[] = ['cover', 'hero']): Promise<boolean> {
+    let changed = false, more: Promise<{ cover?: string; hero?: string }> | undefined
+    for (const kind of kinds) {
+      const file = this.file(g.id, kind)
+      if (await exists(file)) { if (!g[kind]) { g[kind] = 1; changed = true } continue }
+      const local = kind === 'cover' ? g.coverFile : g.heroFile
+      let ok = !!local && (await this.copy(local, file).then(() => true, () => false))
+      const key = `${g.id}/${kind}`
+      if (!ok && !this.tried.has(key)) {
+        this.tried.add(key)
+        const steam = g.steamAppId ?? this.steamIdFor(g)
+        if (steam) ok = await this.download(`${CDN}/${steam}/${kind === 'cover' ? 'library_600x900.jpg' : 'library_hero.jpg'}`, file)
+        if (!ok && kind === 'cover' && g.coverUrl) ok = await this.download(g.coverUrl, file)
+        if (!ok && this.more) { const url = (await (more ??= this.more(g).catch((): { cover?: string; hero?: string } => ({}))))[kind]; if (url) ok = await this.download(url, file) }
+      }
+      const v = ok ? Date.now() : 0
+      if (!!g[kind] !== ok) { g[kind] = v; changed = true }
+    }
+    return changed
+  }
+
+  async setCustom(g: Game, from: string) {
+    await this.copy(from, this.file(g.id, 'cover'))
+    g.cover = Date.now()
+    g.customCover = true
+  }
+
+  async forget(id: string) {
+    await Promise.all((['cover', 'hero'] as const).map((k) => fs.rm(this.file(id, k), { force: true })))
+  }
+}

@@ -1,0 +1,8 @@
+This is the portable version of Reborn Game Launcher.
+
+Because this file is here, the launcher isn't installed and keeps its settings, library, covers and saves in the folder "data"
+next to it.
+
+To take it along, close the launcher and copy or move this whole folder. Every PC signs in to your cloud once for itself.
+
+If you delete this file, the launcher behaves like the installed version and no longer looks into "data".

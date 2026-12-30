@@ -1,0 +1,709 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import type { AccountId, AccountView, FriendView, Game, InstallPlan, LaunchSpec, MeView, ProfileView, Settings, StoreId, TrophyList } from '../../shared/types'
+import { errorText, normTitle } from '../../shared/util'
+import type { SevenZip } from '../archives'
+import type { Env } from '../env'
+import { exists, isDir, isFile, isInside, pathKey, readJson, writeAtomic } from '../fsx'
+import { toWine } from '../parts'
+import type { Library } from '../library'
+import { Retro } from '../retro'
+import type { Fetch } from '../saves/manifest'
+import { uninstallEntries } from '../stores/windows'
+import { Amazon } from './amazon'
+import { Agent, BattleNet, BNET_PARTITION, here, launchCode } from './battlenet'
+import { Downloads, freeSpace, YourTurn, type Job } from './downloads'
+import { Ea, EA_PARTITION, folderName } from './ea'
+import { Epic } from './epic'
+import { EpicStatus } from './epicstatus'
+import { Gog } from './gog'
+import { fetchHelper, findHelper, HELPERS, isHelper, type HelperId } from './helpers'
+import { hourKey, Hours } from './hours'
+import { elevated, forgetInWindows, forgetSetup, setUpOnce } from './setup'
+import { Steam, STEAM_PARTITION } from './steam'
+import { SteamClient } from './steamclient'
+import { Tool } from './tool'
+import { Trophies } from './trophies'
+import type { AskSignIn, Friend, Meterable, Own, Plan, Target, Trophy } from './types'
+import { Ubisoft } from './ubisoft'
+import { Vault } from './vault'
+import { HttpError, SignInOver } from './web'
+import { Xbox } from './xbox'
+
+type ShopId = Exclude<AccountId, 'retro'>
+const SHOPS: ShopId[] = ['steam', 'epic', 'gog', 'ea', 'ubisoft', 'battlenet', 'xbox', 'amazon']
+type TrophyShop = 'steam' | 'epic' | 'gog' | 'ea' | 'xbox'
+const TROPHY_SHOPS: ShopId[] = ['steam', 'epic', 'gog', 'ea', 'xbox']
+const HOUR = 3600_000
+
+export interface OnlineHost {
+  dir: string
+  pcDir: string
+  env: Env
+  library: Library
+  seven: SevenZip
+  secret: string
+  device: { id: string; name: string }
+  fetch: Fetch
+  /** Fetches with the cookies of a sign-in window. */
+  pageFetch(partition: string): Fetch
+  ask: AskSignIn
+  /** Makes a sign-in window's cookies last until the person signs out. */
+  keep(partition: string): Promise<void>
+  /** Linux: a store's app and its games share one prefix, so the person signs in to it only once. */
+  shared?: {
+    prefix(store: HelperId): string
+    /** The prefix as it is now. Nothing, when it wasn't made yet. */
+    env(store: HelperId): Promise<Env | null>
+    /** Runs a program in it, and makes it first when needed. */
+    run(store: HelperId, exe: string, args: string[], wait: boolean): Promise<void>
+  }
+  openUrl(url: string): Promise<void>
+  /** Forgets a sign-in window's cookies. */
+  forget(partition: string): Promise<void>
+  tool(folder: string, name: string): string
+  worker: string
+  wasm: string
+  settings(): Settings
+  saveSettings(): Promise<void>
+  defaultFolder: string
+  visible(): boolean
+  changed(): void
+  toast(kind: 'info' | 'good' | 'bad', text: string): void
+  rescan(): Promise<void>
+  /** A game is ready: get its artwork and look for mods. */
+  arrived(g: Game): void
+}
+
+interface Account { status: AccountView['status']; message?: string; games?: number; at?: number }
+
+/** Accounts, friends, achievements, hours and downloads. */
+export class Online {
+  readonly vault: Vault
+  readonly steam: Steam
+  readonly epic: Epic
+  readonly gog: Gog
+  readonly amazon: Amazon
+  readonly ea: Ea
+  readonly ubisoft: Ubisoft
+  readonly battlenet: BattleNet
+  readonly xbox: Xbox
+  readonly retro: Retro
+  readonly client: SteamClient
+  readonly hours: Hours
+  readonly trophies: Trophies
+  readonly downloads: Downloads
+  private epicStatus: EpicStatus
+  private accounts = Object.fromEntries([...SHOPS, 'retro'].map((id) => [id, { status: 'off' }])) as Record<AccountId, Account>
+  /** The Xbox app and its games only exist on Windows. */
+  private shops: ShopId[]
+  friends: FriendView[] = []
+  private friendsBy = new Map<AccountId, Friend[]>()
+  private playing: { id: string; title: string; since: number; ref?: string; store?: AccountId } | null = null
+  private timer: NodeJS.Timeout | undefined
+  private polled = 0
+  private presented = 0
+  private plans = new Map<string, { at: number; plan: Promise<Plan> }>()
+  private unsent: { store: 'epic' | 'gog'; id: string; from: number; to: number }[] = []
+  private stopped = false
+
+  constructor(private h: OnlineHost) {
+    const f = h.fetch, stores = path.join(h.dir, 'stores'), pc = path.join(h.pcDir, 'stores')
+    this.shops = SHOPS.filter((s) => s !== 'xbox' || h.env.platform === 'win32')
+    this.vault = new Vault(path.join(h.pcDir, 'accounts.bin'), h.secret)
+    this.steam = new Steam(this.vault, f, h.pageFetch(STEAM_PARTITION))
+    const legendary = path.join(stores, 'legendary'), gogdl = path.join(stores, 'gogdl'), nile = path.join(h.pcDir, 'stores', 'nile')
+    this.epic = new Epic(this.vault, f, new Tool(h.tool('legendary', 'legendary'), 'legendary', { LEGENDARY_CONFIG_PATH: legendary }), legendary)
+    this.gog = new Gog(this.vault, f, new Tool(h.tool('gogdl', 'gogdl'), 'gogdl', { GOGDL_CONFIG_PATH: gogdl }), gogdl)
+    this.amazon = new Amazon(this.vault, new Tool(h.tool('nile', 'nile'), 'nile', { NILE_CONFIG_PATH: nile }), nile)
+    this.ea = new Ea(this.vault, f, h.pageFetch(EA_PARTITION), () => h.keep(EA_PARTITION), path.join(pc, 'ea'))
+    this.ubisoft = new Ubisoft(this.vault, f, path.join(pc, 'ubisoft'), async () => (h.env.platform === 'win32' ? findHelper('ubisoft', h.env).then((x) => x && path.dirname(x)) : 'C:\\Program Files (x86)\\Ubisoft\\Ubisoft Game Launcher'))
+    this.battlenet = new BattleNet(this.vault, h.pageFetch(BNET_PARTITION), () => h.keep(BNET_PARTITION))
+    this.xbox = new Xbox(this.vault, f, h.env, { elevated: (t) => elevated(t, h.pcDir, h.env) })
+    this.retro = new Retro(this.vault, f, { dir: path.join(h.dir, 'retro'), worker: h.worker, wasm: h.wasm, seven: h.seven })
+    this.client = new SteamClient(h.env)
+    this.hours = new Hours(path.join(h.dir, 'hours'), h.device, h.changed, () => this.games.values())
+    this.trophies = new Trophies(path.join(h.dir, 'trophies'))
+    this.epicStatus = new EpicStatus(() => this.epic.key(), () => this.mixFriends())
+    this.downloads = new Downloads({
+      file: path.join(h.pcDir, 'downloads.json'), changed: h.changed,
+      work: (j, signal, tell) => this.work(j, signal, tell), finished: (j, r) => this.finished(j, r), dropped: (j) => this.dropped(j), paused: (j) => (j.store === 'steam' ? this.client.pause() : j.store === 'xbox' ? this.xbox.pause(j.ref) : Promise.resolve()),
+    })
+  }
+
+  private get games() { return this.h.library.games }
+  private shop<K extends AccountId>(id: K): { steam: Steam; epic: Epic; gog: Gog; amazon: Amazon; ea: Ea; ubisoft: Ubisoft; battlenet: BattleNet; xbox: Xbox; retro: Retro }[K] { return this[id] as any }
+  signedIn(id: AccountId) { return this.accounts[id].status === 'on' || this.accounts[id].status === 'working' && !!this.shop(id).who() }
+  /** Accounts that are signed in, including those whose sign-in has to be renewed: their games stay listed. */
+  has(id: AccountId) { return this.accounts[id].status !== 'off' }
+
+  async init() {
+    await this.vault.load()
+    await Promise.all([this.retro.init(), this.trophies.init(), this.downloads.init(), this.hours.init(this.games.values())])
+    this.unsent = (await readJson(this.unsentFile)) ?? []
+    for (const id of [...this.shops, 'retro'] as AccountId[]) if (this.shop(id).who()) this.accounts[id] = { status: 'on', games: id === 'retro' ? undefined : this.count(id) }
+    this.friends = ((await readJson<FriendView[]>(this.friendsFile)) ?? []).filter((f) => this.has(f.from)).map((f) => ({ ...f, state: 'offline', game: undefined, gameId: undefined, note: undefined }))
+  }
+  private get unsentFile() { return path.join(this.h.pcDir, 'unsent.json') }
+  private get setupFile() { return path.join(this.h.pcDir, 'setup-done.json') }
+  private get friendsFile() { return path.join(this.h.pcDir, 'friends.json') }
+  private count(id: ShopId) { let n = 0; for (const g of this.games.values()) if (g.source === id && g.owned) n++; return n }
+
+  /** Everything that needs a connection. Called once the window is there. */
+  start() {
+    this.downloads.resume()
+    if (this.has('epic')) this.epicStatus.start()
+    const tick = () => {
+      if (this.stopped) return
+      this.timer = setTimeout(tick, 15_000)
+      const now = Date.now()
+      if (now - this.polled > (this.h.visible() ? 60_000 : 5 * 60_000)) void this.pollFriends()
+      if (now - this.presented > 4.5 * 60_000) void this.present()
+      if (now - this.looked > 6 * HOUR) void this.refresh().catch(() => {})
+    }
+    tick()
+  }
+  private looked = 0
+
+  async stop() {
+    this.stopped = true
+    clearTimeout(this.timer)
+    this.epicStatus.stop()
+    await Promise.all([this.downloads.close(), Promise.race([this.hours.idle(), new Promise((r) => setTimeout(r, 15_000))]), this.has('gog') && this.h.settings().sharePlaying ? Promise.race([this.gog.leave().catch(() => {}), new Promise((r) => setTimeout(r, 2000))]) : undefined])
+  }
+
+  // ------------------------------------------------------------ accounts
+
+  views(): AccountView[] {
+    return ([...this.shops, 'retro'] as AccountId[]).map((id) => {
+      const a = this.accounts[id], who = this.shop(id).who()
+      return { id, name: this.shop(id).name, status: a.status, message: a.message, games: a.games, user: who?.name, avatar: who?.avatar }
+    })
+  }
+  me(): MeView {
+    const all = this.views().filter((a) => a.user), a = all.find((x) => x.id === this.h.settings().profileFrom) ?? all[0]
+    return { name: a?.user ?? this.h.env.user, avatar: a?.avatar, from: a?.id, playing: this.playing?.title, since: this.playing?.since }
+  }
+
+  async signIn(id: AccountId, v?: { user: string; key: string }) {
+    const before = this.accounts[id]
+    this.accounts[id] = { ...before, status: 'working', message: undefined }
+    this.h.changed()
+    try {
+      if (id === 'retro') await this.retro.signIn(String(v?.user ?? ''), String(v?.key ?? ''))
+      else await this.shop(id as ShopId).signIn(this.h.ask)
+    } catch (e) {
+      this.accounts[id] = before
+      this.h.changed()
+      if ((e as Error).message === 'closed') return
+      throw e
+    }
+    this.accounts[id] = { status: 'on' }
+    const s = this.h.settings()
+    if (id !== 'retro' && s.stores && !s.stores.includes(id as StoreId)) { s.stores.push(id as StoreId); await this.h.saveSettings() }
+    this.h.changed()
+    if (id === 'epic') this.epicStatus.start()
+    void this.pollFriends()
+    if (id === 'retro') { this.h.toast('good', 'RetroAchievements is connected.'); void this.lookAtRoms(); return }
+    const n = await this.loadOwned(id)
+    if (n !== null) this.h.toast('good', `${n} ${n === 1 ? 'game' : 'games'} from ${this.shop(id).name} ${n === 1 ? 'is' : 'are'} in your library.`)
+    void this.loadTrophies([id])
+    void this.hours.sync()
+  }
+
+  async signOut(id: AccountId) {
+    const mine = [...this.games.values()].filter((g) => (id === 'retro' ? !!g.emu : g.source === id)).map((g) => g.id)
+    await this.shop(id).signOut()
+    this.accounts[id] = { status: 'off' }
+    if (id === 'epic') this.epicStatus.stop()
+    if (id !== 'retro') { this.h.library.dropOwned(id); await this.h.library.save(); await this.h.forget(`persist:signin-${id}`); await this.h.forget(`signin-${id}`) }
+    await this.trophies.drop(mine)
+    this.friendsBy.delete(id)
+    this.mixFriends()
+    this.h.changed()
+  }
+
+  /** An answer that says "sign in again" is shown at the account, and nothing else asks that store until then. */
+  private async guard<T>(id: AccountId, fn: () => Promise<T>): Promise<T | null> {
+    try { const r = await fn(); if (this.accounts[id].message) { this.accounts[id].message = undefined; this.h.changed() } return r } catch (e) {
+      if (e instanceof SignInOver) { this.accounts[id] = { ...this.accounts[id], status: 'over', message: e.message }; if (id === 'epic') this.epicStatus.stop() } else if (this.accounts[id].status !== 'over') this.accounts[id].message = errorText(e)
+      this.h.changed()
+      return null
+    }
+  }
+
+  async reload(id: ShopId) { await this.loadOwned(id) }
+
+  private async loadOwned(id: ShopId): Promise<number | null> {
+    this.accounts[id] = { ...this.accounts[id], status: 'working' }
+    this.h.changed()
+    const rows = await this.guard(id, () => (id === 'xbox' ? this.xbox.owned(this.h.settings().gamePass) : this.shop(id).owned()))
+    if (this.accounts[id].status === 'working') this.accounts[id].status = 'on'
+    if (rows && this.has(id)) {
+      // Everything that only one store's own app can install says so.
+      await this.h.library.setOwned(id, rows)
+      this.accounts[id].games = this.count(id)
+      this.accounts[id].at = Date.now()
+      if (id === 'epic' || id === 'gog' || id === 'ea' || id === 'xbox') await this.loadMinutes(id)
+    }
+    // What friends play may be one of these.
+    if (rows) this.mixFriends()
+    this.h.changed()
+    return rows ? this.accounts[id].games ?? rows.length : null
+  }
+
+  private async loadMinutes(id: 'epic' | 'gog' | 'ea' | 'xbox') {
+    const mine = [...this.games.values()].filter((g) => g.source === id && g.owned)
+    // GOG only tells it game by game: ask once for each, and later for those that were played or are installed.
+    const some = id === 'gog' ? mine.filter((g) => !g.missing || g.playedMinutes || g.playedMinutes === undefined || this.hours.of(g).minutes).slice(0, 400) : mine
+    const m = id === 'epic' ? await this.epic.minutes().catch(() => null) : await this[id].minutes(some.map((g) => g.sourceId)).catch(() => null)
+    if (!m) return
+    for (const g of mine) { const x = m.get(g.sourceId) as { minutes: number; last?: number } | undefined; if (x) { g.playedMinutes = Math.max(g.playedMinutes ?? 0, x.minutes); if (x.last) g.lastPlayed = Math.max(g.lastPlayed ?? 0, x.last) } }
+    if (id === 'gog') for (const g of some) g.playedMinutes ??= 0
+    await this.h.library.save()
+  }
+
+  /** Looks at everything again: games, hours, achievements, updates. */
+  async refresh(): Promise<void> {
+    this.looked = Date.now()
+    void this.pollFriends()
+    void this.flush()
+    const on = this.shops.filter((id) => this.accounts[id].status === 'on')
+    await Promise.all(on.map((id) => this.loadOwned(id)))
+    await this.checkUpdates().catch(() => {})
+    this.h.changed()
+    void this.loadTrophies(on)
+    void this.lookAtRoms()
+    void this.hours.sync()
+  }
+
+  // ------------------------------------------------------------ hours
+
+  minutes(g: Game) { return this.hours.of(g) }
+
+  /** A game was closed. */
+  async ended(g: Game, start: number, minutes: number) {
+    await this.hours.add(g, start, minutes)
+    const store = this.storeOf(g)
+    // The store only hears of it when its own app wasn't there.
+    if (g.own && store && (store.id === 'epic' || store.id === 'gog') && minutes >= 1) {
+      this.unsent.push({ store: store.id, id: store.ref, from: start, to: start + minutes * 60_000 })
+      await writeAtomic(this.unsentFile, JSON.stringify(this.unsent))
+      void this.flush()
+    }
+    void this.newTrophies(g)
+  }
+
+  private flushing = false
+  private async flush() {
+    if (this.flushing) return
+    this.flushing = true
+    try {
+      for (const x of [...this.unsent]) {
+        if (this.accounts[x.store].status !== 'on') continue
+        try { await (x.store === 'epic' ? this.epic.report(x.id, x.from, x.to, this.machine) : this.gog.report(x.id, x.from, x.to)) } catch (e) { if (!(e instanceof HttpError) || e.status === 0 || e.status === 429 || e.status >= 500) continue }
+        this.unsent = this.unsent.filter((y) => y !== x)
+      }
+      await writeAtomic(this.unsentFile, JSON.stringify(this.unsent.slice(-200)))
+    } finally { this.flushing = false }
+  }
+  private get machine() { return (this.h.device.id + '0'.repeat(32)).slice(0, 32).toUpperCase() }
+
+  // ------------------------------------------------------------ achievements
+
+  /** Which account knows this game, and under which number. */
+  private storeOf(g: Game): { id: ShopId; ref: string } | null {
+    // Hours of EA's games are kept by title, because its app and its account number them differently.
+    if (g.source === 'ea') return { id: 'ea', ref: g.sourceId.replace(/@[0-9a-f]{6}$/, '') }
+    const [store, ref] = hourKey(g).split(/:(.*)/s) as [string, string]
+    return SHOPS.includes(store as ShopId) && !g.emu ? { id: store as ShopId, ref } : null
+  }
+
+  private async fetchTrophies(g: Game): Promise<{ from: AccountId; items: Trophy[]; note?: string; page?: string } | null> {
+    if (g.emu) {
+      if (!this.has('retro') || !this.retro.covers(g.emu)) return null
+      const m = await this.retro.match({ ...g.emu, title: g.customTitle || g.title })
+      return m && { from: 'retro', items: await this.retro.trophies(m.id), ...this.about(g) }
+    }
+    const s = this.storeOf(g)
+    if (!s || !TROPHY_SHOPS.includes(s.id) || !this.has(s.id)) return null
+    return { from: s.id, items: await this.shop(s.id as TrophyShop).trophies(s.ref), ...this.about(g) }
+  }
+  /** What one should know about a game's achievements. */
+  private about(g: Game): { note?: string; page?: string } {
+    const m = g.emu && this.retro.known(g.emu)
+    if (m) return { page: this.retro.page(m.id), note: m.by === 'name' ? 'Matched by name. RetroAchievements may know another version of this game than the file you have.' : undefined }
+    // GOG's part inside a game only talks to Galaxy on the same PC, not to GOG itself.
+    if (!g.missing && (g.source === 'gog' || g.source === 'gog-offline')) return { note: this.h.env.platform === 'win32' ? 'GOG games only unlock new ones while GOG Galaxy is running.' : 'GOG games only unlock new ones while GOG Galaxy is running, which exists for Windows only.' }
+    return {}
+  }
+
+  async trophyList(id: string, fresh: boolean): Promise<TrophyList | null> {
+    const g = this.games.get(id)
+    if (!g) return null
+    const kept = await this.trophies.list(id)
+    if (!fresh || (kept && Date.now() - kept.at < 5 * 60_000)) return kept && { ...kept, ...this.about(g) }
+    const r = await this.fetchTrophies(g)
+    if (!r) return kept
+    await this.trophies.put(id, r.from, r.items)
+    this.h.changed()
+    return { from: r.from, at: Date.now(), items: r.items, note: r.note, page: r.page }
+  }
+
+  /** What was unlocked while playing. The stores need a moment to hear of it. */
+  private async newTrophies(g: Game) {
+    const had = await this.trophies.list(g.id)
+    await new Promise((r) => setTimeout(r, 8000))
+    const r = await this.fetchTrophies(g).catch(() => null)
+    if (!r) return
+    const fresh = await this.trophies.put(g.id, r.from, r.items)
+    this.h.changed()
+    if (had && fresh.length) this.h.toast('good', fresh.length === 1 ? `Achievement unlocked: ${fresh[0]!.name}` : `${fresh.length} achievements unlocked in ${g.customTitle || g.title}.`)
+  }
+
+  private async loadTrophies(ids: ShopId[]) {
+    if (ids.includes('steam') && this.accounts.steam.status === 'on') await this.guard('steam', async () => {
+      const played = [...this.games.values()].filter((g) => g.source === 'steam' && (g.owned || !g.missing) && (g.playedMinutes || !g.missing))
+      const m = await this.steam.progress(played.map((g) => g.sourceId))
+      for (const g of played) { const x = m.get(g.sourceId); if (x) this.trophies.count(g.id, x.unlocked, x.total) }
+      await this.trophies.save()
+      this.h.changed()
+    })
+    // The whole list, for what was played lately. The others follow when their page is opened.
+    const when = (g: Game) => Math.max(g.lastPlayed ?? 0, this.hours.of(g).last ?? 0)
+    const todo = [...this.games.values()].filter((g) => { const s = this.storeOf(g); return s && TROPHY_SHOPS.includes(s.id) && ids.includes(s.id) && (g.owned || !g.missing) && (when(g) || g.playedMinutes || (!g.missing && s.id !== 'steam')) }).sort((a, b) => when(b) - when(a)).slice(0, 40)
+    for (const g of todo) {
+      if (this.stopped) return
+      const kept = await this.trophies.list(g.id)
+      if (kept && kept.at > Math.max(when(g), Date.now() - 7 * 24 * HOUR)) continue
+      const r = await this.fetchTrophies(g).catch(() => null)
+      if (r) await this.trophies.put(g.id, r.from, r.items)
+      this.h.changed()
+    }
+  }
+
+  private reading = false
+  private again = false
+  /** Finds out which games of RetroAchievements the ROMs are, one after the other. */
+  async lookAtRoms(): Promise<void> {
+    if (!this.signedIn('retro')) return
+    if (this.reading) { this.again = true; return } // games came in meanwhile
+    this.reading = true
+    try {
+      const by = new Map<number, Game[]>()
+      let n = 0
+      const through = await this.guard('retro', async () => {
+        for (const g of [...this.games.values()]) {
+          if (this.stopped || !this.has('retro')) return false
+          if (!g.emu || g.missing || !this.retro.covers(g.emu)) continue
+          // A broken file only costs this game its match. No connection ends the search until the next time.
+          const m = await this.retro.match({ ...g.emu, title: g.customTitle || g.title }).catch((e) => { if (e instanceof HttpError || e instanceof SignInOver) throw e; return null })
+          if (m) { by.set(m.id, [...(by.get(m.id) ?? []), g]); if (!this.trophies.counts[g.id]) this.trophies.count(g.id, 0, m.total) }
+          if (++n % 25 === 0) this.h.changed()
+        }
+        return true
+      })
+      if (!through) return
+      const mine = await this.guard('retro', () => this.retro.progress())
+      for (const p of mine ?? []) for (const g of by.get(p.id) ?? []) this.trophies.count(g.id, p.unlocked, p.total)
+      await this.trophies.save()
+      this.h.changed()
+    } finally { this.reading = false }
+    if (this.again && !this.stopped) { this.again = false; return this.lookAtRoms() }
+  }
+
+  async profile(): Promise<ProfileView> {
+    const seen = new Map<string, { id?: string; title: string; minutes: number }>()
+    const here = [...this.games.values()].filter((g) => !g.hidden && (!g.missing || g.owned))
+    for (const g of here) {
+      const minutes = Math.round(Math.max(g.playedMinutes ?? 0, this.hours.of(g).minutes, g.trackedMinutes)), k = hourKey(g), old = seen.get(k)
+      if (minutes > (old?.minutes ?? 0)) seen.set(k, { id: g.id, title: g.customTitle || g.title, minutes })
+    }
+    // Also what was played on another PC, or in a store that isn't signed in here.
+    const hidden = new Set([...this.games.values()].filter((g) => g.hidden).map(hourKey))
+    for (const [k, r] of this.hours.everything()) if (!seen.has(k) && !hidden.has(k) && r.minutes >= 1) seen.set(k, { title: r.title, minutes: Math.round(r.minutes) })
+    const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - ((start.getDay() + 6) % 7) - 7 * 7)
+    const weeks = Array.from({ length: 8 }, (_, i) => { const d = new Date(start); d.setDate(d.getDate() + i * 7); return { from: d.getTime(), minutes: 0 } })
+    for (const s of this.hours.days(start.getTime())) weeks.findLast((w) => w.from <= s.at)!.minutes += s.minutes
+    const names = new Map(here.map((g) => [g.id, g.customTitle || g.title])), counts = Object.entries(this.trophies.counts).filter(([id]) => names.has(id)).map(([, c]) => c)
+    return {
+      minutes: [...seen.values()].reduce((n, x) => n + x.minutes, 0), games: seen.size, top: [...seen.values()].sort((a, b) => b.minutes - a.minutes).slice(0, 6), weeks,
+      trophies: { unlocked: counts.reduce((n, c) => n + c.unlocked, 0), total: counts.reduce((n, c) => n + c.total, 0), perfect: counts.filter((c) => c.total > 0 && c.unlocked === c.total).length },
+      recent: this.trophies.recent.filter((r) => names.has(r.game)).slice(0, 12).map((r) => ({ ...r, gameId: r.game, game: names.get(r.game)! })), devices: this.hours.devices, backedUp: this.hours.synced, backupError: this.hours.error,
+    }
+  }
+
+  // ------------------------------------------------------------ friends
+
+  private polling: Promise<void> | null = null
+  pollFriends() {
+    this.polled = Date.now()
+    this.polling ??= (async () => {
+      await Promise.all((['steam', 'epic', 'gog', 'xbox', 'retro'] as const).map(async (id) => {
+        if (this.accounts[id].status !== 'on' && this.accounts[id].status !== 'working') return
+        const r = await this.guard(id, () => this[id].friends())
+        if (r && this.has(id)) this.friendsBy.set(id, r)
+      }))
+      this.mixFriends()
+    })().finally(() => { this.polling = null })
+    return this.polling
+  }
+
+  private saved = ''
+  private mixFriends() {
+    const titles = new Map<string, string>()
+    for (const g of this.games.values()) if (!g.emu && (!g.missing || g.owned)) titles.set(normTitle(g.title), g.id)
+    const out: FriendView[] = []
+    for (const [from, list] of this.friendsBy) for (const f of list) {
+      const s = from === 'epic' ? this.epicStatus.of(f.id) : undefined, x = { ...f, ...s }
+      const id = x.ref ? `${from}:${x.ref}` : undefined
+      out.push({ id: `${from}:${f.id}`, from, name: f.name, avatar: f.avatar, state: x.state, game: x.game, gameId: x.game ? (id && this.games.has(id) ? id : titles.get(normTitle(x.game))) : undefined, note: x.note, last: x.last })
+    }
+    // Accounts that didn't answer yet keep the names from last time.
+    for (const f of this.friends) if (!this.friendsBy.has(f.from) && this.has(f.from)) out.push(f)
+    const rank = { playing: 0, online: 1, away: 2, offline: 3 }, by = new Intl.Collator().compare
+    this.friends = out.sort((a, b) => rank[a.state] - rank[b.state] || by(a.name, b.name))
+    const names = JSON.stringify(this.friends.map(({ id, from, name, avatar, last }) => ({ id, from, name, avatar, state: 'offline', last })))
+    if (names !== this.saved) { this.saved = names; void writeAtomic(this.friendsFile, names).catch(() => {}) }
+    this.h.changed()
+  }
+
+  setPlaying(g: Game | null) {
+    const s = g && this.storeOf(g)
+    this.playing = g && { id: g.id, title: g.customTitle || g.title, since: Date.now(), ref: s?.ref, store: s?.id }
+    this.h.changed()
+    void this.present()
+  }
+
+  /** Friends elsewhere see what is played here, unless the person turned that off. */
+  async present() {
+    this.presented = Date.now()
+    const share = this.h.settings().sharePlaying
+    this.epicStatus.play(share ? this.playing?.title : undefined)
+    if (this.accounts.gog.status === 'on' && share) await this.gog.present(this.playing?.store === 'gog' ? this.playing.ref : undefined).catch(() => {})
+    else if (this.accounts.gog.status === 'on') await this.gog.leave().catch(() => {})
+  }
+
+  // ------------------------------------------------------------ downloads
+
+  private target(g: Game, want?: Target): { target: Target; targets: Target[] } {
+    if (this.h.env.platform === 'win32') return { target: 'windows', targets: ['windows'] }
+    const targets: Target[] = g.source === 'gog' && g.linux ? ['linux', 'windows'] : g.source === 'steam' ? ['linux'] : ['windows']
+    return { targets, target: want && targets.includes(want) ? want : targets[0]! }
+  }
+
+  canInstall(g: Game) { return !!g.missing && !!g.owned && !g.needs && this.shops.includes(g.source as ShopId) }
+
+  /** Where Windows programs of a store live: here, or in the prefix that they share. */
+  private async ground(id: HelperId): Promise<Env | null> { return this.h.env.platform === 'win32' ? this.h.env : (await this.h.shared?.env(id)) ?? null }
+  private async helperAt(id: HelperId): Promise<string | undefined> { const e = await this.ground(id); return e ? findHelper(id, e).catch(() => undefined) : undefined }
+
+  async plan(id: string, c: { dir?: string; target?: Target } = {}): Promise<InstallPlan> {
+    const g = this.game(id), store = g.source as ShopId, { target, targets } = this.target(g, c.target)
+    const set = this.h.settings().installDir, base = set || this.h.defaultFolder
+    const libs = store === 'steam' ? await this.client.libraries() : [], drives = store === 'xbox' ? await this.xbox.drives() : undefined
+    const at = (p: string) => drives?.find((d) => d.path.toLowerCase() === path.win32.parse(p).root.toLowerCase())?.path
+    const dir = drives ? (c.dir && at(c.dir)) || at(base) || drives[0]?.path || 'C:\\' : c.dir || (store === 'steam' && !set && libs[0]) || base
+    const out: InstallPlan = { dir, targets, target, folders: drives ? [] : [...new Set([...(store === 'steam' ? libs : []), base])], drives, free: drives?.find((d) => d.path === dir)?.free ?? (await freeSpace(dir)) }
+    if (store === 'steam') { out.problem = await this.client.problem(); out.note = 'Steam downloads this in the background, because its games only run with Steam. If Steam is open, it restarts once.' }
+    if (store === 'xbox') { out.note = 'Windows itself downloads this in the background and puts it in a folder of its own on the drive you choose. It has to be yours, or part of an active Game Pass.'; out.elsewhere = 'the Xbox app' }
+    if (isHelper(store)) {
+      const missing = !(await this.helperAt(store))
+      out.helper = { name: HELPERS[store].name, missing, must: store === 'battlenet' }
+      if (!missing) out.elsewhere = HELPERS[store].name
+      if (store === 'battlenet') out.note = missing ? 'Blizzard’s games come through a small service that belongs to Battle.net. The launcher gets Battle.net for you. Sign in there once, then the download goes on here.' : 'Battle.net’s own service downloads this in the background. If it asks for a sign-in, open Battle.net once.'
+      else {
+        const n = HELPERS[store].name, from = `It comes straight from ${store === 'ea' ? 'EA' : 'Ubisoft'}.`
+        out.note = !missing ? `${from} ${n.replace(/^the /, 'The ')} starts it, because it checks that the game is yours.` : this.h.env.platform === 'win32' ? undefined : `${from} To start it, ${n} is needed: the launcher installs it before the first start, and you sign in there once.`
+      }
+    }
+    if (out.problem) return out
+    const key = `${id}/${target}`
+    let p = this.plans.get(key)
+    if (!p || Date.now() - p.at > 15 * 60_000) {
+      const plan = store === 'steam' ? this.client.info([g.sourceId]).then((m): Plan => { const i = m.get(g.sourceId); return { download: i?.download, disk: i?.disk } }) : store === 'gog' ? this.gog.plan(g.sourceId, target) : store === 'battlenet' ? Promise.resolve<Plan>({}) : this.shop(store as 'epic' | 'amazon' | 'ea' | 'ubisoft' | 'xbox').plan(g.sourceId)
+      plan.catch(() => this.plans.delete(key))
+      this.plans.set(key, (p = { at: Date.now(), plan }))
+    }
+    let size: Plan
+    try { size = await p.plan } catch (e) {
+      // Without an answer about the size nothing can be downloaded here, but the store's own app may still manage.
+      if (!out.elsewhere || e instanceof SignInOver) throw e
+      return { ...out, problem: errorText(e) }
+    }
+    return { ...out, download: size.download, disk: size.disk, problem: size.disk && out.free !== undefined && size.disk > out.free ? `There isn’t enough free space ${drives ? 'on this drive' : 'in this folder'}.` : undefined }
+  }
+
+  /** The way out: the store's own app shows the game, and installs it there. */
+  async openElsewhere(id: string) {
+    const g = this.game(id), ref = g.sourceId.replace(/@[0-9a-f]{6}$/, ''), store = g.source
+    const url = store === 'ubisoft' ? `uplay://install/${ref}` : store === 'ea' ? 'origin2://library/open' : store === 'battlenet' ? `battlenet://${launchCode(ref) ?? ''}` : store === 'xbox' ? await this.xbox.page(ref) : ''
+    if (!url) return
+    if (this.h.env.platform === 'win32') return this.h.openUrl(url)
+    const exe = isHelper(store) && (await this.helperAt(store))
+    if (!exe) throw new Error('This store’s app isn’t on this PC.')
+    await this.h.shared!.run(store as HelperId, exe, [url], false)
+  }
+  private game(id: string) { const g = this.games.get(id); if (!g) throw new Error('This game is no longer in your library.'); return g }
+
+  async install(id: string, c: { dir: string; target?: Target; helper?: boolean }) {
+    const g = this.game(id)
+    if (g.needs) throw new Error(`${g.title} has to be installed with ${g.needs}.`)
+    if (!this.canInstall(g)) throw new Error(`${g.title} is installed already.`)
+    if (!path.isAbsolute(c.dir)) throw new Error('Choose a folder first.')
+    await this.downloads.add({ game: id, store: g.source as ShopId, ref: g.sourceId, title: g.customTitle || g.title, kind: 'install', base: path.normalize(c.dir), target: this.target(g, c.target).target, helper: c.helper || undefined })
+  }
+
+  async refreshGame(id: string, kind: 'update' | 'repair') {
+    const g = this.game(id)
+    if (!g.own) throw new Error('This game is looked after by its own app.')
+    await this.downloads.add({ game: id, store: g.own.store, ref: g.own.id, title: g.customTitle || g.title, kind, base: path.dirname(g.own.dir), dir: g.own.dir, target: g.own.target })
+  }
+
+  private async work(j: Job, signal: AbortSignal, tell: Parameters<ConstructorParameters<typeof Downloads>[0]['work']>[2]): Promise<Own | string> {
+    if (this.playing?.id === j.game) throw new Error('Close the game first.')
+    if (j.store === 'steam') return this.client.install({ id: j.ref, title: j.title, base: j.base, owner: this.steam.who()?.id, signal, tell })
+    if (j.store === 'xbox') { await this.xbox.install({ pfn: j.ref, title: j.title, base: j.base, kind: j.kind, signal, tell }); return '' }
+    await fs.mkdir(j.base, { recursive: true }).catch((e) => { throw new Error(['EACCES', 'EPERM', 'EROFS'].includes(e.code) ? 'The launcher may not write in this folder. Pick another one.' : 'This folder can’t be made. Is its drive connected?') })
+    if (j.store === 'battlenet') return this.blizzard(j, signal, tell)
+    const own = await this[j.store as 'epic' | 'gog' | 'amazon' | 'ea' | 'ubisoft'].work({ id: j.ref, title: j.title, base: j.base, dir: j.dir, target: j.target, kind: j.kind, signal, tell })
+    if (isHelper(j.store) && j.helper && this.h.env.platform === 'win32' && !(await this.helperAt(j.store))) try { own.setup = [await this.helperStep(j.store, signal, tell), ...(own.setup ?? [])] } catch (e) { if (signal.aborted) throw e; this.h.toast('info', `${j.title} is here, but ${errorText(e)}`) }
+    return own
+  }
+  private async helperStep(id: HelperId, signal?: AbortSignal, tell?: (m: Meterable) => void) {
+    const h = HELPERS[id]
+    return { name: h.name.replace(/^the /, ''), exe: await fetchHelper(id, { dir: path.join(this.h.pcDir, 'helpers'), fetch: this.h.fetch, env: this.h.env, signal, tell }), args: h.args, own: `helper/${Date.now()}` }
+  }
+
+  /** Blizzard's games: Battle.net's own service does the work. */
+  private async blizzard(j: Job, signal: AbortSignal, tell: (m: Meterable) => void): Promise<string> {
+    const win = this.h.env.platform === 'win32'
+    if (!(await this.helperAt('battlenet'))) {
+      if (!j.helper) throw new Error('Battle.net has to be on this PC for this. Start the download again to get it.')
+      const s = await this.helperStep('battlenet', signal, tell)
+      tell({ note: 'Follow the window of Battle.net’s setup', share: 0 })
+      const all = win ? this.h.env.powershell(`Start-Process -FilePath '${s.exe.replace(/'/g, "''")}' -ArgumentList '${s.args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ').replace(/'/g, "''")}' -Wait`, 60 * 60_000).then(() => {}, () => {}) : this.h.shared!.run('battlenet', s.exe, s.args, true)
+      await Promise.race([all, new Promise<void>((ok) => signal.addEventListener('abort', () => ok(), { once: true }))])
+      if (signal.aborted) throw new Error('stopped')
+      if (!(await this.helperAt('battlenet'))) throw new Error('Battle.net wasn’t installed. Try again.')
+      throw new YourTurn('Battle.net is on this PC now. Sign in there once, then go on with this download.')
+    }
+    const env = (await this.ground('battlenet'))!, dir = path.join(j.base, folderName(j.title)), agent = new Agent(win ? here(env) : { env, path: toWine, start: async (exe, args) => { await this.h.shared!.run('battlenet', exe, args, false); return null } })
+    tell({ note: 'Starting Battle.net’s download service', folder: dir })
+    try { await agent.open(signal); await agent.install({ uid: j.ref, dir, kind: j.kind === 'repair' ? 'repair' : 'install', signal, tell }) } finally { await agent.close().catch(() => {}) }
+    return dir
+  }
+
+  /** Windows: the store's app was never installed, or is gone. */
+  async helperMissing(g: Game): Promise<string | undefined> { const id = g.own?.store; return id && isHelper(id) && !(await this.helperAt(id)) ? HELPERS[id].name : undefined }
+  async getHelper(id: string) {
+    const store = this.game(id).own?.store
+    if (!store || !isHelper(store)) return
+    const h = HELPERS[store], The = h.name.replace(/^the /, 'The ')
+    await setUpOnce([await this.helperStep(store)], this.setupFile, this.h.env)
+    if (!(await this.helperAt(store))) throw new Error(`${The} wasn’t installed. Try again, and answer Windows’ question with Yes.`)
+    this.h.toast('good', `${The} is installed. Sign in there once.`)
+  }
+
+  /** Linux: before a game starts, the store's app has to be in its prefix. */
+  async helperReady(g: Game, note: (s: string) => void) {
+    const id = g.own?.store
+    if (!id || !isHelper(id) || !this.h.shared || (await this.helperAt(id))) return
+    const h = HELPERS[id]
+    note(`Getting ${h.name}`)
+    const s = await this.helperStep(id, undefined, (m) => { if (m.share !== undefined) note(`Getting ${h.name}: ${Math.round(m.share * 100)}%`) })
+    note(`Installing ${h.name}. Sign in there when it opens`)
+    await this.h.shared.run(id, s.exe, s.args, true)
+    if (!(await this.helperAt(id))) throw new Error(`${h.name.replace(/^the /, 'The ')} couldn’t be installed. Try again, or choose another Proton version in the settings.`)
+  }
+
+  private async finished(j: Job, r: Own | string) {
+    const g = this.games.get(j.game)
+    if (typeof r === 'string') {
+      await this.h.rescan()
+      // Wine writes down what was installed only every now and then.
+      if (j.store === 'battlenet' && this.h.shared) for (let i = 0; g?.missing && i < 20; i++) { await new Promise((ok) => setTimeout(ok, 3000)); await this.h.rescan() }
+      if (g?.missing && (j.store === 'xbox' || j.store === 'battlenet')) { this.h.toast('info', `${j.title} is installed, but the launcher can’t find it yet. Look for games again in a moment.`); return }
+      if (g) this.h.arrived(g)
+    } else if (g) {
+      Object.assign(g, { own: r, installDir: r.dir, missing: false, newer: undefined })
+      if (isHelper(r.store) && this.h.shared) g.winePrefix ??= this.h.shared.prefix(r.store)
+      if (!g.launchPicked) g.launch = r.launch ? this.hand(r) : r.exe ? { kind: 'exe', exe: r.exe, args: r.args, cwd: r.cwd ?? path.dirname(r.exe) } : undefined
+      await this.h.library.save()
+      if (r.setup?.length && this.h.env.platform === 'win32') {
+        const left = await setUpOnce(r.setup, this.setupFile, this.h.env)
+        if (left) this.h.toast('info', `${j.title}: ${left}`)
+      }
+      this.h.arrived(g)
+    }
+    this.h.toast('good', j.kind === 'install' ? `${j.title} is ready to play.` : j.kind === 'update' ? `${j.title} is up to date.` : `${j.title}: all files are in order.`)
+  }
+
+  /** A link for the store's app. On Linux that app gets it directly, in its own prefix. */
+  private hand(r: Own): LaunchSpec {
+    if (!this.h.shared || r.launch?.kind !== 'url' || r.store !== 'ubisoft') return r.launch!
+    return { kind: 'exe', exe: path.join(this.h.shared.prefix('ubisoft'), 'pfx', 'drive_c', 'Program Files (x86)', 'Ubisoft', 'Ubisoft Game Launcher', 'UbisoftConnect.exe'), args: r.launch.url, cwd: r.dir }
+  }
+
+  /** Cancelled: takes away what was downloaded so far. Only ever the one folder that this download made. */
+  private async dropped(j: Job) {
+    if (j.store === 'steam') { if (j.kind === 'install') await this.client.remove(j.ref); return }
+    if (j.store === 'xbox') { if (j.kind === 'install') await this.xbox.cancel(j.ref); return }
+    if (j.kind === 'install' && (j.store === 'ea' || j.store === 'ubisoft')) await this[j.store].remove(j.ref)
+    if (j.kind === 'install' && j.made && pathKey(path.dirname(j.made), true) === pathKey(j.base, true) && path.basename(j.made)) await fs.rm(j.made, { recursive: true, force: true })
+  }
+
+  async uninstall(id: string) {
+    const g = this.game(id)
+    if (this.playing?.id === id) throw new Error('Close the game first.')
+    await this.downloads.act(id, 'cancel')
+    if (g.own) {
+      const { store, dir } = g.own
+      if (!(await this.isGameFolder(g))) throw new Error(`The folder ${dir} doesn’t look like this game any more, so nothing was deleted.`)
+      const ref = g.own.id
+      await (store === 'gog' ? this.gog.remove(g.own) : this.shop(store as 'epic' | 'amazon' | 'ea' | 'ubisoft').remove(ref))
+      // Also what the game wrote there itself, which the stores' own lists don't name.
+      await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 })
+      Object.assign(g, { own: undefined, launch: undefined, launchPicked: undefined, newer: undefined, missing: true })
+      if (isHelper(store)) { g.partsDone = undefined; await forgetSetup(dir, this.setupFile) }
+      if (isHelper(store) && this.h.env.platform === 'win32') void forgetInWindows(dir, store === 'ubisoft' ? [`HKLM:\\SOFTWARE\\WOW6432Node\\Ubisoft\\Launcher\\Installs\\${ref}`, `HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Uplay Install ${ref}`] : [], this.h.pcDir, this.h.env).catch(() => {})
+    } else if (g.source === 'steam') { await this.client.remove(g.sourceId); g.missing = true } else if (g.source === 'xbox' && this.h.env.platform === 'win32') { await this.xbox.remove(g.sourceId); g.missing = true } else if (g.source === 'battlenet' && this.h.env.platform === 'win32') {
+      // Blizzard's own uninstaller asks once more and tidies up after itself.
+      const line = (await uninstallEntries(this.h.env)).map((e) => e.values.uninstallstring ?? '').find((u) => g.ids?.some((i) => new RegExp(`--uid=${i}(\\s|$)`, 'i').test(u))), m = /^"?([^"]+?\.exe)"?\s*(.*)$/i.exec(line ?? '')
+      if (!m) throw new Error('Battle.net doesn’t know this game any more. Look for it in the Battle.net app.')
+      await this.h.env.powershell(`Start-Process -FilePath '${m[1]!.replace(/'/g, "''")}' -ArgumentList '${m[2]!.replace(/'/g, "''")}' -Wait`, 30 * 60_000).catch(() => {})
+      await this.h.rescan()
+      if (!g.missing) throw new Error('The game is still there. Follow Battle.net’s own window to uninstall it.')
+    } else throw new Error('This game was installed by its own app, which also uninstalls it.')
+    await this.h.library.save()
+    this.h.changed()
+  }
+  /** The folder is deleted with everything in it, so it must be the one this game was put into, and hold nothing else. */
+  private async isGameFolder(g: Game) {
+    const { dir, id, store } = g.own!, win = this.h.env.platform === 'win32'
+    if (!(await isDir(dir))) return true
+    if (path.dirname(dir) === dir || [this.h.env.home, this.h.dir, this.h.pcDir, this.h.settings().installDir, this.h.defaultFolder].some((p) => p && isInside(p, dir, win))) return false
+    if ([...this.games.values()].some((o) => o !== g && !o.missing && o.installDir && isInside(o.installDir, dir, win))) return false
+    const marks = store === 'gog' ? [`goggame-${id}.info`, 'gameinfo', 'start.sh', '.gogdl-linux-manifest'] : store === 'amazon' ? ['fuel.json'] : store === 'ea' ? ['__Installer'] : store === 'ubisoft' ? ['uplay_install.manifest', 'uplay_install.state'] : ['.egstore']
+    if (g.launch?.kind === 'exe' && isInside(g.launch.exe, dir, win) && (await isFile(g.launch.exe))) return true
+    return (await Promise.all(marks.map((f) => exists(path.join(dir, f))))).some(Boolean) || !(await fs.readdir(dir)).length
+  }
+
+  private async checkUpdates() {
+    const own = [...this.games.values()].filter((g) => g.own && !g.missing)
+    const amazon = own.some((g) => g.source === 'amazon') && this.accounts.amazon.status === 'on' ? await this.amazon.outdated().catch(() => []) : []
+    for (const g of own) {
+      if (g.own!.store === 'gog' && g.own!.version) { const v = await this.gog.latest(g.own!.id, g.own!.target).catch(() => undefined); g.newer = v && v !== g.own!.version ? v : undefined } else if (g.own!.store === 'ea' && g.own!.version && this.accounts.ea.status === 'on') { const v = await this.ea.latest(g.own!.id).catch(() => undefined); g.newer = v && v !== g.own!.version ? v : undefined } else if (g.own!.store === 'amazon') g.newer = amazon.includes(g.own!.id) ? 'new' : undefined
+      if (g.newer && this.h.settings().autoUpdateGames && this.playing?.id !== g.id && this.signedIn(g.own!.store)) await this.refreshGame(g.id, 'update')
+    }
+    await this.h.library.save()
+  }
+
+  /** How a game starts that needs its store's word that the person owns it. */
+  async launchOf(g: Game): Promise<LaunchSpec | undefined> {
+    if (!g.own || g.launchPicked || (g.own.store !== 'epic' && g.own.store !== 'amazon')) return g.launch
+    const l = await this[g.own.store].launch(g.own.id)
+    if (l.offline) this.h.toast('info', 'Epic Games can’t be reached, so the game starts offline.')
+    return { kind: 'exe', exe: l.exe, argv: l.argv, cwd: l.cwd, env: l.env }
+  }
+}

@@ -1,0 +1,14 @@
+import type { Api } from './types'
+
+export const METHODS = [
+  'state', 'detectStores', 'chooseStores', 'finishSetup', 'dismissNewStores', 'rescan', 'pickFolder', 'pickExe', 'scanFolder', 'addFolderGames',
+  'forgetFolder', 'romFind', 'romAdd', 'romForget', 'setPlayer', 'addEmulator', 'removeEmulator', 'addGame', 'listExes', 'updateGame', 'setExe', 'setCover', 'removeGame', 'play', 'endSession', 'backup', 'backupAll', 'saves', 'locations',
+  'addSavePath', 'removeSavePath', 'restore', 'conflict', 'resolve', 'openPath', 'openLink', 'setSettings', 'cloudConnect', 'cloudAnswer',
+  'cloudCancel', 'cloudDisconnect', 'cloudGuessFolder',
+  'protonVersions', 'protonDownload', 'protonRemove', 'setSteamTool',
+  'parts', 'setPart', 'installParts', 'addInstallers', 'changeInstaller', 'startInstalls', 'skipInstall', 'pickInstalled', 'pickInstalledDir', 'finishInstalls',
+  'modAnswer', 'modInstall', 'modRemove', 'modAskAgain', 'updateCheck', 'updateAnswer', 'updateCancel', 'copyText', 'shade', 'fullscreen', 'batteryReport', 'batteryRefresh', 'quit',
+  'signIn', 'signOut', 'refreshAccounts', 'installPlan', 'install', 'openElsewhere', 'getHelper', 'refreshGame', 'uninstall', 'download', 'trophies', 'profile',
+] as const satisfies readonly (keyof Api)[]
+
+export type Handlers = Pick<Api, (typeof METHODS)[number]>

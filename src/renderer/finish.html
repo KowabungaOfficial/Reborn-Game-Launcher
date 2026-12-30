@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'self' data:" />
+    <title>Reborn Game Launcher</title>
+  </head>
+  <body>
+    <div id="root">
+      <header class="bar"><span class="brand" aria-hidden="true"><i></i><i></i><i></i><i></i></span></header>
+      <main class="finish">
+        <div role="status">
+          <p class="versions"><span id="from"></span><i aria-hidden="true">--&gt;</i><b id="to"></b></p>
+          <progress aria-label="Update"></progress>
+          <p>Putting the new version in place. The launcher opens in a moment.</p>
+        </div>
+      </main>
+    </div>
+    <script type="module" src="./finish.ts"></script>
+  </body>
+</html>

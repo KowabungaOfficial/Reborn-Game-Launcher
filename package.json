@@ -1,0 +1,109 @@
+{
+  "name": "reborn-game-launcher",
+  "productName": "Reborn Game Launcher",
+  "version": "1.0.0",
+  "description": "A game launcher that keeps your saves in the cloud you choose.",
+  "license": "MIT",
+  "private": true,
+  "main": "dist/main/index.cjs",
+  "author": "KowabungaOfficial",
+  "scripts": {
+    "start": "node scripts/tools.mjs && node scripts/build.mjs && electron .",
+    "build": "node scripts/build.mjs",
+    "check": "tsc --noEmit",
+    "test": "node scripts/tools.mjs && vitest run",
+    "dist:win": "node scripts/tools.mjs win32 && node scripts/build.mjs && electron-builder --win --x64 --publish never && node scripts/portable.mjs win32",
+    "dist:linux": "node scripts/tools.mjs linux && node scripts/build.mjs && electron-builder --linux --x64 --publish never && node scripts/portable.mjs linux"
+  },
+  "devDependencies": {
+    "@fontsource/geist": "^5.3.1",
+    "@types/node": "^26.6.12",
+    "@types/picomatch": "^4.0.3",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "js-yaml": "^5.6.1",
+    "picomatch": "^4.0.7",
+    "playwright-core": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tweetnacl": "^1.0.3",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "yauzl": "^3.4.0",
+    "yazl": "^3.3.1"
+  },
+  "build": {
+    "appId": "io.github.kowabungaofficial.RebornGameLauncher",
+    "productName": "Reborn Game Launcher",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "electronLanguages": [
+      "en-US"
+    ],
+    "compression": "normal",
+    "npmRebuild": false,
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png",
+      "extraResources": [
+        {
+          "from": "vendor/win32",
+          "to": "tools"
+        },
+        {
+          "from": "build/licenses/rcheevos.txt",
+          "to": "tools/rcheevos/License.txt"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Reborn-Game-Launcher-Setup-${version}.${ext}",
+      "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "category": "Game",
+      "icon": "build/icon.png",
+      "synopsis": "Game launcher with cloud saves",
+      "artifactName": "Reborn-Game-Launcher-${version}-linux.${ext}",
+      "extraResources": [
+        {
+          "from": "vendor/linux",
+          "to": "tools"
+        },
+        {
+          "from": "build/licenses/rcheevos.txt",
+          "to": "tools/rcheevos/License.txt"
+        }
+      ]
+    },
+    "publish": null
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KowabungaOfficial/Reborn-Game-Launcher.git"
+  }
+}
