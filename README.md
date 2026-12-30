@@ -1,11 +1,45 @@
 # Reborn Game Launcher
 
 A game launcher for Windows, Linux and the Steam Deck. It shows the games of all your stores in one library, downloads and starts them,
-lets you chat with your friends from all of them and invite them, shows your achievements and hours, and keeps your saves in the cloud
+lets you chat with your friends and invite them, shows your achievements and hours, and keeps your saves in the cloud
 you choose.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/library-light.jpg">
+  <img src="docs/screenshots/library.jpg" alt="The library: covers of all games from every store, with the hours played under them">
+</picture>
 
 > [!NOTE]
 > Claude was used to do a lot of this work.
+
+
+Screenshots
+-------
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><a href="docs/screenshots/chat.jpg"><img src="docs/screenshots/chat.jpg" alt="A chat with a friend, with an invite to a game and a Join button"></a><br>Chat with friends from your stores in one place, and join their game from an invite.</td>
+    <td width="50%" valign="top"><a href="docs/screenshots/achievements.jpg"><img src="docs/screenshots/achievements.jpg" alt="The page of a game, with its achievements and a friend who is playing it"></a><br>Achievements, hours and who is playing on each game's page.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="docs/screenshots/fullscreen.jpg"><img src="docs/screenshots/fullscreen.jpg" alt="The library in fullscreen mode, with the controller buttons at the bottom"></a><br>Fullscreen mode for the Steam Deck, handhelds and TVs.</td>
+    <td width="50%" valign="top"><a href="docs/screenshots/fullscreen-chat.jpg"><img src="docs/screenshots/fullscreen-chat.jpg" alt="A chat in fullscreen mode, with ready-made answers to pick"></a><br>Quick answers, so you can chat with a controller.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="docs/screenshots/cloud-options.jpg"><img src="docs/screenshots/cloud-options.jpg" alt="The list of clouds in the settings"></a><br>Pick the cloud for your saves. Open source ones come first.</td>
+    <td width="50%" valign="top"><a href="docs/screenshots/saves.jpg"><img src="docs/screenshots/saves.jpg" alt="The list of saves, each marked as safe in the cloud"></a><br>See if every save is safe, and go back to an older one.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="docs/screenshots/download.jpg"><img src="docs/screenshots/download.jpg" alt="The download window of a game, with its size and folder"></a><br>Download games in the launcher, into the folder you want.</td>
+    <td width="50%" valign="top"><a href="docs/screenshots/emulators.jpg"><img src="docs/screenshots/emulators.jpg" alt="The import window, with an emulator picked for each console"></a><br>Import emulator games in one step, sorted by console.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="docs/screenshots/proton.jpg"><img src="docs/screenshots/proton.jpg" alt="The Proton settings with a list of versions to download"></a><br>On Linux: GE-Proton by default, or any other version.</td>
+    <td width="50%" valign="top"><a href="docs/screenshots/mod-offer.jpg"><img src="docs/screenshots/mod-offer.jpg" alt="The offer to install Sunset Overdrive Reborn, with what it fixes and adds"></a><br>It offers Reborn mods for games you have, and says what they fix.</td>
+  </tr>
+</table>
+
+The games and friends in the pictures are made up. Click a picture to see it larger.
 
 
 Installation
