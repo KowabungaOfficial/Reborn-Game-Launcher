@@ -8,6 +8,8 @@ export interface LinkState {
   exe: string
   steam?: number
   me: string
+  /** The person's own color, and what can be read on it. */
+  color?: [string, string]
   now?: { id: string; title: string; phase: 'checking' | 'starting' | 'running' | 'saving'; since: number; note?: string }
   /** Played last, installed. `art`: a small cover in the folder of the link. */
   games: { id: string; title: string; minutes: number; last?: number; steam?: number; art?: string }[]

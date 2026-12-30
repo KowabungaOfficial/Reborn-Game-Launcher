@@ -135,7 +135,7 @@ function Chat({ id, s }: { id: string; s: LinkState }) {
     {f?.line && <Text>{f.line}</Text>}
     <PanelSectionRow><div style={{ display: 'grid', gap: 6, padding: '6px 0' }}>
       {!list.length && <div style={soft}>{!c || c.loading ? 'Loading…' : c.error ?? 'No messages yet.'}</div>}
-      {list.map((m) => <div key={m.id} style={{ justifySelf: m.mine ? 'end' : 'start', maxWidth: '88%', padding: '6px 10px', borderRadius: 12, fontSize: 13, lineHeight: '18px', overflowWrap: 'anywhere', background: m.mine ? '#8fd2ff' : 'rgba(143, 210, 255, .16)', color: m.mine ? '#03182a' : undefined, opacity: m.state === 'sending' ? 0.6 : 1 }}>{m.invite ? (m.mine ? `You invited them to ${m.invite}` : `Invites you to ${m.invite}`) : m.text}{m.state === 'failed' && <div style={{ fontSize: 11 }}>Not sent</div>}</div>)}
+      {list.map((m) => <div key={m.id} style={{ justifySelf: m.mine ? 'end' : 'start', maxWidth: '88%', padding: '6px 10px', borderRadius: 12, fontSize: 13, lineHeight: '18px', overflowWrap: 'anywhere', background: m.mine ? s.color?.[0] ?? '#8fd2ff' : `${s.color?.[0] ?? '#8fd2ff'}29`, color: m.mine ? s.color?.[1] ?? '#03182a' : undefined, opacity: m.state === 'sending' ? 0.6 : 1 }}>{m.invite ? (m.mine ? `You invited them to ${m.invite}` : `Invites you to ${m.invite}`) : m.text}{m.state === 'failed' && <div style={{ fontSize: 11 }}>Not sent</div>}</div>)}
       <div ref={end} />
     </div></PanelSectionRow>
     <PanelSectionRow><TextField label="Message" value={text} onChange={(e) => setText(e.target.value.slice(0, c?.limit ?? 500))} onKeyDown={(e) => { if (e.key === 'Enter') void send(text).catch(fail) }} /></PanelSectionRow>

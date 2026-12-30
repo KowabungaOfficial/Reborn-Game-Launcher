@@ -8,7 +8,7 @@ const on = (channel: string) => (cb: (x: any) => void) => {
   return () => { ipcRenderer.removeListener(channel, h) }
 }
 
-const api: Record<string, unknown> = { onState: on('state'), onToast: on('toast'), onAsk: on('ask'), onFront: on('front'), onChat: on('chat') }
+const api: Record<string, unknown> = { onState: on('state'), onToast: on('toast'), onAsk: on('ask'), onFront: on('front'), onChat: on('chat'), onPad: on('pad'), onPadRaw: on('pad-raw') }
 for (const m of METHODS) {
   api[m] = async (...args: unknown[]) => {
     const r = await ipcRenderer.invoke(`api:${m}`, ...args)

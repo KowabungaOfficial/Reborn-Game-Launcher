@@ -1,3 +1,4 @@
+import { palette, USUAL } from '../shared/colors'
 import { app, BrowserWindow, Menu } from 'electron'
 import { spawn } from 'node:child_process'
 import path from 'node:path'
@@ -12,13 +13,13 @@ export async function finish(jobFile: string) {
   app.setAppUserModelId('io.github.kowabungaofficial.RebornGameLauncher')
   await app.whenReady()
   Menu.setApplicationMenu(null)
-  const color = job.dark ? '#03060b' : '#edf7ff'
+  const look = job.dark ? 'dark' : 'light', color = palette(look, job.colors?.[look])?.['--bg'] ?? USUAL[look].back
   const win = new BrowserWindow({
     width: 1240, height: 800, ...job.bounds, show: false, backgroundColor: color, title: 'Reborn Game Launcher', icon: path.join(__dirname, '..', 'renderer', 'icon.png'),
     titleBarStyle: 'hidden', closable: false, minimizable: false, maximizable: false, resizable: false, webPreferences: { contextIsolation: true, sandbox: true },
   })
   app.on('window-all-closed', () => {})
-  await win.loadFile(path.join(__dirname, '..', 'renderer', 'finish.html'), { query: { from: job.from, to: job.to, theme: job.dark ? 'dark' : 'light' } })
+  await win.loadFile(path.join(__dirname, '..', 'renderer', 'finish.html'), { query: { from: job.from, to: job.to, theme: look, colors: JSON.stringify(job.colors ?? {}) } })
   win.show()
   await raw.writeFile(path.join(work, 'ready'), '')
 

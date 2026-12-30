@@ -100,7 +100,7 @@ function moveFocus(e: React.KeyboardEvent<HTMLElement>) {
   const all = [...document.querySelectorAll<HTMLElement>('.tile-open, .row-open, .side-row')], i = all.indexOf(e.currentTarget)
   const top = all[0]!.getBoundingClientRect().top, first = all.findIndex((x) => x.getBoundingClientRect().top > top + 5), cols = first < 0 ? all.length : first
   const to = { ArrowLeft: i - 1, ArrowRight: i + 1, ArrowUp: i - cols, ArrowDown: i + cols }[e.key]!
-  if (all[to]) { e.preventDefault(); all[to].focus() }
+  if (all[to]) { e.preventDefault(); all[to].focus({ focusVisible: true } as FocusOptions) }
 }
 
 export function ChooseStores({ onClose, fail }: { onClose(): void; fail(e: unknown): void }) {

@@ -2,7 +2,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Batteries, fromWindows, kernelBatteries, kindByName, parseUpower, type Node } from '../src/main/batteries'
 import { padCharge, padModel } from '../src/shared/pads'
-import { brandOf, pressed } from '../src/renderer/gamepad'
+import { kindByName as padKind, pressed } from '../src/renderer/gamepad'
 import { put, tmp } from './helpers'
 
 const UPOWER = `Device: /org/freedesktop/UPower/devices/battery_BAT0
@@ -126,6 +126,6 @@ describe('controller input', () => {
     expect([...pressed(pad([], [0.9, 0.6]))]).toEqual(['right']); expect([...pressed(pad([], [0.1, -0.8]))]).toEqual(['up']); expect([...pressed(pad([], [0.3, 0.3]))]).toEqual([])
   })
   it('knows whose buttons to show', () => {
-    expect(['Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', 'DualSense Wireless Controller (Vendor: 054c Product: 0ce6)', 'Pro Controller (Vendor: 057e Product: 2009)', 'Xbox 360 Controller (XInput STANDARD GAMEPAD)'].map(brandOf)).toEqual(['xbox', 'playstation', 'nintendo', 'xbox'])
+    expect(['Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', 'DualSense Wireless Controller (Vendor: 054c Product: 0ce6)', 'Pro Controller (Vendor: 057e Product: 2009)', 'Xbox 360 Controller (XInput STANDARD GAMEPAD)'].map(padKind)).toEqual(['xbox', 'ps5', 'switch', 'xbox'])
   })
 })

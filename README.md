@@ -37,6 +37,10 @@ Screenshots
     <td width="50%" valign="top"><a href="docs/screenshots/proton.jpg"><img src="docs/screenshots/proton.jpg" alt="The Proton settings with a list of versions to download"></a><br>On Linux: GE-Proton by default, or any other version.</td>
     <td width="50%" valign="top"><a href="docs/screenshots/mod-offer.jpg"><img src="docs/screenshots/mod-offer.jpg" alt="The offer to install Sunset Overdrive Reborn, with what it fixes and adds"></a><br>It offers Reborn mods for games you have, and says what they fix.</td>
   </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="docs/screenshots/colors.jpg"><img src="docs/screenshots/colors.jpg" alt="The library in four different color sets"></a><br>Ten color sets, or pick your own colors.</td>
+    <td width="50%" valign="top"><a href="docs/screenshots/buttons.jpg"><img src="docs/screenshots/buttons.jpg" alt="The same line of buttons for Xbox, PlayStation, Nintendo, Steam Deck and the keyboard"></a><br>The buttons on the screen match your controller or keyboard.</td>
+  </tr>
 </table>
 
 The games and friends in the pictures are made up. Click a picture to see it larger.
@@ -264,12 +268,17 @@ The library
   Profile. The picture can be a file of yours or the one from an account. The name of the PC, which tells your saves apart, is there too.
 - **Artwork:** a game's page can change its cover and background, with a picture of yours or one from [SteamGridDB](https://www.steamgriddb.com).
   For that, connect your free SteamGridDB account in Settings, App.
+- **Colors:** Settings, Look and colors has ten sets, or pick your own for buttons, background, the light behind it and text. The dark and
+  the light look each have their own. Whatever you pick, the launcher keeps text readable.
 
 
 Fullscreen
 -------
 
 F11 or the last icon in the bar opens a view for a TV, a handheld or a controller. Settings, App can open it at every start.
+
+The buttons at the bottom are those of whatever you use right now. Pick up a controller, and they change to its buttons. Press a key, and
+they change to the keyboard. For example:
 
 | | Xbox | PlayStation | Keyboard |
 | --- | --- | --- | --- |
@@ -288,6 +297,26 @@ stores, downloads, adding games, saves and settings.
 - **Text fields:** press A on one, and letters appear on the screen. In a conversation, Y writes, X invites, and there are quick answers.
 - **Sign-in pages, folders and files** open inside the launcher's own window in fullscreen. On a page, the left stick moves a pointer, A
   clicks, X opens the letters and B goes back.
+
+
+Controllers
+-------
+
+[SDL3](https://libsdl.org) reads them, together with a [list from other players](https://github.com/mdqinc/SDL_GameControllerDB). That covers Xbox,
+PlayStation 3 to 5, Nintendo Switch, Joy-Con, GameCube, Steam Controller, Steam Deck, Stadia, Luna, 8BitDo, Flydigi and hundreds more, by
+cable or Bluetooth. They work in fullscreen and in the window, several at once.
+
+- **The screen shows its buttons:** Cross and Square, A and B, or Nintendo's A on the right. Settings, Controllers can also always
+  show one kind.
+- **Button to select:** the lower one, and on Nintendo's controllers the right one, as on the console. This can be changed.
+- **A controller that isn't known:** Settings, Controllers, **Set up** asks for one button after the other. That is only needed once. The same
+  helps if a controller's buttons are mixed up.
+- **Try it** shows which button the launcher sees, and can make the controller vibrate.
+- **With a catch:** on Windows, PlayStation 3 controllers and GameCube adapters need a driver first. Switch 2 controllers only work by cable
+  and on Linux.
+- **In a game,** the launcher lets go of all controllers. On Windows it only keeps looking for the buttons that open it over a game, if that is on.
+
+If SDL can't run on a PC, the launcher reads controllers in a simpler way by itself.
 
 
 Steam Deck
@@ -341,12 +370,10 @@ the name their maker gave them. On these, the launcher:
 - shows **Valve's ratings** for the Steam Deck, because they also tell if a game suits a small screen and a controller.
 - offers an **SD card** and other drives when you download a game.
 - can **turn off or restart** the handheld from its menu.
+- opens **over a game** when you hold LB, RB and View for half a second, for example to answer a message. The same buttons bring you back. Pause
+  the game first, since it may still react to the controller. The switch for this is in Settings, Controllers, and works on every Windows PC.
 
-Settings has a page with the handheld's name:
-
-- **Open the launcher when Windows starts** makes it the first thing you see.
-- **Open the launcher over a game:** hold LB, RB and View for half a second, for example to answer a message, and again to go back. Pause the game
-  first, since it may still react to the controller. On other Windows PCs this switch is in Settings, App.
+Settings has a page with the handheld's name. **Open the launcher when Windows starts** there makes it the first thing you see.
 
 **Xbox mode** (also called full screen experience) only offers a few launchers as its home app, and others can't add themselves.
 In that mode the launcher works like any other app. [AnyFSE](https://github.com/ashpynov/AnyFSE), a free program by others, says it can make any program the
@@ -360,9 +387,9 @@ The top right shows an icon with a battery for each wireless device that tells i
 mice, keyboards, phones and more. Rest the pointer on it for the name and the number.
 
 - **Windows** gives the level of Bluetooth devices that support it. Xbox controllers on the wireless adapter only know four
-  steps. PlayStation and Switch controllers are asked directly.
+  steps. SDL reads the level of most other controllers.
 - **PlayStation controllers over Bluetooth** only tell their battery in their full mode, which Steam uses too. If an older
-  game mixes up the buttons afterwards, turn this off in Settings, App and restart the controller.
+  game mixes up the buttons afterwards, turn this off in Settings, Controllers and restart the controller.
 - **Linux** uses UPower, or the kernel if that is missing.
 
 
@@ -472,12 +499,15 @@ npm run dist:win     # Windows setup, in release/
 npm run dist:linux   # AppImage and tar.gz
 ```
 
+SDL for Linux is in `native/`, because SDL itself only offers finished files for other systems. `scripts/sdl.sh` builds it from the official source.
+
 
 Credits
 -------
 
 [rclone](https://rclone.org) (MIT) does the uploads, [7-Zip](https://www.7-zip.org) (LGPL, with the unRAR restriction) opens
-archives, [Koffi](https://koffi.dev) (MIT) asks Windows for the battery levels and the controller, the font is
+archives, [SDL](https://github.com/libsdl-org/SDL) and [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) (zlib) read the controllers,
+[Koffi](https://koffi.dev) (MIT) connects the launcher to SDL and to Windows, the font is
 [Geist](https://github.com/vercel/geist-font) (OFL).
 
 These programs, unchanged and started as programs of their own, download games. All three are under the GPL 3:
@@ -501,7 +531,7 @@ For the other stores, friends and achievements it was learned from [ZOOM Platfor
 How the chats work was learned from [node-steam-user](https://github.com/DoctorMcKay/node-steam-user) (MIT), [SteamTracking's
 protocol files](https://github.com/SteamDatabase/Protobufs), [fnbr.js](https://github.com/fnbrjs/fnbr.js) (MIT) and
 [xbox-webapi](https://github.com/OpenXbox/xbox-webapi-python) (MIT), and what the Steam Deck needs from
-[umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) (GPL 3), [SDL](https://github.com/libsdl-org/SDL) (zlib) and
+[umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) (GPL 3), SDL and
 [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) (GPL 2). How handhelds name themselves was looked up in
 [InputPlumber](https://github.com/ShadowBlip/InputPlumber) (GPL 3). Ratings come from [ProtonDB](https://www.protondb.com), covers from
 [SteamGridDB](https://www.steamgriddb.com).

@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import type { PadInfo } from '../shared/pad'
 import type { BatteryKind, BatteryView } from '../shared/types'
 import { run } from './env'
 
@@ -166,6 +167,7 @@ export function fromWindows(nodes: Node[], pads: { type: number; level: number }
 export class Batteries {
   private system: BatteryView[] = []
   private window: BatteryView[] = []
+  private pads: BatteryView[] = []
   private windows: Windows | null | undefined
   private timer: NodeJS.Timeout | undefined
   constructor(private o: { linux: boolean; koffi: string; changed(): void; wanted(): boolean }) {}
@@ -173,11 +175,20 @@ export class Batteries {
   get list(): BatteryView[] {
     const seen = new Set<string>()
     const rank: BatteryKind[] = ['controller', 'headphones', 'speaker', 'mouse', 'keyboard', 'pen', 'phone', 'watch', 'other', 'pc']
-    return [...this.system, ...this.window].filter((b) => !seen.has(b.id) && seen.add(b.id)).sort((a, b) => rank.indexOf(a.kind) - rank.indexOf(b.kind) || a.name.localeCompare(b.name)).slice(0, 10)
+    // Two ways to the same controllers. Linux knows them best itself, and on Windows SDL does.
+    const system = this.system.filter((b) => b.kind !== 'controller'), known = this.system.filter((b) => b.kind === 'controller')
+    const controllers = this.o.linux ? (known.length ? known : this.pads) : this.pads.length ? this.pads : known
+    return [...controllers, ...system, ...this.window].filter((b) => !seen.has(b.id) && seen.add(b.id)).sort((a, b) => rank.indexOf(a.kind) - rank.indexOf(b.kind) || a.name.localeCompare(b.name)).slice(0, 10)
   }
 
   /** Levels that only the window can read: controllers through WebHID, and this computer's own battery. */
   report(list: BatteryView[]) { this.keep('window', list) }
+
+  /** What SDL says about the controllers. While a game has them, the last known levels stay. */
+  controllers(list: PadInfo[]) {
+    if (!list.length) return
+    this.pads = list.filter((p) => p.battery && p.wireless !== undefined).map((p) => ({ id: `pad${p.guid}:${p.id}`, name: p.name, kind: 'controller', percent: p.battery!.percent, charging: p.battery!.charging || undefined }))
+  }
 
   start() {
     clearInterval(this.timer)

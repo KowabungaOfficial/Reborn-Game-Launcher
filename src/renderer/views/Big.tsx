@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { GameView } from '../../shared/types'
 import { api, type Route, byText, fromKey, fromName, played, sourceName, sourcesOf, useTick, useUi, useWindow, type Have } from '../lib'
-import { steer, useGamepad, type Brand, type Press } from '../gamepad'
+import { steer, useGamepad, type Press } from '../gamepad'
+import { Glyph, useButtons } from '../parts/glyphs'
 import { Batteries } from '../parts/Batteries'
 import { downloadOf, DownloadList, Meter, progressLine, shortLine } from '../parts/downloads'
 import { Avatar, Friends, NameButton, useMe } from '../parts/people'
@@ -121,7 +122,8 @@ export function Big({ route }: { route: Route }) {
     else if (p === 'back') setLayer('menu')
     else if (p === 'b') { if (query) setQuery(''); else if (from !== 'all') setFrom('all'); else if (have !== 'all') setHave('all'); else setLayer('menu') }
   }
-  const brand = useGamepad(true, press, s.device.gaming)
+  useGamepad(true, press)
+  const pad = !!useButtons()
   // Registered once: a listener that is exchanged while a key goes down would miss that key.
   const onKey = useRef<(e: KeyboardEvent) => void>(() => {})
   onKey.current = (e) => {
@@ -138,7 +140,11 @@ export function Big({ route }: { route: Route }) {
 
   const show = (id: string) => { setQuery(''); setFrom('all'); setHave('all'); setSel(id); setLayer('details') }
   const update = (p: Parameters<typeof api.updateGame>[1]) => { if (g) void api.updateGame(g.id, p).catch(fail); setLayer(undefined) }
-  const hint = (p: Press, label: string) => <button className="hint" tabIndex={-1} onClick={() => press(p)}><Glyph p={p} brand={brand} />{label}</button>
+  /** `k`: the key that does the same here, where it isn't the one from the library. */
+  const hint = (p: Press, label: string, k?: string) => <button className="hint" tabIndex={-1} onClick={() => press(p)}><Glyph p={p} k={k} />{label}</button>
+  const both = (label: string) => <span className="hint"><Glyph p="lb" /><Glyph p="rb" />{label}</span>
+  const walk = <span className="hint">{pad ? <Glyph p="dpad" /> : <><Glyph p="up" /><Glyph p="down" /></>}Move</span>
+  const back = (label: string) => <button className="hint" tabIndex={-1} onClick={() => setLayer(undefined)}><Glyph p="b" />{label}</button>
   const waiting = s.games.filter((x) => x.save.state === 'conflict').length + (s.update.status === 'available' ? 1 : 0)
 
   return (
@@ -161,11 +167,13 @@ export function Big({ route }: { route: Route }) {
       </main>
 
       <footer className="big-hints">
-        {layer === 'stores' ? <>{brand ? shopMode === 'page' ? <>{hint('a', 'Click')}{hint('b', 'Back')}{hint('x', 'Search')}{hint('y', 'Get or play')}{hint('back', 'Stores')}<span className="grow" /><span className="hint"><Glyph p="r3" brand={brand} />Scroll</span></> : <>{hint('a', shopMode === 'words' ? 'Type' : 'Open')}{shopMode === 'words' && hint('start', 'Search')}{hint('b', 'Back')}<span className="grow" /><span className="hint"><Glyph p="lb" brand={brand} /><Glyph p="rb" brand={brand} />Switch store</span></> : <button className="hint" tabIndex={-1} onClick={() => setLayer(undefined)}><Glyph p="b" brand={brand} />Back to your games</button>}</>
-          : layer === 'chat' ? <>{brand && hint('a', 'Select')}{brand && !APPS_ONLY.test(friend ?? '') && <>{hint('y', 'Write')}{hint('x', 'Invite')}</>}<button className="hint" tabIndex={-1} onClick={() => setLayer(undefined)}><Glyph p="b" brand={brand} />Back</button><span className="grow" />{brand && <span className="hint"><Glyph p="lb" brand={brand} /><Glyph p="rb" brand={brand} />Switch friend</span>}</>
-          : head && !layer ? <>{hint(brand ? 'a' : 'x', 'Open')}{hint('b', 'Back')}<span className="grow" /><span className="hint"><Glyph p="lb" brand={brand} /><Glyph p="rb" brand={brand} />Switch list</span></>
-          : !layer || layer === 'search' && !brand ? <>{g && (!s.run || g.away) && !g.needs && !downloadOf(s.downloads, g.id) && hint('x', g.away ? 'Download' : g.needsExe ? 'Choose the program' : 'Play')}{g && hint('a', 'Details')}{g && hint('start', 'Game options')}{hint('y', 'Search')}{hint('r3', 'Filter')}<span className="grow" /><span className="hint"><Glyph p="lb" brand={brand} /><Glyph p="rb" brand={brand} />Switch list</span></>
-          : <>{brand && <span className="hint"><Glyph p="a" brand={brand} />{layer === 'search' ? 'Type' : 'Select'}</span>}{layer === 'search' && brand && <><span className="hint"><Glyph p="x" brand={brand} />Delete</span><span className="hint"><Glyph p="y" brand={brand} />Space</span></>}{layer === 'details' && g && (!s.run || g.away) && !g.needs && !downloadOf(s.downloads, g.id) && <button className="hint" tabIndex={-1} onClick={() => play(g.id)}><Glyph p="x" brand={brand} />{g.away ? 'Download' : 'Play'}</button>}<button className="hint" tabIndex={-1} onClick={() => setLayer(undefined)}><Glyph p="b" brand={brand} />{layer === 'search' ? 'Done' : 'Back'}</button></>}
+        {layer === 'stores' ? <>{!pad ? back('Back to your games')
+            : shopMode === 'page' ? <>{hint('a', 'Click')}{hint('b', 'Back')}{hint('x', 'Search')}{hint('y', 'Get or play')}{hint('back', 'Stores')}<span className="grow" /><span className="hint"><Glyph p="ls" />Pointer</span><span className="hint"><Glyph p="rs" />Scroll</span></>
+            : <>{hint('a', shopMode === 'words' ? 'Type' : 'Open')}{shopMode === 'words' && <>{hint('x', 'Delete')}{hint('y', 'Space')}{hint('start', 'Search')}</>}{hint('b', 'Back')}<span className="grow" />{both('Switch store')}</>}</>
+          : layer === 'chat' ? <>{pad && hint('a', 'Select')}{pad && !APPS_ONLY.test(friend ?? '') && <>{hint('y', 'Write')}{hint('x', 'Invite')}</>}{back('Back')}<span className="grow" />{pad && both('Switch friend')}</>
+          : head && !layer ? <>{hint('a', 'Open', 'Enter')}{hint('b', 'Back')}<span className="grow" />{both('Switch list')}</>
+          : !layer || layer === 'search' && !pad ? <>{g && (!s.run || g.away) && !g.needs && !downloadOf(s.downloads, g.id) && hint('x', g.away ? 'Download' : g.needsExe ? 'Choose the program' : 'Play')}{!layer && <>{g && hint('a', 'Details')}{g && hint('start', 'Game options')}{hint('y', 'Search')}{hint('r3', 'Filter')}{pad && hint('back', 'Menu')}</>}{(layer || !pad) && hint('b', layer ? 'Done' : 'Menu')}<span className="grow" />{!layer && both('Switch list')}</>
+          : <>{layer !== 'search' && walk}<span className="hint"><Glyph p="a" k="Enter" />{layer === 'search' ? 'Type' : 'Select'}</span>{layer === 'search' && <>{hint('x', 'Delete')}{hint('y', 'Space')}</>}{layer === 'details' && g && pad && (!s.run || g.away) && !g.needs && !downloadOf(s.downloads, g.id) && <button className="hint" tabIndex={-1} onClick={() => play(g.id)}><Glyph p="x" />{g.away ? 'Download' : 'Play'}</button>}{back(layer === 'search' ? 'Done' : 'Back')}<span className="grow" />{pad && ['details', 'settings', 'profile', 'saves'].includes(layer) && <span className="hint"><Glyph p="lt" /><Glyph p="rt" />Scroll</span>}</>}
       </footer>
 
       {layer && <div className={`big-layer ${layer}`} ref={layerRef} onPointerDown={(e) => { if (e.target === e.currentTarget) setLayer(undefined) }}>
@@ -180,8 +188,8 @@ export function Big({ route }: { route: Route }) {
           <button onClick={() => update({ hidden: true })}><Icon name="close" />Hide from the library</button></div>}
         {layer === 'friends' && <div className="big-panel people"><Friends big={{ profile: () => setLayer('profile'), chat }} close={() => {}} /></div>}
         {layer === 'profile' && <div className="big-details"><Profile open={show} /></div>}
-        {layer === 'stores' && <BigShops pad={shops} held={!!brand} mode={shopMode} setMode={setShopMode} close={() => setLayer(undefined)} />}
-        {layer === 'chat' && <BigChat pad={talk} friend={friend} held={!!brand} pick={setFriend} close={() => setLayer(undefined)} />}
+        {layer === 'stores' && <BigShops pad={shops} held={pad} mode={shopMode} setMode={setShopMode} close={() => setLayer(undefined)} />}
+        {layer === 'chat' && <BigChat pad={talk} friend={friend} held={pad} pick={setFriend} close={() => setLayer(undefined)} />}
         {layer === 'settings' && <div className="big-details"><SettingsPage section={section} /></div>}
         {layer === 'saves' && <div className="big-details"><Saves /></div>}
         {layer === 'add' && <div className="big-panel"><h2>Add games</h2>{([['folder', 'Scan a folder', 'folder'], ['emulator', 'Import emulator games', 'controller'], ['installers', 'Run installers', 'download'], ['one', 'Add one game', 'plus']] as const).map(([what, label, icon]) => <button key={what} onClick={() => { setLayer(undefined); addGames(what) }}><Icon name={icon} />{label}</button>)}</div>}
@@ -192,7 +200,7 @@ export function Big({ route }: { route: Route }) {
           {!s.settings.nameAsked && <button onClick={() => { setLayer(undefined); void api.setSettings({ nameAsked: true }).catch(fail); editProfile() }}><Icon name="pen" />Change your name and picture</button>}
           <button onClick={() => setLayer('friends')}><Icon name="people" />Friends{s.friends.some((f) => f.state === 'playing') ? `, ${s.friends.filter((f) => f.state === 'playing').length} playing` : ''}</button>
           <button onClick={() => chat()}><Icon name="chat" />Messages{unread ? `, ${unread} unread` : ''}</button>
-          <button onClick={() => { setShopMode(brand ? 'list' : 'page'); setLayer('stores') }}><Icon name="shop" />Stores</button>
+          <button onClick={() => { setShopMode(pad ? 'list' : 'page'); setLayer('stores') }}><Icon name="shop" />Stores</button>
           {!!s.downloads.length && <button onClick={() => setLayer('downloads')}><Icon name="download" />Downloads</button>}
           <button onClick={() => setLayer('profile')}><Icon name="trophy" />Your hours and achievements</button>
           <button onClick={() => { setLayer(undefined); void api.backupAll().catch(fail) }} disabled={!!s.bulk}><Icon name="cloud" />Back up all saves now</button>
@@ -206,7 +214,7 @@ export function Big({ route }: { route: Route }) {
           <button onClick={() => void api.power('off').catch(fail)}><Icon name="power" />Turn off</button>
           <button onClick={() => void api.power('restart').catch(fail)}><Icon name="reload" />Restart</button>
           <button onClick={() => setLayer('menu')}><Icon name="back" />Back</button></div>}
-        {layer === 'search' && <Keys query={query} setQuery={(f) => { setQuery(f); setSel(undefined) }} done={() => setLayer(undefined)} pad={!!brand} />}
+        {layer === 'search' && <Keys query={query} setQuery={(f) => { setQuery(f); setSel(undefined) }} done={() => setLayer(undefined)} pad={pad} />}
       </div>}
     </div>
   )
@@ -235,18 +243,6 @@ function Keys({ query, setQuery, done, pad }: { query: string; setQuery(f: strin
     {ROWS.map((r) => <div className="keys-row" key={r}>{[...r].map((c) => <button key={c} tabIndex={-1} data-first={(pad && c === 'g') || undefined} onClick={() => add(c)}>{c}</button>)}</div>)}
     <div className="keys-row"><button tabIndex={-1} className="wide" onClick={() => add(' ')}>Space</button><button tabIndex={-1} className="wide" onClick={() => setQuery(query.slice(0, -1))}>Delete</button><button tabIndex={-1} className="wide" onClick={() => setQuery('')}>Clear</button><button tabIndex={-1} className="wide primary" onClick={done}>Done</button></div>
   </div>
-}
-
-const LABELS: Record<Brand, Partial<Record<Press, string>>> = {
-  xbox: { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', start: '≡', r3: 'R', back: '⧉' },
-  playstation: { a: '✕', b: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', start: '≡', r3: 'R3', back: '⧉' },
-  nintendo: { a: 'B', b: 'A', x: 'Y', y: 'X', lb: 'L', rb: 'R', start: '+', r3: 'R', back: '−' },
-}
-const KEYS: Partial<Record<Press, string>> = { a: 'I', b: 'Esc', x: 'Enter', y: 'S', lb: 'Q', rb: 'E', start: 'O', r3: 'F' }
-/** The button to press, as it is printed on what the person is holding. */
-function Glyph({ p, brand }: { p: Press; brand: Brand | null }) {
-  const t = (brand ? LABELS[brand] : KEYS)[p] ?? ''
-  return <kbd className={brand ? (['lb', 'rb'].includes(p) ? 'pad shoulder' : 'pad') : ''}>{t}</kbd>
 }
 
 /** The pointer disappears when it isn't used. */

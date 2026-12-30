@@ -1,5 +1,6 @@
-import { setFront, setSwitching, steer, useGamepad, typeInto } from './gamepad'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { padMoved, setFront, setPads, setRules, setSwitching, typeInto, useGamepad, watchInput, type Press } from './gamepad'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { setColors } from './colors'
 import type { AppState, ConflictInfo, Toast } from '../shared/types'
 import { ago, api, bytes, UiContext, useBrowse, when, type Route, type Ui } from './lib'
 import { Bar } from './parts/bar'
@@ -23,6 +24,7 @@ import { InviteCard } from './parts/chat'
 import { ProfileDialog } from './parts/people'
 import { PadKeys, StageFrame } from './parts/keys'
 import { Chooser } from './parts/chooser'
+import { WindowHints, windowPress } from './parts/hints'
 
 export function App() {
   const [s, setS] = useState<AppState>()
@@ -48,6 +50,11 @@ export function App() {
   const fail = useCallback((e: unknown) => toast({ id: Math.random(), kind: 'bad', text: e instanceof Error ? e.message : String(e) }), [toast])
 
   useEffect(() => api.onFront(setFront), [])
+  useEffect(() => api.onPad(padMoved), [])
+  useEffect(() => { if (s) setPads(s.pads.version ? 'sdl' : s.pads.failed ? 'browser' : 'wait', s.pads.list) }, [s?.pads])
+  const look = s?.settings.padLook
+  useEffect(() => setRules({ confirm: s?.settings.padConfirm ?? 'auto', look: look && look !== 'auto' && look !== 'keys' ? look : undefined }), [s?.settings.padConfirm, look])
+  useEffect(() => { if (s) return watchInput({ always: s.device.gaming, first: s.device.gaming || !!s.device.handheld }) }, [!!s, s?.device.gaming, s?.device.handheld])
   useEffect(() => setSwitching(s?.platform === 'win32' && s.run?.phase === 'running'), [s?.platform, s?.run?.phase])
   useEffect(() => { void api.state().then(setS); const a = api.onState((n) => setS((p) => (n.games && n.friends ? { ...n, games: n.games, friends: n.friends } : p && { ...n, games: n.games ?? p.games, friends: n.friends ?? p.friends }))), b = api.onToast(toast), c = api.onAsk((x) => { if (x.installers) setAdding({ what: 'installers' }); if (x.get) reach.current(x.get); if (x.play) start.current(x.play); if (x.chat) where.current({ page: 'chat', friend: x.chat }); if (x.game) where.current({ page: 'game', id: x.game }) }); return () => { a(); b(); c() } }, [toast])
   useEffect(() => {
@@ -58,6 +65,7 @@ export function App() {
     mq.addEventListener('change', set)
     return () => mq.removeEventListener('change', set)
   }, [s?.settings.theme])
+  useLayoutEffect(() => { if (s) setColors(s.settings.colors) }, [s?.settings.colors])
   // Fullscreen shows everything larger, so it can be read from a sofa.
   const big = !!s?.fullscreen && s.setupDone, gaming = !!s?.device.gaming, held = !!s?.device.handheld && !!s.fullscreen
   useEffect(() => {
@@ -69,9 +77,10 @@ export function App() {
     set(); addEventListener('resize', set)
     return () => removeEventListener('resize', set)
   }, [big, gaming, held])
-  const wantBatteries = !!s?.settings.batteries, full = useRef(true)
+  const wantBatteries = !!s?.settings.batteries, full = useRef(true), sdl = useRef(true)
+  sdl.current = s?.platform === 'linux' || !!s?.pads.version
   full.current = s?.settings.padFullReports ?? true
-  useEffect(() => { if (wantBatteries && s) return watchPads(s.platform === 'linux', () => full.current) }, [wantBatteries, s?.platform])
+  useEffect(() => { if (wantBatteries && s) return watchPads(() => sdl.current, () => full.current) }, [wantBatteries, s?.platform])
   useEffect(() => { if (route.page !== 'library') scroller.current?.scrollTo(0, 0) }, [route])
   // Nothing moves while another window, such as a game, is in front.
   useEffect(() => {
@@ -79,12 +88,10 @@ export function App() {
     set(); addEventListener('blur', set); addEventListener('focus', set)
     return () => { removeEventListener('blur', set); removeEventListener('focus', set) }
   }, [s?.run?.phase])
-  // Without a desktop, the first steps and every page outside the big view are used with the controller too.
+  // The window and the first steps work with a controller too.
   const alone = !!s?.device.gaming
-  useGamepad(!!s && !big && (alone || !s.setupDone), (p) => {
-    const dialog = [...document.querySelectorAll('dialog[open]')].at(-1)
-    steer(dialog ?? document.querySelector('main')!, p, () => { if (dialog) dialog.dispatchEvent(new Event('cancel', { cancelable: true })); else if (s!.setupDone) void api.fullscreen(true) })
-  })
+  const press = (p: Press) => windowPress(p, { route, browse, done: s!.setupDone, go: setRoute, fail })
+  useGamepad(!!s && !big, press)
   // A finger on a text field wants Steam's keyboard there.
   useEffect(() => {
     if (!alone) return
@@ -163,6 +170,7 @@ export function App() {
           : route.page === 'game' ? <GamePage id={route.id} key={route.id} /> : route.page === 'saves' ? <Saves /> : route.page === 'profile' ? <Profile /> : route.page === 'chat' ? <Chat friend={route.friend} /> : route.page === 'stores' ? <Shops store={route.store} url={route.url} key={`${route.store}${route.url}`} /> : <SettingsPage section={route.section} />}
       </main></>}
       <RunBar />
+      {!big && <WindowHints route={route} press={press} />}
       {naming && <ProfileDialog onClose={() => setNaming(false)} />}
       {adding?.what === 'folder' && <FolderScan dir={adding.dir} onClose={() => setAdding(undefined)} />}
       {adding?.what === 'one' && <AddOne onClose={() => setAdding(undefined)} />}

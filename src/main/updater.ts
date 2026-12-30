@@ -34,7 +34,7 @@ export interface UpdaterOptions {
   quit(): Promise<void>
   open(url: string): void
   /** Where the window is, so the new version opens in the same place. */
-  look(): Pick<Job, 'bounds' | 'dark'>
+  look(): Pick<Job, 'bounds' | 'dark' | 'colors'>
 }
 
 /**

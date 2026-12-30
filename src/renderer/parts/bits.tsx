@@ -1,3 +1,4 @@
+import { DialogHints } from './glyphs'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { GameView, SaveBlock, SaveSummary } from '../../shared/types'
 import { useOutside, when } from '../lib'
@@ -129,7 +130,7 @@ export function Switch({ on, onChange, label, help, disabled }: { on: boolean; o
 }
 
 let dialogs = 0
-export function Dialog({ title, children, onClose, wide, actions }: { title: string; children: ReactNode; onClose?(): void; wide?: boolean; actions?: ReactNode }) {
+export function Dialog({ title, children, onClose, wide, quiet, actions }: { /** Without the line about buttons. */ quiet?: boolean; title: string; children: ReactNode; onClose?(): void; wide?: boolean; actions?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { const d = ref.current!; if (!d.open) { d.showModal(); (d.querySelector<HTMLElement>('[data-first]:not(:disabled)') ?? d).focus({ focusVisible: document.documentElement.hasAttribute('data-big') || undefined } as FocusOptions) } return () => d.close() }, [])
   // The window's own buttons sit above the page, so they are dimmed separately.
@@ -139,6 +140,7 @@ export function Dialog({ title, children, onClose, wide, actions }: { title: str
       <header><h2>{title}</h2>{onClose && <button className="ghost square" aria-label="Close" onClick={onClose}><Icon name="close" /></button>}</header>
       <div className="dialog-body">{children}</div>
       {actions && <footer>{actions}</footer>}
+      {!quiet && <DialogHints close={!!onClose} />}
     </dialog>
   )
 }
@@ -182,6 +184,8 @@ export function ContextMenu({ at, items, onClose }: { at: { x: number; y: number
 }
 
 const TONES = ['#17496f', '#0f3a5f', '#1f6288', '#16557a', '#2a4f86', '#2f6f9a', '#1b3f63']
+/** The same tones in the person's own color. */
+const turned = (c: string) => `oklch(from ${c} l calc(c * var(--pale, 1)) calc(h + var(--shift, 0)))`
 function seed(s: string) { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.codePointAt(0)!, 16777619); return () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) ^ (h >>> 13)), (h >>> 0) / 4294967296) }
 
 /** Games without artwork get a little sprite of their own, like the icons on a memory card. */
@@ -192,10 +196,10 @@ function Sprite({ title }: { title: string }) {
   for (let y = 0; y < 8; y++) for (let x = 0; x < 4; x++) {
     const v = r(), edge = (y === 0 || y === 7 ? 0.25 : 0) + (x === 0 ? 0.2 : 0)
     if (v < 0.42 + edge) continue
-    const c = v > 0.84 ? '#fff' : `color-mix(in srgb, ${tone} 45%, #a9dcff)`
-    cells.push(<rect key={`${x}-${y}`} x={x} y={y} width="1.02" height="1.02" fill={c} />, <rect key={`${7 - x}-${y}m`} x={7 - x} y={y} width="1.02" height="1.02" fill={c} />)
+    const fill = v > 0.84 ? '#fff' : `color-mix(in srgb, ${turned(tone)} 45%, ${turned('#a9dcff')})`
+    cells.push(<rect key={`${x}-${y}`} x={x} y={y} width="1.02" height="1.02" style={{ fill }} />, <rect key={`${7 - x}-${y}m`} x={7 - x} y={y} width="1.02" height="1.02" style={{ fill }} />)
   }
-  return <div className="sprite" style={{ background: tone }}><svg viewBox="0 0 8 8" shapeRendering="crispEdges" aria-hidden="true">{cells}</svg><b>{title}</b></div>
+  return <div className="sprite" style={{ background: turned(tone) }}><svg viewBox="0 0 8 8" shapeRendering="crispEdges" aria-hidden="true">{cells}</svg><b>{title}</b></div>
 }
 
 /** Boxes of consoles come in every shape. What isn't upright is shown whole, in front of a blurred copy of itself. */

@@ -36,14 +36,14 @@ async function own(): Promise<BatteryView[]> {
 }
 
 /** Reads the controllers that only this window can read, now and every minute, and tells the main process. */
-export function watchPads(linux: boolean, full: () => boolean): () => void {
+export function watchPads(known: () => boolean, full: () => boolean): () => void {
   let live = true, busy = false, soon: number | undefined
   const go = async () => {
     if (busy || !live || document.hidden) return
     busy = true
     const list = await own()
-    // On Linux the system knows these controllers already.
-    if (hid && !linux) for (const [i, d] of (await hid.getDevices().catch(() => [])).entries()) { const b = await read(d, `hid${d.vendorId}:${d.productId}:${i}`, full()); if (b) list.push(b) }
+    // Linux and SDL know these controllers already.
+    if (hid && !known()) for (const [i, d] of (await hid.getDevices().catch(() => [])).entries()) { const b = await read(d, `hid${d.vendorId}:${d.productId}:${i}`, full()); if (b) list.push(b) }
     busy = false
     if (live) await api.batteryReport(list).catch(() => {})
   }

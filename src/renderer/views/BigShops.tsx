@@ -2,7 +2,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'reac
 import { SHOPS } from '../../shared/shops'
 import type { StoreId } from '../../shared/types'
 import { api, useUi } from '../lib'
-import { focus, inFront, normal, steer, type Press } from '../gamepad'
+import { focus, inFront, live, steer, type Press } from '../gamepad'
 import { Icon } from '../parts/bits'
 import { OnPage, useLook, usePage, useShop } from './Shops'
 
@@ -34,9 +34,8 @@ export function BigShops({ pad, held, mode, setMode, close }: { pad: Ref<BigShop
       last = t
       const b = box.current?.getBoundingClientRect()
       if (now.current !== 'page' || !b || !inFront() || document.querySelector('dialog[open]')) return
-      for (const p of navigator.getGamepads()) {
-        if (!p?.connected) continue
-        const { axes: [x, y, , ry], buttons } = normal(p), dx = dead(x), dy = dead(y), up = buttons[12]?.pressed, down = buttons[13]?.pressed, wheel = -(dead(ry) + (down ? 0.7 : 0) - (up ? 0.7 : 0)) * 1700 * dt
+      for (const { axes: [x, y, , ry], buttons } of live()) {
+        const dx = dead(x), dy = dead(y), up = buttons[12]?.pressed, down = buttons[13]?.pressed, wheel = -(dead(ry) + (down ? 0.7 : 0) - (up ? 0.7 : 0)) * 1700 * dt
         if (dx || dy) {
           const c = at.current, fast = b.width * 0.62 * dt
           c.x = Math.max(0, Math.min(b.width - 1, c.x + dx * fast)); c.y = Math.max(0, Math.min(b.height - 1, c.y + dy * fast))

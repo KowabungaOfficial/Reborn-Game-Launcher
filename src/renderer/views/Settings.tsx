@@ -1,3 +1,5 @@
+import { ColorSettings } from '../parts/colors'
+import { ControllerSettings } from '../parts/controllers'
 import { useEffect, useRef, useState } from 'react'
 import { providerById } from '../../shared/providers'
 import type { Settings } from '../../shared/types'
@@ -43,7 +45,7 @@ export function SettingsPage({ section }: { section?: string }) {
   const connected = (c.status === 'ready' || c.status === 'error') && !change
   const used = st.stores ?? []
   const deck = s.platform === 'linux' && s.device.steam !== undefined, deckName = s.device.name === 'Steam Deck' ? 'Steam Deck' : 'Gaming Mode', heldName = s.device.name === 'this handheld' ? 'Handheld' : s.device.name!
-  const sections = [['profile', 'Profile'], ['accounts', 'Accounts'], ['cloud', 'Cloud backup'], ['games', 'Stores and folders'], ['downloads', 'Downloads'], ['launchers', 'Store launchers'], ['emulators', 'Emulators'], ['mods', 'Mods'], ...(s.proton ? [['proton', 'Proton']] : []), ...(deck ? [['deck', deckName]] : []), ...(s.device.handheld ? [['handheld', heldName]] : []), ['app', 'App']] as [string, string][]
+  const sections = [['profile', 'Profile'], ['colors', 'Look and colors'], ['controllers', 'Controllers'], ['accounts', 'Accounts'], ['cloud', 'Cloud backup'], ['games', 'Stores and folders'], ['downloads', 'Downloads'], ['launchers', 'Store launchers'], ['emulators', 'Emulators'], ['mods', 'Mods'], ...(s.proton ? [['proton', 'Proton']] : []), ...(deck ? [['deck', deckName]] : []), ...(s.device.handheld ? [['handheld', heldName]] : []), ['app', 'App']] as [string, string][]
   return (
     <section className="settings" ref={root}>
       <nav aria-label="Settings">{sections.map(([id, label]) => <a key={id} href={`#${id}`} aria-current={at === id || undefined} onClick={(e) => { e.preventDefault(); root.current?.querySelector(`#${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>{label}</a>)}</nav>
@@ -52,6 +54,16 @@ export function SettingsPage({ section }: { section?: string }) {
           <h2>Profile</h2>
           <ProfileForm />
           <DeviceName value={s.deviceName} onSave={(n) => void api.setDeviceName(n).catch(fail)} />
+        </section>
+
+        <section id="colors" className="panel">
+          <h2>Look and colors</h2>
+          <ColorSettings />
+        </section>
+
+        <section id="controllers" className="panel">
+          <h2>Controllers</h2>
+          <ControllerSettings />
         </section>
 
         <section id="accounts" className="panel">
@@ -125,19 +137,15 @@ export function SettingsPage({ section }: { section?: string }) {
           <h2>{heldName}</h2>
           {!s.portable && <Switch label="Open the launcher when Windows starts" on={st.openAtLogin} help="In fullscreen, ready for the controller." onChange={(v) => set({ openAtLogin: v, ...(v ? { startFullscreen: true } : {}) })} />}
           <Switch label="Open in fullscreen" on={st.startFullscreen} help="The big view that works with the controller. Turn it off to use the launcher as a window." onChange={(v) => set({ startFullscreen: v })} />
-          <OverGame on={st.overGame ?? true} onChange={(v) => set({ overGame: v })} />
           <p className="quiet-note">Windows’ Xbox mode only offers a few launchers as its home app, and others can’t add themselves to it. The first switch gets you nearly the same: the launcher is what you see after the start.</p>
         </section>}
 
         <section id="app" className="panel">
           <h2>App</h2>
-          <div className="row"><b>Look</b><Select label="Look" value={st.theme} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'Same as system' }]} onChange={(v) => set({ theme: v as Settings['theme'] })} /></div>
           <Switch label="Show a Play button under each game" on={st.playButtons} help="Clicking a game’s artwork starts it either way." onChange={(v) => set({ playButtons: v })} />
           {!s.device.gaming && !s.device.handheld && <Switch label="Open in fullscreen" on={st.startFullscreen} help="The big view for a TV, a handheld or a controller. F11 switches at any time." onChange={(v) => set({ startFullscreen: v })} />}
           <GridRow />
           <Switch label="Show batteries of wireless devices" on={st.batteries} onChange={(v) => set({ batteries: v })} />
-          {st.batteries && s.platform === 'win32' && <Switch label="Read PlayStation controllers over Bluetooth" on={st.padFullReports} help="They only tell their battery in their full mode, which Steam uses too. If an older game mixes up the buttons afterwards, turn this off and restart the controller." onChange={(v) => set({ padFullReports: v })} />}
-          {s.platform === 'win32' && !s.device.handheld && <OverGame on={st.overGame ?? false} onChange={(v) => set({ overGame: v })} />}
           {!s.device.gaming && <Switch label="Minimize when a game starts" on={st.minimizeOnPlay} onChange={(v) => set({ minimizeOnPlay: v })} />}
           {!s.device.gaming && <Switch label="Keep running in the tray when closed" on={st.closeToTray} onChange={(v) => set({ closeToTray: v })} />}
           {!s.portable && !s.device.gaming && !s.device.handheld && <Switch label="Open when I sign in to this PC" on={st.openAtLogin} onChange={(v) => set({ openAtLogin: v })} />}
@@ -159,9 +167,6 @@ function DeviceName({ value, onSave }: { value: string; onSave(v: string): void 
   useEffect(() => set(value), [value])
   return <label className="field"><span>Name of this PC</span><input spellCheck={false} maxLength={40} value={v} onChange={(e) => set(e.target.value)} onBlur={() => v.trim() !== value && onSave(v)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} /><small className="faint">Your other PCs show it next to the saves that come from here.</small></label>
 }
-
-/** Windows: a way to the chats and the library in the middle of a game. */
-const OverGame = ({ on, onChange }: { on: boolean; onChange(v: boolean): void }) => <Switch label="Open the launcher over a game" on={on} help="Hold LB, RB and View on the controller for half a second, for example to answer a message. The same buttons bring you back. Pause the game first: it may still react to the controller." onChange={onChange} />
 
 /** Covers from other players. */
 function GridRow() {

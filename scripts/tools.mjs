@@ -7,7 +7,9 @@ import { gunzipSync } from 'node:zlib'
 
 const RCLONE = '1.76.1'
 const SEVEN = '26.03'
-const KOFFI = '3.6.0' // calls Windows functions, for the battery levels and for controllers while a game runs
+const KOFFI = '3.6.0' // calls functions of Windows and of SDL
+const SDL = '3.4.22' // reads controllers. For Linux it is in native/, built by scripts/sdl.sh
+const PADS = 'ad9777100860e892d4970b7061e0efddd08f9f8a' // the state of SDL_GameControllerDB, the list of controllers
 // Downloads from Epic, GOG and Amazon. Programs of their own (GPL-3), only started by the launcher.
 const SHOPS = [
   { name: 'legendary', base: 'https://github.com/legendary-gl/legendary/releases/download/0.21.1/', win32: 'legendary_windows_x64.exe', linux: 'legendary_linux_x64' },
@@ -72,16 +74,29 @@ for (const p of want) {
       fs.mkdirSync(out, { recursive: true })
       execFileSync(seven, ['e', '-y', '-bso0', `-o${out}`, f, '7z.exe', '7z.dll', 'License.txt'])
     }
-    if (!fs.existsSync('vendor/win32/koffi/koffi.node')) {
-      const f = await get(`https://registry.npmjs.org/@koromix/koffi-win32-x64/-/koffi-win32-x64-${KOFFI}.tgz`, `koromix-koffi-win32-x64-${KOFFI}.tgz`)
-      check(f)
-      fs.mkdirSync('vendor/win32/koffi', { recursive: true })
-      const tar = path.join(dl, 'koffi.tar')
-      fs.writeFileSync(tar, gunzipSync(fs.readFileSync(f)))
-      execFileSync(seven, ['e', '-y', '-bso0', '-ovendor/win32/koffi', tar, 'package/win32_x64/koffi.node'])
-      fs.copyFileSync('build/licenses/koffi.txt', 'vendor/win32/koffi/License.txt')
-    }
   } else await sevenLinux()
+  if (!fs.existsSync(`vendor/${p}/koffi/koffi.node`)) {
+    const n = `koffi-${p}-x64`, f = await get(`https://registry.npmjs.org/@koromix/${n}/-/${n}-${KOFFI}.tgz`, `koromix-${n}-${KOFFI}.tgz`)
+    check(f)
+    fs.mkdirSync(`vendor/${p}/koffi`, { recursive: true })
+    const tar = path.join(dl, 'koffi.tar')
+    fs.writeFileSync(tar, gunzipSync(fs.readFileSync(f)))
+    execFileSync(seven, ['e', '-y', '-bso0', `-ovendor/${p}/koffi`, tar, `package/${p}_x64/koffi.node`])
+    fs.copyFileSync('build/licenses/koffi.txt', `vendor/${p}/koffi/License.txt`)
+  }
+  const sdir = `vendor/${p}/sdl`, lib = win ? 'SDL3.dll' : 'libSDL3.so.0'
+  if (!fs.existsSync(`${sdir}/${lib}`) || !fs.existsSync(`${sdir}/controllers.txt`)) {
+    fs.mkdirSync(sdir, { recursive: true })
+    if (win) {
+      const f = await get(`https://github.com/libsdl-org/SDL/releases/download/release-${SDL}/SDL3-${SDL}-win32-x64.zip`)
+      check(f)
+      execFileSync(seven, ['e', '-y', '-bso0', `-o${sdir}`, f, lib])
+    } else fs.copyFileSync(`native/${lib}`, `${sdir}/${lib}`)
+    const db = await get(`https://raw.githubusercontent.com/mdqinc/SDL_GameControllerDB/${PADS}/gamecontrollerdb.txt`)
+    check(db)
+    fs.copyFileSync(db, `${sdir}/controllers.txt`)
+    fs.copyFileSync('build/licenses/sdl.txt', `${sdir}/License.txt`)
+  }
   for (const s of SHOPS) {
     const out = `vendor/${p}/${s.name}`, to = `${out}/${s.name}${win ? '.exe' : ''}`
     if (fs.existsSync(to)) continue

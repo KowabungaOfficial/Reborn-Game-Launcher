@@ -1,3 +1,4 @@
+import type { Colors, Look } from '../shared/colors'
 import nodeFs from 'node:fs'
 import path from 'node:path'
 
@@ -24,6 +25,7 @@ export interface Job {
   to: string
   bounds?: { x: number; y: number; width: number; height: number }
   dark: boolean
+  colors?: Partial<Record<Look, Colors>>
   flags: string[]
 }
 

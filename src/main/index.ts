@@ -39,6 +39,10 @@ import { listFolder } from './chooser'
 import { Stage } from './stage'
 import { Shops } from './shops'
 import { argGame, Shortcuts, steamRuns, tellSteam, type InSteam } from './shortcuts'
+import { cleanColors, palette, USUAL } from '../shared/colors'
+import { Pads } from './pads'
+import type { RegTree } from './reg'
+import { BTN, mapGuid, type PadMode } from '../shared/pad'
 import { DeckLink, linkDir, type LinkHost } from './link'
 import { Combo, handheldOf, openDesk, readPc, windowsDrives, type Desk } from './handheld'
 import { decky, launchTools, PLUGIN_ZIP } from './tools'
@@ -95,6 +99,9 @@ const exe = (n: string) => (process.platform === 'win32' ? `${n}.exe` : n)
 const appDir = path.dirname(process.execPath)
 const tool = (folder: string, name: string) => (DEV ? path.join(app.getAppPath(), 'vendor', process.platform, folder, exe(name)) : path.join(process.resourcesPath, 'tools', folder, exe(name)))
 
+/** The same for a file that isn't a program. */
+const toolFile = (folder: string, name: string) => (DEV ? path.join(app.getAppPath(), 'vendor', process.platform, folder, name) : path.join(process.resourcesPath, 'tools', folder, name))
+
 let win: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
@@ -131,6 +138,7 @@ let gridDb: GridDb
 let link: DeckLink | null = null
 /** Windows: controllers and windows, as the system itself sees them. */
 let desk: Desk | null = null
+let pads: Pads | null = null
 /** Mods answered with "No" are asked about again at the next start. */
 const modsAsked = new Set<string>()
 let cloud: CloudView = { status: 'off', folder: 'Reborn Game Launcher' }
@@ -238,7 +246,7 @@ function state(): AppState {
     stores: library.stores.map((s) => ({ ...s, enabled: !!stored.settings.stores?.includes(s.id), count: stored.settings.stores?.includes(s.id) ? [...library.games.values()].filter((g) => g.source === s.id && !g.missing).length : s.count })), newStores,
     games: [...library.games.values()].map(gameView), cloud: { ...cloud, folder: stored.settings.cloudFolder, lastSync: stored.lastSync }, scanning, run: runView, bulk, saveData, emu: emus.view(),
     proton: protons ? { builds: protons.builds, families: FAMILIES.map(({ id, name, by, about }) => ({ id, name, by, about })), downloads: { ...downloads } } : undefined,
-    install: installs.view(), batteries: stored.settings.batteries ? batteries.list : [], fullscreen: device.gaming ? bigView : win?.isFullScreen() ?? false, stage: stage.view(), chooser: choosing?.view ?? null,
+    install: installs.view(), batteries: stored.settings.batteries ? batteries.list : [], pads: { version: pads?.version, failed: pads?.failed || process.env.RGL_PADS === 'window' || undefined, list: pads?.list ?? [] }, fullscreen: device.gaming ? bigView : win?.isFullScreen() ?? false, stage: stage.view(), chooser: choosing?.view ?? null,
     me: online.me(), gamesDir: gamesDir(), griddb: gridDb.on, accounts: online.views(), friends: online.friends, chats: online.chats.heads(), invites: online.chats.notices, device: { ...device, steam: shortcuts ? inSteam.launcher : undefined }, downloads: online.downloads.view(), fetches: shops?.views() ?? [], launchersRev,
   }
 }
@@ -466,6 +474,7 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
     const names = new Set(g.emu ? [path.basename((run.launch as { exe: string }).exe).toLowerCase()] : (await findExes(g.installDir, g.title, env.platform, 6)).map((e) => path.basename(e.path).toLowerCase()))
     session = follow(run, child, env, names, () => {
       runView = { gameId: id, phase: 'running', since: Date.now() }
+      padsFor(padFront)
       online.setPlaying(g)
       push()
       if (stored.settings.minimizeOnPlay && !device.gaming) win?.minimize()
@@ -495,6 +504,7 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
         await backupAfter(g)
       }
       runView = null
+      padsFor(padFront)
       push()
       notNow()
       if (quitting || (solo === id && seen)) void quitWhenIdle()
@@ -662,6 +672,10 @@ const handlers: Handlers = {
     const before = s.cloudFolder
     for (const k of ['uploadAfterPlay', 'fetchBeforePlay', 'includeConfig', 'minimizeOnPlay', 'closeToTray', 'openAtLogin', 'updateNotices', 'modOffers', 'startFullscreen', 'playButtons', 'batteries', 'padFullReports', 'askInstall', 'autoUpdateGames', 'sharePlaying', 'gamePass', 'riotLocal', 'chat', 'nameAsked', 'overGame'] as const) if (typeof p[k] === 'boolean') s[k] = p[k]
     if (p.theme && ['system', 'dark', 'light'].includes(p.theme)) { s.theme = p.theme; nativeTheme.themeSource = p.theme; paintTitleBar() }
+    if ('colors' in p) { s.colors = cleanColors(p.colors); paintTitleBar(); win?.setBackgroundColor(backColor()) }
+    if (p.padConfirm && ['auto', 'south', 'east'].includes(p.padConfirm)) s.padConfirm = p.padConfirm
+    if (p.padLook && /^[a-z0-9]{2,9}$/.test(p.padLook)) s.padLook = p.padLook
+    if ('padFullReports' in p || 'overGame' in p) padsFor(padFront)
     if (typeof p.keep === 'number') s.keep = Math.min(100, Math.max(1, Math.round(p.keep)))
     if (typeof p.proton === 'string') s.proton = p.proton
     if (typeof p.installDir === 'string' && (!p.installDir || path.isAbsolute(p.installDir))) s.installDir = p.installDir
@@ -858,6 +872,15 @@ const handlers: Handlers = {
     batteries.report((Array.isArray(list) ? list : []).slice(0, 8).map((b) => ({ id: String(b.id).slice(0, 80), name: String(b.name).slice(0, 80), kind: b.kind === 'pc' ? 'pc' : 'controller', percent: Math.min(100, Math.max(0, Math.round(Number(b.percent) || 0))), rough: b.rough || undefined, charging: b.charging || undefined })))
   },
   async batteryRefresh() { await batteries.refresh() },
+  async padLearn(id) { pads?.learn(typeof id === 'number' ? id : undefined) },
+  async padMap(guid, line) {
+    const rest = (stored.settings.padMaps ?? []).filter((m) => mapGuid(m) !== guid)
+    if (line !== undefined && (!/^[0-9a-f]{32},[^\r\n]{4,900}$/.test(line) || mapGuid(line) !== guid)) throw new Error('This controller couldn’t be saved.')
+    stored.settings.padMaps = line ? [...rest, line].slice(-40) : rest
+    pads?.maps(stored.settings.padMaps)
+    await saveStored(); push()
+  },
+  async padRumble(id) { pads?.rumble(Number(id)) },
   async signIn(id, v) { await online.signIn(id, v); rate() },
   signOut: (id) => online.signOut(id),
   async protonDb(id) { const g = LINUX ? library.games.get(id) : undefined, app = g && !g.emu ? steamIdOf(g) : undefined; return app ? protonDb.of(app) : null },
@@ -964,11 +987,12 @@ const handlers: Handlers = {
 
 /** The window's buttons lie on the page's own background; only their signs have a color. */
 const SIGNS = { dark: { on: '#b4c5d6', shaded: '#4d5a68' }, light: { on: '#3b566c', shaded: '#2b3f50' } }
-const BACK = { dark: '#03060b', light: '#edf7ff' }
 const BAR_HEIGHT = 52
 let shaded = false
 const look = () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light')
-const overlay = () => ({ color: '#00000000', symbolColor: SIGNS[look()][shaded ? 'shaded' : 'on'], height: BAR_HEIGHT })
+const colorsNow = () => palette(look(), stored.settings.colors?.[look()])
+const backColor = () => colorsNow()?.['--bg'] ?? USUAL[look()].back
+const overlay = () => ({ color: '#00000000', symbolColor: (!shaded && colorsNow()?.['--soft']) || SIGNS[look()][shaded ? 'shaded' : 'on'], height: BAR_HEIGHT })
 const paintTitleBar = () => { try { win?.setTitleBarOverlay(overlay()) } catch { /* window without overlay */ } }
 
 /** The window opens where it was closed, unless that screen is gone. */
@@ -991,7 +1015,7 @@ function createWindow() {
   // A handheld is used with its controller from the first step on. Windows' own windows can't be.
   const big = stored.settings.startFullscreen || device.gaming || device.xboxMode || process.argv.includes('--fullscreen')
   win = new BrowserWindow({
-    width: 1240, height: 800, ...(device.gaming ? { x: 0, y: 0, ...screen.getPrimaryDisplay().size } : lastPlace()), minWidth: 860, minHeight: 560, show: false, backgroundColor: BACK[look()], fullscreen: big && (stored.setupDone || device.gaming || device.handheld), title: 'Reborn Game Launcher', icon: iconPath(),
+    width: 1240, height: 800, ...(device.gaming ? { x: 0, y: 0, ...screen.getPrimaryDisplay().size } : lastPlace()), minWidth: 860, minHeight: 560, show: false, backgroundColor: backColor(), fullscreen: big && (stored.setupDone || device.gaming || device.handheld), title: 'Reborn Game Launcher', icon: iconPath(),
     titleBarStyle: 'hidden', titleBarOverlay: overlay(),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, webviewTag: true },
   })
@@ -1002,7 +1026,7 @@ function createWindow() {
   })
   for (const e of ['show', 'restore', 'enter-full-screen'] as const) win.on(e as 'show', () => void batteries.refresh())
   win.on('enter-full-screen', push)
-  const front = (v: boolean) => { if (win && !win.isDestroyed()) win.webContents.send('front', v) }
+  const front = (v: boolean) => { if (win && !win.isDestroyed()) win.webContents.send('front', v); padsFor(v) }
   win.on('focus', () => { front(true); online?.chats.seen() })
   for (const e of ['blur', 'hide', 'minimize'] as const) win.on(e as 'blur', () => front(false))
   win.webContents.on('did-finish-load', () => front(!!win?.isFocused()))
@@ -1060,6 +1084,7 @@ function syncTray(need = false) {
 async function quitWhenIdle(last?: () => void) {
   quitting = true
   win?.hide()
+  pads?.stop()
   await Promise.race([Promise.all([engine?.idle(), online?.stop(), link?.stop()]), new Promise((r) => setTimeout(r, 120_000))])
   await rc?.stop()
   if (last) { last(); await new Promise((r) => setTimeout(r, 500)) }
@@ -1157,6 +1182,7 @@ function linkState(): Omit<LinkState, 'v' | 'running'> {
   if (link) for (const g of here) if (g.cover && !linkArt.has(`${g.id}/${g.cover}`)) void drawLinkArt(link, g)
   const heads = new Map(online.chats.heads().map((h) => [h.id, h])), run = runView && library.games.get(runView.gameId)
   return {
+    color: ((p) => p && [p['--blue']!, p['--on-blue']!] as [string, string])(palette('dark', stored.settings.colors?.dark)) || undefined,
     version: app.getVersion(), exe: process.env.APPIMAGE || process.execPath, steam: inSteam.id, me: online.me().name,
     now: runView && run ? { id: run.id, title: run.customTitle || run.title, phase: runView.phase, since: runView.since, note: runView.note } : undefined,
     games: here.map((g) => ({ id: g.id, title: g.customTitle || g.title, minutes: gameMinutes(g), last: played(g) || undefined, steam: inSteam.games.get(g.id), art: linkArt.get(`${g.id}/${g.cover}`) || undefined })),
@@ -1199,6 +1225,35 @@ async function toFront(w: BrowserWindow) {
   await d.front(me)
 }
 
+/** What is held on each controller, as SDL counts it. */
+const held = new Map<number, number>()
+const asXbox = (b: number) => (b & (1 << BTN.lb) ? 0x100 : 0) | (b & (1 << BTN.rb) ? 0x200 : 0) | (b & (1 << BTN.back) ? 0x20 : 0)
+
+/** Does Steam run? It reads its own controllers then. */
+async function steamOn(): Promise<boolean> {
+  if (LINUX) return device.gaming || steamRuns(linuxProcesses, env)
+  const k = Object.values(await env.reg('HKCU\\Software\\Valve\\Steam\\ActiveProcess').catch(() => ({}) as RegTree))[0], pid = Number(k?.values.pid)
+  if (!pid) return false
+  try { process.kill(pid, 0); return true } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM' }
+}
+/**
+ * The controllers belong to whatever is used right now. In front, the launcher reads all of them in full. Over a game on Windows it only
+ * looks for the three buttons that open it, and otherwise it lets go of them, so that nothing gets in a game's way.
+ */
+let padTimer: NodeJS.Timeout | undefined, padFront = false, steamSeen = false
+function padsFor(front: boolean) {
+  padFront = front
+  clearTimeout(padTimer)
+  // Changing between two windows shouldn't turn everything off and on.
+  padTimer = setTimeout(() => void (async () => {
+    if (!pads) return
+    if (padFront) steamSeen = await steamOn().catch(() => false)
+    const mode: PadMode = padFront ? 'front' : !LINUX && runView?.phase === 'running' && (stored.settings.overGame ?? device.handheld) ? 'watch' : 'off'
+    if (mode !== 'front') held.clear()
+    pads.mode(mode, stored.settings.padFullReports, steamSeen)
+  })(), front ? 0 : 1500)
+}
+
 /** While a game runs: holding LB, RB and View brings the launcher in front of it, and once more brings the game back. */
 function watchCombo() {
   if (!desk) return
@@ -1214,7 +1269,8 @@ function watchCombo() {
   setInterval(() => {
     if (busy) return
     if (runView?.phase !== 'running' || !(stored.settings.overGame ?? device.handheld)) { game = 0; return }
-    if (!combo.see(d.buttons()) || !win || win.isDestroyed()) return
+    // SDL sees all controllers. Without it, those that work like an Xbox controller.
+    if (!combo.see(pads?.version ? [...held.values()].map(asXbox) : d.buttons()) || !win || win.isDestroyed()) return
     busy = true
     void swap(win).catch((e) => console.error('over the game', errorText(e))).finally(() => { busy = false })
   }, 120).unref()
@@ -1259,14 +1315,14 @@ async function main() {
   if ((j?.look ?? 0) < 2 && stored.settings.theme === 'system') stored.settings.theme = 'dark'
   stored.look = 2
   nativeTheme.themeSource = stored.settings.theme
-  batteries = new Batteries({ linux: LINUX, koffi: tool('koffi', 'koffi.node').replace(/\.node\.exe$/, '.node'), changed: push, wanted: () => stored.settings.batteries && !!win?.isVisible() && !win.isMinimized() })
+  batteries = new Batteries({ linux: LINUX, koffi: toolFile('koffi', 'koffi.node'), changed: push, wanted: () => stored.settings.batteries && !!win?.isVisible() && !win.isMinimized() })
   // Controllers are the only devices the page may read, and only to show their battery.
   webSession.defaultSession.setDevicePermissionHandler((d) => d.deviceType === 'hid' && !!padModel((d.device as any).vendorId, (d.device as any).productId))
   env = realEnv(app.getPath('documents'))
   if (!LINUX) {
     device.name = handheldOf(await readPc(env))
     device.handheld = !!device.name
-    try { desk = openDesk(tool('koffi', 'koffi.node').replace(/\.node\.exe$/, '.node')) } catch (e) { console.error('desk', errorText(e)) }
+    try { desk = openDesk(toolFile('koffi', 'koffi.node')) } catch (e) { console.error('desk', errorText(e)) }
     device.xboxMode = desk?.xboxMode() || undefined
     if (device.handheld && !j?.settings) stored.settings.startFullscreen = true
   }
@@ -1337,7 +1393,7 @@ async function main() {
   const kind: Kind = LINUX ? (process.env.APPIMAGE ? 'appimage' : 'folder') : 'windows'
   updater = new Updater({
     current: app.getVersion(), kind, portable, dir: dataDir, appDir, exe: process.execPath, releases, seven, changed: push, quit: quitWhenIdle, open: (u) => void openUrl(u),
-    look: () => ({ bounds: win?.getBounds(), dark: nativeTheme.shouldUseDarkColors }),
+    look: () => ({ bounds: win?.getBounds(), dark: nativeTheme.shouldUseDarkColors, colors: stored.settings.colors }),
   })
   launchers = new Launchers({
     env, dir: pcDir, fetch: fetchNet, seven, shared: LINUX ? { env: (s) => sharedPrefixes.env(s as StoreId), run: (s, ...a) => sharedPrefixes.run(s as StoreId, ...a) } : undefined, toast, changed: () => { launchersRev++; push() },
@@ -1387,6 +1443,17 @@ async function main() {
   createWindow()
   watchPower()
   watchCombo()
+  if (process.env.RGL_PADS !== 'window') {
+    pads = new Pads({
+      koffi: toolFile('koffi', 'koffi.node'), sdl: process.env.RGL_SDL || toolFile('sdl', LINUX ? 'libSDL3.so.0' : 'SDL3.dll'), list: toolFile('sdl', 'controllers.txt'), home: device.handheld ? 'handheld' : device.name === 'Steam Deck' ? 'deck' : '',
+      changed: () => { for (const id of held.keys()) if (!pads!.list.some((p) => p.id === id)) held.delete(id); batteries.controllers(pads!.list); push() },
+      state: (s) => { held.set(s[0], s[1]); if (padFront && win && !win.isDestroyed()) win.webContents.send('pad', s) },
+      raw: (r) => { if (win && !win.isDestroyed()) win.webContents.send('pad-raw', r) },
+    })
+    pads.maps(stored.settings.padMaps ?? [])
+    pads.start()
+    padsFor(!!win?.isFocused())
+  }
   batteries.start()
   syncTray()
   nativeTheme.on('updated', paintTitleBar)

@@ -1,3 +1,5 @@
+import type { Colors, Look } from './colors'
+import type { PadInfo, PadKind, PadState, RawState } from './pad'
 import type { Distro } from './linux'
 
 import type { LaunchTool } from './launch'
@@ -306,6 +308,14 @@ export interface Settings {
   playButtons: boolean
   /** Windows: LB, RB and View bring the launcher over a game, and back. Unset: only on handhelds. */
   overGame?: boolean
+  /** Which of the lower and the right button says yes. Unset: the right one on Nintendo's controllers. */
+  padConfirm?: 'auto' | 'south' | 'east'
+  /** The buttons that are drawn. Unset: those of whatever is in use. */
+  padLook?: 'auto' | 'keys' | PadKind
+  /** Controllers that the person set up, in SDL's format. */
+  padMaps?: string[]
+  /** Unset: the usual light blue. */
+  colors?: Partial<Record<Look, Colors>>
   /** Battery icons of wireless devices, at the top right. */
   batteries: boolean
   /** Switch PlayStation controllers to full Bluetooth reports, which hold their battery. */
@@ -588,6 +598,8 @@ export interface AppState {
   modAsk?: string
   update: UpdateView
   batteries: BatteryView[]
+  /** `version`: SDL reads the controllers. Without it, the window does that itself. */
+  pads: { version?: string; failed?: boolean; list: PadInfo[] }
   fullscreen: boolean
   me: MeView
   /** Where games go when no other folder was chosen. */
@@ -719,6 +731,12 @@ export interface Api {
   /** Levels that only the window can read. */
   batteryReport(list: BatteryView[]): Promise<void>
   batteryRefresh(): Promise<void>
+  /** Hands on one controller as it is, for setting it up. Without an id it stops. */
+  padLearn(id?: number): Promise<void>
+  /** Keeps how a controller's buttons are laid out, or forgets it. */
+  padMap(guid: string, line?: string): Promise<void>
+  /** Shakes a controller, to see which one it is. */
+  padRumble(id: number): Promise<void>
   signIn(id: AccountId, values?: { user: string; key: string }): Promise<void>
   signOut(id: AccountId): Promise<void>
   refreshAccounts(): Promise<void>
@@ -803,6 +821,8 @@ export interface Api {
   onToast(cb: (t: Toast) => void): () => void
   /** The open conversation has something new. */
   onChat(cb: (v: ChatView) => void): () => void
+  onPad(cb: (s: PadState) => void): () => void
+  onPadRaw(cb: (s: RawState) => void): () => void
   /** The launcher's window came to the front, or another one did. */
   onFront(cb: (front: boolean) => void): () => void
   /** The launcher itself opens something: a game to download, or the list of installers. */
