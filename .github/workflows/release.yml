@@ -8,7 +8,17 @@ on:
 permissions:
   contents: write
 jobs:
+  # A tag that already has a release (made by hand on the releases page) needs no build.
+  check:
+    runs-on: ubuntu-latest
+    outputs: { needed: '${{ steps.look.outputs.needed }}' }
+    steps:
+      - id: look
+        run: if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then echo needed=no; else echo needed=yes; fi >> "$GITHUB_OUTPUT"
+        env: { GH_TOKEN: '${{ github.token }}' }
   build:
+    needs: check
+    if: needs.check.outputs.needed == 'yes'
     strategy:
       matrix:
         include:
