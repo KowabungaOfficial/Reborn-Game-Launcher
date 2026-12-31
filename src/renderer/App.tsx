@@ -15,6 +15,7 @@ import { Saves } from './views/Saves'
 import { SettingsPage } from './views/Settings'
 import { Setup } from './views/Setup'
 import { Profile } from './views/Profile'
+import { Achievements } from './views/Achievements'
 import { Shops } from './views/Shops'
 import { InstallDialog, NeedHelper } from './parts/downloads'
 import { Big } from './views/Big'
@@ -167,7 +168,7 @@ export function App() {
       {big ? <Big route={route} /> : <><Bar route={route} query={query} setQuery={setQuery} search={search} />
       <main ref={scroller} key={route.page} className={s.setupDone && (route.page === 'stores' || route.page === 'chat' || (route.page === 'library' && browse.view === 'details')) ? 'still' : undefined}>
         {!s.setupDone ? <Setup /> : route.page === 'library' ? <Library query={query} clear={() => setQuery('')} />
-          : route.page === 'game' ? <GamePage id={route.id} key={route.id} /> : route.page === 'saves' ? <Saves /> : route.page === 'profile' ? <Profile /> : route.page === 'chat' ? <Chat friend={route.friend} /> : route.page === 'stores' ? <Shops store={route.store} url={route.url} key={`${route.store}${route.url}`} /> : <SettingsPage section={route.section} />}
+          : route.page === 'game' ? <GamePage id={route.id} key={route.id} /> : route.page === 'saves' ? <Saves /> : route.page === 'profile' ? <Profile /> : route.page === 'trophies' ? <Achievements id={route.id} /> : route.page === 'chat' ? <Chat friend={route.friend} /> : route.page === 'stores' ? <Shops store={route.store} url={route.url} key={`${route.store}${route.url}`} /> : <SettingsPage section={route.section} />}
       </main></>}
       <RunBar />
       {!big && <WindowHints route={route} press={press} />}

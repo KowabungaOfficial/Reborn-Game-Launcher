@@ -7,7 +7,7 @@ import { Blocks, Cover, Dialog, Icon, saveLine, Select, Switch } from '../parts/
 import { downloadOf, DownloadButtons, Meter, progressLine } from '../parts/downloads'
 import { ModPanel } from '../parts/offers'
 import { PlayingNow } from '../parts/people'
-import { Trophies } from '../parts/trophies'
+import { NoTrophies, Trophies } from '../parts/trophies'
 import { Artwork } from '../parts/artwork'
 import { hasTool, withTool } from '../../shared/launch'
 import { ProtonSelect, useProtonName } from '../parts/proton'
@@ -43,7 +43,7 @@ export function GamePage({ id }: { id: string }) {
         <div className="game-head">
           <h1>{g.title}</h1>
           <p>{playtime(g.minutes, g.lastPlayed)}{g.lastPlayed ? `, last ${ago(g.lastPlayed)}` : ''}. {g.missing ? (g.system ? 'Its file is gone.' : 'Not installed any more.') : g.away && g.source === 'mystore' ? `In ${s.ownStore.name}, not installed.${g.shelf ? ` ${bytes(g.shelf.size)}.` : ''}` : g.away ? `In your ${fromName(g)} account, not installed.` : g.system ? `${fromName(g)}${plays ? `, plays with ${plays}` : ''}.` : `From ${fromName(g)}.`}</p>
-          {g.trophies && <p className="with-icon"><Icon name="trophy" />{g.trophies.unlocked} of {g.trophies.total} achievements</p>}
+          {g.trophies && <p className="with-icon"><Icon name="trophy" /><button className="link plain" onClick={() => go({ page: 'trophies', id })}>{g.trophies.unlocked} of {g.trophies.total} achievements</button></p>}
           {g.deck && ((s.device.name && !s.device.handheld) || g.deck !== 'unsupported') && <p className={`deck-note ${g.deck}`}><Icon name={g.deck === 'verified' ? 'check' : g.deck === 'playable' ? 'info' : 'close'} />{g.deck === 'verified' ? `Verified on Steam Deck${s.device.handheld && s.device.name !== 'Steam Deck' ? ', so it suits a handheld' : ''}` : g.deck === 'playable' ? 'Playable on Steam Deck' : 'Not supported on Steam Deck, says Valve'}</p>}
           {s.platform === 'linux' && <ProtonDbLine id={id} />}
           <PlayingNow id={id} />
@@ -96,7 +96,8 @@ export function GamePage({ id }: { id: string }) {
         {(g.directExe || g.needsExe) && <div className="row"><div><b>Program</b><p className="help path">{g.directExe ?? 'Not chosen yet'}</p></div><button className="secondary" onClick={() => setPickExe(true)}>Change</button></div>}
         {(g.directExe || g.system) && <LaunchField value={g.launchOptions} onSave={(launchOptions) => update({ launchOptions })} linux={s.platform === 'linux'} key={g.launchOptions} />}
         {(g.directExe || g.system) && s.platform === 'linux' && <StartWith value={g.launchOptions} onSave={(launchOptions) => update({ launchOptions })} />}
-        <div className="row"><div><b>Pictures</b><p className="help">From SteamGridDB, or a file of your own.</p></div><div className="actions"><button className="secondary" onClick={() => setArt('cover')}>Cover</button><button className="secondary" onClick={() => setArt('hero')}>Background</button></div></div>
+        <div className="row"><div><b>Pictures</b><p className="help">From SteamGridDB, IGDB, Steam and others, or a file of your own.</p></div><div className="actions"><button className="secondary" onClick={() => setArt('cover')}>Cover</button><button className="secondary" onClick={() => setArt('hero')}>Background</button></div></div>
+        {!g.trophies && !g.missing && <NoTrophies id={id} />}
         {g.own && <div className="row"><div><b>Game files</b><p className="help">Compares every file with the store’s, and gets what is damaged or missing.</p></div><button className="secondary" disabled={!!down || running} onClick={() => void api.refreshGame(id, 'repair').catch(fail)}>Check the files</button></div>}
         {g.uninstalls && <div className="row"><div><b>Uninstall</b><p className="help">Deletes the game from this PC. It stays in your account{g.source === 'steam' ? '. Steam has to close for a moment' : g.source === 'battlenet' ? '. Battle.net’s own window asks once more' : ''}.</p></div><button className="secondary" disabled={!!down || !!s.run} onClick={() => setUninstall(true)}>Uninstall</button></div>}
         {s.device.steam !== undefined && g.source !== 'steam' && !g.away && !g.missing && <div className="row"><div><b>Steam’s library</b><p className="help">{g.inSteam ? 'Steam has an entry for this game. It starts here, with its saves and hours.' : 'Adds this game to Steam, so it can be started in Gaming Mode. It still starts here, with its saves and hours.'}</p></div>{g.inSteam ? <span className="slot-now">Added</span> : <button className="secondary" onClick={() => void api.steamAdd(id).catch(fail)}>Add to Steam</button>}</div>}

@@ -18,18 +18,18 @@ const ABOUT: Record<AccountId, string> = {
   itch: 'Your games, downloaded and updated without the itch app. It has no achievements or friends.',
   rockstar: 'Your games. The Rockstar Games Launcher on this PC downloads and starts them; the launcher gets it for you.',
   riot: 'League of Legends, VALORANT and the others. They are free, and the Riot Client downloads and starts them.',
-  retro: 'Achievements for your emulator games, and the people you follow there.',
+  retro: 'Achievements for old console games, and the people you follow there. The account is free.',
 }
 const stateLine = (a: AccountView) => (a.status === 'working' ? (a.user ? 'Getting your games…' : a.how === 'app' ? 'Getting ready…' : 'Waiting for you to sign in…') : a.message ? a.message : [a.user, a.games !== undefined ? `${a.games.toLocaleString()} ${a.games === 1 ? 'game' : 'games'}` : ''].filter(Boolean).join(', '))
 
 /** Every service with an account, on its own line. */
-export function Accounts({ short }: { short?: boolean }) {
+export function Accounts({ short, only }: { short?: boolean; only?: AccountId[] }) {
   const { s, fail } = useUi()
   const [out, setOut] = useState<AccountView>()
   const [retro, setRetro] = useState(false), [itch, setItch] = useState(false)
   const signIn = (a: AccountView) => (a.id === 'retro' ? setRetro(true) : a.id === 'itch' ? setItch(true) : void api.signIn(a.id).catch(fail))
   return <>
-    <ul className="lines account-lines">{s.accounts.map((a) => (
+    <ul className="lines account-lines">{s.accounts.filter((a) => (only ? only.includes(a.id) : a.id !== 'retro')).map((a) => (
       <li key={a.id}>
         {a.user ? <Avatar name={a.user} src={a.avatar} state={a.status === 'over' ? 'offline' : 'online'} /> : <span className="avatar blank" aria-hidden="true"><i>{a.name[0]}</i></span>}
         <div><b>{a.name}</b><small className={a.status === 'over' || (a.message && a.status === 'on') ? 'warn' : 'faint'}>{a.status === 'off' ? ABOUT[a.id] : stateLine(a)}</small></div>
@@ -80,12 +80,12 @@ export function AccountSettings() {
     {rock && rock.status !== 'off' && <div className="row"><div><b>Rockstar’s friends and achievements</b><p className="help">{rock.web ? `Signed in on Rockstar’s site as ${rock.web}.` : 'They come from Rockstar’s site, which wants a sign-in of its own.'}</p></div>
       <button className="secondary" onClick={() => void api.rockstarSite(!rock.web).catch(fail)}>{rock.web ? 'Sign out there' : 'Sign in there'}</button></div>}
     {s.accounts.some((a) => a.id === 'riot' && a.status !== 'off') && <Switch label="Friends and League challenges from the Riot Client" on={st.riotLocal} help="The launcher reads them from the Riot Client on this PC while that is open. Riot hasn’t approved this launcher, so it only happens when you want it." onChange={(v) => void api.setSettings({ riotLocal: v }).catch(fail)} />}
-    {s.games.some((g) => g.source === 'battlenet' && /^battlenet:wow(@|$)/.test(g.id)) && <Wow />}
     {!!named.length && <div className="actions"><button className="secondary" disabled={s.accounts.some((a) => a.status === 'working')} onClick={() => void api.refreshAccounts().catch(fail)}>Look again now</button></div>}
   </>
 }
 
 /** World of Warcraft's achievements belong to a character, and Blizzard's site shows them to everybody who knows its name. */
+export function WowCharacter() { const { s } = useUi(); return s.settings.wow || s.games.some((g) => g.source === 'battlenet' && /^battlenet:wow(@|$)/.test(g.id)) ? <Wow /> : null }
 function Wow() {
   const { s, fail } = useUi(), w = s.settings.wow
   const [open, setOpen] = useState(false), [region, setRegion] = useState(w?.region ?? 'us'), [realm, setRealm] = useState(w?.realm ?? ''), [name, setName] = useState(w?.name ?? '')

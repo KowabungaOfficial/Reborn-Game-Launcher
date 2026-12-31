@@ -8,6 +8,7 @@ import { downloadOf, DownloadList, Meter, progressLine, shortLine } from '../par
 import { Avatar, Friends, NameButton, useMe } from '../parts/people'
 import { Cover, Icon, saveLine } from '../parts/bits'
 import { GamePage } from './Game'
+import { Achievements } from './Achievements'
 import { Profile } from './Profile'
 import { BigShops, type BigShopsPad, type ShopMode } from './BigShops'
 import { BigChat, type BigChatPad } from './BigChat'
@@ -20,7 +21,7 @@ const LETTERS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#']
 const letterOf = (t: string) => { const c = t.normalize('NFD')[0]?.toUpperCase() ?? '#'; return /[A-Z]/.test(c) ? c : '#' }
 /** The launcher's order, so that numbers come last like on the strip of letters. */
 const byName = (a: GameView, b: GameView) => Number(letterOf(a.title) === '#') - Number(letterOf(b.title) === '#') || byText(a.title, b.title)
-type Layer = 'details' | 'options' | 'search' | 'filter' | 'menu' | 'show' | 'friends' | 'downloads' | 'profile' | 'stores' | 'chat' | 'settings' | 'saves' | 'add' | 'power'
+type Layer = 'details' | 'options' | 'search' | 'filter' | 'menu' | 'show' | 'friends' | 'downloads' | 'profile' | 'trophies' | 'stores' | 'chat' | 'settings' | 'saves' | 'add' | 'power'
 
 /** Friends from these can only be written to in their store's own app. */
 const APPS_ONLY = /^(ea|ubisoft|rockstar):/
@@ -35,6 +36,8 @@ export function Big({ route }: { route: Route }) {
   const [query, setQuery] = useState('')
   const [sel, setSel] = useState<string>()
   const [layer, setLayer] = useState<Layer>()
+  /** Whose achievements are open. */
+  const [medals, setMedals] = useState<string>()
   /** The dropdown above the covers is chosen instead of a game. */
   const [head, setHead] = useState(false)
   const drop = useRef<HTMLButtonElement>(null)
@@ -50,7 +53,7 @@ export function Big({ route }: { route: Route }) {
     if (!came.current) { came.current = true; if (route.page !== 'chat') return }
     if (route.page === 'chat') chat(route.friend)
     else if (route.page === 'game') show(route.id)
-    else if (route.page === 'settings') { setSection(route.section); setLayer('settings') } else if (route.page === 'stores') { if (route.store) localStorage.setItem('shop', route.store); setShopMode('page'); setLayer('stores') } else if (route.page === 'saves' || route.page === 'profile') setLayer(route.page)
+    else if (route.page === 'settings') { setSection(route.section); setLayer('settings') } else if (route.page === 'stores') { if (route.store) localStorage.setItem('shop', route.store); setShopMode('page'); setLayer('stores') } else if (route.page === 'trophies') { setMedals(route.id); setLayer('trophies') } else if (route.page === 'saves' || route.page === 'profile') setLayer(route.page)
     else setLayer(undefined)
   }, [route])
   useTick(20_000)
@@ -84,6 +87,8 @@ export function Big({ route }: { route: Route }) {
     if (n) toLetter(n); else setSel(games[d < 0 ? 0 : games.length - 1]!.id)
   }
 
+  /** One step back: from a game's achievements to all of them. */
+  const leave = () => { if (layer === 'trophies' && medals) { setMedals(undefined); setTimeout(() => layerRef.current?.querySelector<HTMLElement>('[data-first]')?.focus()) } else setLayer(undefined) }
   const press = (p: Press) => {
     const dialog = [...document.querySelectorAll('dialog[open]')].at(-1)
     if (dialog) return steer(dialog, p, () => dialog.dispatchEvent(new Event('cancel', { cancelable: true })))
@@ -92,7 +97,7 @@ export function Big({ route }: { route: Route }) {
     if (layer && layerRef.current) {
       if (layer === 'search') { if (p === 'x') return setQuery((q) => q.slice(0, -1)); if (p === 'y') return setQuery((q) => (q ? `${q} ` : q)); if (p === 'start') return setLayer(undefined) }
       if (layer === 'details' && p === 'x' && g) return play(g.id)
-      return steer(layerRef.current, p, () => setLayer(undefined))
+      return steer(layerRef.current, p, leave)
     }
     if (head) {
       if (p === 'a' || p === 'x') return setLayer('show')
@@ -130,7 +135,7 @@ export function Big({ route }: { route: Route }) {
     if (document.querySelector('dialog[open]') || e.ctrlKey || e.altKey || e.metaKey) return
     const typing = e.target instanceof HTMLInputElement
     if (layer) {
-      if (e.key === 'Escape') { e.preventDefault(); if (layer === 'stores' && shopMode === 'words') setShopMode('page'); else setLayer(undefined) } else if (!typing && e.key.startsWith('Arrow') && layerRef.current && !(e.target as HTMLElement).matches('[role=combobox]')) { e.preventDefault(); press(e.key.slice(5).toLowerCase() as Press) }
+      if (e.key === 'Escape') { e.preventDefault(); if (layer === 'stores' && shopMode === 'words') setShopMode('page'); else leave() } else if (!typing && e.key.startsWith('Arrow') && layerRef.current && !(e.target as HTMLElement).matches('[role=combobox]')) { e.preventDefault(); press(e.key.slice(5).toLowerCase() as Press) }
       return
     }
     const key = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'x', i: 'a', o: 'start', s: 'y', f: 'r3', q: 'lb', e: 'rb', PageUp: 'lt', PageDown: 'rt', Escape: 'b' }[e.key.length === 1 ? e.key.toLowerCase() : e.key] as Press | undefined
@@ -144,7 +149,7 @@ export function Big({ route }: { route: Route }) {
   const hint = (p: Press, label: string, k?: string) => <button className="hint" tabIndex={-1} onClick={() => press(p)}><Glyph p={p} k={k} />{label}</button>
   const both = (label: string) => <span className="hint"><Glyph p="lb" /><Glyph p="rb" />{label}</span>
   const walk = <span className="hint">{pad ? <Glyph p="dpad" /> : <><Glyph p="up" /><Glyph p="down" /></>}Move</span>
-  const back = (label: string) => <button className="hint" tabIndex={-1} onClick={() => setLayer(undefined)}><Glyph p="b" />{label}</button>
+  const back = (label: string) => <button className="hint" tabIndex={-1} onClick={leave}><Glyph p="b" />{label}</button>
   const waiting = s.games.filter((x) => x.save.state === 'conflict').length + (s.update.status === 'available' ? 1 : 0)
 
   return (
@@ -174,7 +179,7 @@ export function Big({ route }: { route: Route }) {
           : layer === 'chat' ? <>{pad && hint('a', 'Select')}{pad && !APPS_ONLY.test(friend ?? '') && <>{hint('y', 'Write')}{hint('x', 'Invite')}</>}{back('Back')}<span className="grow" />{pad && both('Switch friend')}</>
           : head && !layer ? <>{hint('a', 'Open', 'Enter')}{hint('b', 'Back')}<span className="grow" />{both('Switch list')}</>
           : !layer || layer === 'search' && !pad ? <>{g && (!s.run || g.away) && !g.needs && !downloadOf(s.downloads, g.id) && hint('x', g.away ? 'Download' : g.needsExe ? 'Choose the program' : 'Play')}{!layer && <>{g && hint('a', 'Details')}{g && hint('start', 'Game options')}{hint('y', 'Search')}{hint('r3', 'Filter')}{pad && hint('back', 'Menu')}</>}{(layer || !pad) && hint('b', layer ? 'Done' : 'Menu')}<span className="grow" />{!layer && both('Switch list')}</>
-          : <>{layer !== 'search' && walk}<span className="hint"><Glyph p="a" k="Enter" />{layer === 'search' ? 'Type' : 'Select'}</span>{layer === 'search' && <>{hint('x', 'Delete')}{hint('y', 'Space')}</>}{layer === 'details' && g && pad && (!s.run || g.away) && !g.needs && !downloadOf(s.downloads, g.id) && <button className="hint" tabIndex={-1} onClick={() => play(g.id)}><Glyph p="x" />{g.away ? 'Download' : 'Play'}</button>}{back(layer === 'search' ? 'Done' : 'Back')}<span className="grow" />{pad && ['details', 'settings', 'profile', 'saves'].includes(layer) && <span className="hint"><Glyph p="lt" /><Glyph p="rt" />Scroll</span>}</>}
+          : <>{layer !== 'search' && walk}<span className="hint"><Glyph p="a" k="Enter" />{layer === 'search' ? 'Type' : 'Select'}</span>{layer === 'search' && <>{hint('x', 'Delete')}{hint('y', 'Space')}</>}{layer === 'details' && g && pad && (!s.run || g.away) && !g.needs && !downloadOf(s.downloads, g.id) && <button className="hint" tabIndex={-1} onClick={() => play(g.id)}><Glyph p="x" />{g.away ? 'Download' : 'Play'}</button>}{back(layer === 'search' ? 'Done' : 'Back')}<span className="grow" />{pad && ['details', 'settings', 'profile', 'trophies', 'saves'].includes(layer) && <span className="hint"><Glyph p="lt" /><Glyph p="rt" />Scroll</span>}</>}
       </footer>
 
       {layer && <div className={`big-layer ${layer}`} ref={layerRef} onPointerDown={(e) => { if (e.target === e.currentTarget) setLayer(undefined) }}>
@@ -189,6 +194,7 @@ export function Big({ route }: { route: Route }) {
           <button onClick={() => update({ hidden: true })}><Icon name="close" />Hide from the library</button></div>}
         {layer === 'friends' && <div className="big-panel people"><Friends big={{ profile: () => setLayer('profile'), chat }} close={() => {}} /></div>}
         {layer === 'profile' && <div className="big-details"><Profile open={show} /></div>}
+        {layer === 'trophies' && <div className="big-details"><Achievements id={medals} pick={(x) => { setMedals(x); layerRef.current?.querySelector('.big-details')?.scrollTo(0, 0); setTimeout(() => layerRef.current?.querySelector<HTMLElement>('[data-first]')?.focus()) }} big /></div>}
         {layer === 'stores' && <BigShops pad={shops} held={pad} mode={shopMode} setMode={setShopMode} close={() => setLayer(undefined)} />}
         {layer === 'chat' && <BigChat pad={talk} friend={friend} held={pad} pick={setFriend} close={() => setLayer(undefined)} />}
         {layer === 'settings' && <div className="big-details"><SettingsPage section={section} /></div>}
@@ -203,7 +209,8 @@ export function Big({ route }: { route: Route }) {
           <button onClick={() => chat()}><Icon name="chat" />Messages{unread ? `, ${unread} unread` : ''}</button>
           <button onClick={() => { setShopMode(pad ? 'list' : 'page'); setLayer('stores') }}><Icon name="shop" />Stores</button>
           {!!s.downloads.length && <button onClick={() => setLayer('downloads')}><Icon name="download" />Downloads</button>}
-          <button onClick={() => setLayer('profile')}><Icon name="trophy" />Your hours and achievements</button>
+          <button onClick={() => { setMedals(undefined); setLayer('trophies') }}><Icon name="trophy" />Achievements</button>
+          <button onClick={() => setLayer('profile')}><Icon name="clock" />Your hours</button>
           <button onClick={() => { setLayer(undefined); void api.backupAll().catch(fail) }} disabled={!!s.bulk}><Icon name="cloud" />Back up all saves now</button>
           <button onClick={() => setLayer('add')}><Icon name="plus" />Add games</button>
           <button onClick={() => setLayer('saves')}><Icon name="list" />Saves</button>

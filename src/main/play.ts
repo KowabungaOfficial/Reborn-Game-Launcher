@@ -133,7 +133,7 @@ export async function start(g: Game, spec: LaunchSpec, env: Env, open: Opener, p
   // Steam hands these to a shell, which knows what ~ is.
   o.before = o.before.map((x) => (/^~\//.test(x) ? path.join(env.home, x.slice(2)) : x))
   const cwd = spec.cwd || path.dirname(spec.exe)
-  const vars = cleanEnv({ ...proton?.env, ...o.env })
+  const vars = cleanEnv({ ...proton?.env, ...spec.env, ...o.env })
   const cmd = [...o.before, ...(proton?.cmd ?? []), spec.exe]
   // The store's own arguments keep their quotes exactly as written on Windows (GOG Galaxy and Battle.net need that).
   const verbatim = env.platform === 'win32' && !!spec.args

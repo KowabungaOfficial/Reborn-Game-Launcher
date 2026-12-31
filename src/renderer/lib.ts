@@ -18,7 +18,7 @@ export interface Ui {
   get(id: string): void
   browse: Browse
 }
-export type Route = { page: 'library' } | { page: 'profile' } | { page: 'game'; id: string } | { page: 'chat'; friend?: string } | { page: 'saves' } | { page: 'settings'; section?: string } | { page: 'stores'; store?: StoreId | 'mystore'; url?: string }
+export type Route = { page: 'library' } | { page: 'profile' } | { page: 'game'; id: string } | { page: 'chat'; friend?: string } | { page: 'saves' } | { page: 'trophies'; id?: string } | { page: 'settings'; section?: string } | { page: 'stores'; store?: StoreId | 'mystore'; url?: string }
 export const UiContext = createContext<Ui>(null as unknown as Ui)
 export const useUi = () => useContext(UiContext)
 

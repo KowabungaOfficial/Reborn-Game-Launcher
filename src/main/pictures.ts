@@ -4,20 +4,21 @@ import path from 'node:path'
 import { list, writeAtomic } from './fsx'
 import type { Fetch } from './saves/manifest'
 
-/** Only pictures of the services that the launcher shows: friends and achievements. */
-const HOSTS = /(^|\.)(steamstatic\.com|akamaihd\.net|gog\.com|gog-statics\.com|epicgames\.com|unrealengine\.com|epicgamescdn\.com|retroachievements\.org|xboxlive\.com|xboxservices\.com|microsoft\.com|ea\.com|origin\.com|ubi\.com|ubisoft\.com|akamaized\.net|gjcdn\.net|gravatar\.com|itch\.zone|rsg\.sc|rockstargames\.com|blizzard\.com|battle\.net|worldofwarcraft\.com|communitydragon\.org|steamgriddb\.com)$/
+/** Only pictures of the services that the launcher shows: friends, achievements and artwork. */
+const HOSTS = /(^|\.)(steamstatic\.com|akamaihd\.net|gog\.com|gog-statics\.com|epicgames\.com|unrealengine\.com|epicgamescdn\.com|retroachievements\.org|xboxlive\.com|xboxservices\.com|microsoft\.com|ea\.com|origin\.com|ubi\.com|ubisoft\.com|akamaized\.net|gjcdn\.net|gravatar\.com|itch\.zone|rsg\.sc|rockstargames\.com|blizzard\.com|battle\.net|worldofwarcraft\.com|communitydragon\.org|steamgriddb\.com|igdb\.com|screenscraper\.fr|gametdb\.com|thegamesdb\.net|wikimedia\.org|githubusercontent\.com)$/
 const KEEP = 60 * 86_400_000
 
 /** Small pictures from the web, kept so that they are there without a connection too. */
 export class WebPictures {
   private busy = new Map<string, Promise<Buffer | null>>()
   private bad = new Map<string, number>()
-  constructor(private dir: string, private fetch: Fetch) { setTimeout(() => void this.tidy(), 60_000).unref?.() }
+  /** `other`: pictures that need more than their address. Undefined: this one doesn't. */
+  constructor(private dir: string, private fetch: Fetch, private other?: (url: string) => Promise<Buffer | null> | string | undefined) { setTimeout(() => void this.tidy(), 60_000).unref?.() }
 
   async get(url: string): Promise<{ data: Buffer; type: string } | null> {
     let u: URL
     try { u = new URL(url) } catch { return null }
-    if (u.protocol !== 'https:' || !HOSTS.test(u.hostname)) return null
+    if (u.protocol !== 'https:' || !HOSTS.test(u.hostname) || (u.hostname.endsWith('githubusercontent.com') && !u.pathname.startsWith('/libretro-thumbnails/'))) return null
     const file = path.join(this.dir, createHash('sha256').update(url).digest('hex').slice(0, 32))
     let data: Buffer | null = await fs.readFile(file).catch(() => null)
     if (!data) {
@@ -31,8 +32,9 @@ export class WebPictures {
 
   private async load(url: string, file: string): Promise<Buffer | null> {
     try {
-      const r = await this.fetch(url, { signal: AbortSignal.timeout(20_000) })
-      const b = r.ok ? Buffer.from(await r.arrayBuffer()) : null
+      const o = this.other?.(url), at = typeof o === 'string' ? o : url
+      const get = async () => { const r = await this.fetch(at, { signal: AbortSignal.timeout(20_000) }); return r.ok ? Buffer.from(await r.arrayBuffer()) : null }
+      const b = o && typeof o !== 'string' ? await o : await get()
       if (b && b.length < 3_000_000 && kind(b) !== 'application/octet-stream') { await writeAtomic(file, b); return b }
     } catch { /* noted below */ }
     this.bad.set(url, Date.now())

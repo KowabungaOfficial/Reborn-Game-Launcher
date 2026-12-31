@@ -50,6 +50,7 @@ import { BTN, mapGuid, type PadMode } from '../shared/pad'
 import { DeckLink, linkDir, type LinkHost } from './link'
 import { Combo, handheldOf, openDesk, readPc, windowsDrives, type Desk } from './handheld'
 import { decky, launchTools, PLUGIN_ZIP } from './tools'
+import { Artwork, fromSource } from './artwork'
 import { GRIDDB_PARTITION, GridDb } from './griddb'
 import type { LinkChat, LinkState } from '../shared/link'
 import { raw, there, workDir } from './swap'
@@ -91,7 +92,7 @@ const DEFAULTS: Settings = {
   theme: 'dark', stores: null, askedStores: [], gameFolders: [], uploadAfterPlay: true, fetchBeforePlay: true, keep: 15,
   includeConfig: false, minimizeOnPlay: true, closeToTray: false, openAtLogin: false, cloudFolder: 'Reborn Game Launcher', proton: 'latest:ge',
   updateNotices: true, modOffers: true, modsMuted: [], startFullscreen: false, playButtons: false, batteries: true, padFullReports: true,
-  nameAsked: false, installDir: '', askInstall: true, autoUpdateGames: true, sharePlaying: true, chat: true, gamePass: false, riotLocal: false,
+  nameAsked: false, installDir: '', askInstall: true, autoUpdateGames: true, sharePlaying: true, chat: true, gamePass: false, riotLocal: false, medals: true, medalNotes: true, recomps: true,
 }
 
 interface Stored { look?: number; settings: Settings; setupDone: boolean; device: { id: string; name: string }; cloud: CloudConfig | null; lastSync?: number; /** Portable: the cloud that was used last, on whichever PC. */ cloudName?: string; window?: { x: number; y: number; width: number; height: number; max?: boolean }; /** What an update without a question brought. */ news?: AppState['news'] }
@@ -138,7 +139,7 @@ const stage = new Stage(() => win, () => push())
 /** What Steam's library has of ours. */
 let inSteam: InSteam = { launcher: false, games: new Map() }
 let protonDb: ProtonDb
-let gridDb: GridDb
+let artwork: Artwork
 /** The line to the launcher's plugin in Decky Loader, once that is installed. */
 let link: DeckLink | null = null
 /** Windows: controllers and windows, as the system itself sees them. */
@@ -252,7 +253,7 @@ function state(): AppState {
     games: [...library.games.values()].map(gameView), cloud: { ...cloud, folder: stored.settings.cloudFolder, lastSync: stored.lastSync }, scanning, run: runView, bulk, saveData, emu: emus.view(),
     proton: protons ? { builds: protons.builds, families: FAMILIES.map(({ id, name, by, about }) => ({ id, name, by, about })), downloads: { ...downloads } } : undefined,
     install: installs.view(), batteries: stored.settings.batteries ? batteries.list : [], pads: { version: pads?.version, failed: pads?.failed || process.env.RGL_PADS === 'window' || undefined, list: pads?.list ?? [] }, fullscreen: device.gaming ? bigView : win?.isFullScreen() ?? false, stage: stage.view(), chooser: choosing?.view ?? null,
-    me: online.me(), gamesDir: gamesDir(), griddb: gridDb.on, accounts: online.views(), friends: online.friends, chats: online.chats.heads(), invites: online.chats.notices, device: { ...device, steam: shortcuts ? inSteam.launcher : undefined }, ownStore: online.depot.view(), downloads: online.downloads.view(), fetches: shops?.views() ?? [], launchersRev,
+    me: online.me(), gamesDir: gamesDir(), art: artwork.views(), accounts: online.views(), friends: online.friends, chats: online.chats.heads(), invites: online.chats.notices, device: { ...device, steam: shortcuts ? inSteam.launcher : undefined }, ownStore: online.depot.view(), downloads: online.downloads.view(), fetches: shops?.views() ?? [], launchersRev,
   }
 }
 
@@ -304,6 +305,8 @@ async function refreshLinux() {
 
 let coverRun: Promise<void> | null = null
 function fetchCovers() {
+  // New games: maybe there are achievements for them.
+  if (online) void online.loadMedals().catch(() => {})
   rate()
   coverRun ??= (async () => {
     let dirty = false
@@ -334,11 +337,12 @@ let answer: ((v: string) => void) | null = null
 let cancelConnect = false
 
 async function useCloud(c: CloudConfig | null, fresh: boolean) {
-  if (!c) { cloud = { status: 'off', folder: stored.settings.cloudFolder }; await engine.setCloud(null, fresh); online.hours.setCloud(null); push(); return }
+  if (!c) { cloud = { status: 'off', folder: stored.settings.cloudFolder }; await engine.setCloud(null, fresh); online.hours.setCloud(null); online.medals.setCloud(null); push(); return }
   const rcloud = openCloud(rc, c, stored.settings.cloudFolder)
   cloud = { status: 'ready', provider: c.provider, method: c.method, account: c.account, folder: stored.settings.cloudFolder }
   await engine.setCloud(rcloud, fresh)
   online.hours.setCloud(rcloud)
+  online.medals.setCloud(rcloud)
   push()
   try {
     await engine.refreshAll()
@@ -462,6 +466,14 @@ async function modInSteam(gameId: string, on: boolean): Promise<void> {
   await mods.lookAtSteam()
 }
 
+/** Over the game when that is possible: Steam's own notice in Gaming Mode, the system's one elsewhere. */
+async function tellMedal(g: Game, name: string, about?: string, icon?: string) {
+  if (device.gaming && link?.note({ title: `Achievement unlocked: ${name}`, text: about || g.customTitle || g.title, kind: 'good' })) return
+  if ((!!win?.isFocused() && runView?.phase !== 'running') || device.gaming || !Notification.isSupported()) return toast('good', `Achievement unlocked: ${name}`)
+  const p = icon?.startsWith('https:') ? (await pictures.get(icon).catch(() => null))?.data : icon?.startsWith('art://medal/') ? await online.medals.icon(icon.slice(12)) : null, picture = p ? nativeImage.createFromBuffer(p) : undefined
+  new Notification({ title: `Achievement unlocked: ${name}`, body: about || g.customTitle || g.title, icon: picture && !picture.isEmpty() ? picture : iconPath() }).show()
+}
+
 /** Right after a game was installed: what it needs and doesn't have yet. */
 async function readyParts(id: string, note: (s: string) => void) {
   const g = game(id)
@@ -543,6 +555,9 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
     push()
     const noticed = isEmu(g) ? await emus.watch(g, player as Player) : null
     if (g.own) { note('Signing in to the game'); run = { ...run, launch: await online.launchOf(g) } }
+    // Recompiled games and a few others say what the player unlocks.
+    const medals = await online.medals.watch(run).catch(() => null)
+    if (medals && run.launch?.kind === 'exe' && Object.keys(medals.env).length) run = { ...run, launch: { ...run.launch, env: { ...run.launch.env, ...medals.env } } }
     if (g.source === 'riot') toast('info', 'Press Play in the Riot Client. Riot wants that for every start.')
     const began = Date.now()
     desk?.allow()
@@ -558,6 +573,7 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
     void session.done.then(async ({ minutes, seen }) => {
       session = null
       online.setPlaying(null)
+      await medals?.stop().catch(() => {})
       if (seen) {
         await online.ended(g, began, minutes).catch(() => {})
         g.trackedMinutes += minutes
@@ -763,7 +779,7 @@ const handlers: Handlers = {
   async setSettings(p) {
     const s = stored.settings
     const before = s.cloudFolder
-    for (const k of ['uploadAfterPlay', 'fetchBeforePlay', 'includeConfig', 'minimizeOnPlay', 'closeToTray', 'openAtLogin', 'updateNotices', 'updateAuto', 'modOffers', 'startFullscreen', 'playButtons', 'batteries', 'padFullReports', 'askInstall', 'autoUpdateGames', 'sharePlaying', 'gamePass', 'riotLocal', 'chat', 'nameAsked', 'overGame'] as const) if (typeof p[k] === 'boolean') s[k] = p[k]
+    for (const k of ['uploadAfterPlay', 'fetchBeforePlay', 'includeConfig', 'minimizeOnPlay', 'closeToTray', 'openAtLogin', 'updateNotices', 'updateAuto', 'modOffers', 'startFullscreen', 'playButtons', 'batteries', 'padFullReports', 'askInstall', 'autoUpdateGames', 'sharePlaying', 'gamePass', 'riotLocal', 'chat', 'medals', 'medalNotes', 'recomps', 'nameAsked', 'overGame'] as const) if (typeof p[k] === 'boolean') s[k] = p[k]
     if (p.theme && ['system', 'dark', 'light'].includes(p.theme)) { s.theme = p.theme; nativeTheme.themeSource = p.theme; paintTitleBar() }
     if ('colors' in p) { s.colors = cleanColors(p.colors); paintTitleBar(); win?.setBackgroundColor(backColor()) }
     if (p.padConfirm && ['auto', 'south', 'east'].includes(p.padConfirm)) s.padConfirm = p.padConfirm
@@ -783,6 +799,7 @@ const handlers: Handlers = {
     if ('gamePass' in p && online.has('xbox')) void online.reload('xbox')
     if ('riotLocal' in p) online.riotChanged()
     if ('chat' in p) online.syncChats()
+    if (p.medals) void online.loadMedals()
     if (before !== s.cloudFolder && stored.cloud) await useCloud(stored.cloud, true)
     push()
   },
@@ -1010,14 +1027,12 @@ const handlers: Handlers = {
     await writeAtomic(to, await fs.readFile(path.join(pluginDir, 'plugin.zip')))
     return to
   },
-  async gridConnect(key) { await gridDb.connect(key ? String(key) : undefined, (p) => askSignIn(win, p, alone() ? stage : undefined)); push() },
-  async gridForget() { await gridDb.forget(); await forgetSignIn(GRIDDB_PARTITION); push() },
-  async gridLook(id, kind, want, words) {
-    const g = game(id), games = await gridDb.games(words?.trim() || g.customTitle || g.title, words?.trim() ? undefined : steamIdOf(g)), at = want ?? games[0]?.id
-    return { games, game: at, pictures: at ? await gridDb.pictures(at, kind === 'hero' ? 'hero' : 'cover') : [] }
-  },
-  async gridUse(id, kind, url) {
-    const g = game(id), b = await gridDb.get(String(url))
+  async artConnect(source, values) { await artwork.connect(source, values, (p) => askSignIn(win, p, alone() ? stage : undefined)); push() },
+  async artForget(source) { await artwork.forget(source); if (source === 'steamgriddb') await forgetSignIn(GRIDDB_PARTITION); push() },
+  async artFor(id, kind) { return artwork.for(game(id), kind === 'hero' ? 'hero' : 'cover') },
+  artLook: (id, kind, source, want, words) => artwork.look(game(id), kind === 'hero' ? 'hero' : 'cover', source, want ? String(want) : undefined, words ? String(words) : undefined),
+  async artUse(id, kind, source, url) {
+    const g = game(id), b = await artwork.get(source, String(url))
     await covers.setCustom(g, (kind === 'cover' && b.length > 900_000 && smallCover(b)) || b, kind === 'hero' ? 'hero' : 'cover')
     await library.save()
     push()
@@ -1058,6 +1073,14 @@ const handlers: Handlers = {
   },
   download: (id, what) => online.downloads.act(id, what),
   trophies: (id, fresh) => online.trophyList(id, !!fresh),
+  async trophyPage() { return online.trophyPage() },
+  medalTick: (id, medal, on) => online.tick(id, String(medal), !!on),
+  medalLists: (id, words) => online.medals.choices(game(id), words ? String(words).slice(0, 300) : undefined),
+  medalPick: (id, c) => online.pickMedals(id, c === undefined ? undefined : c === null ? { kind: 'none', id: '' } : { kind: c.kind, id: String(c.id), title: String(c.title) }),
+  async medalFile(id) {
+    const g = game(id), [f] = await pick({ title: `Achievements of ${g.customTitle || g.title}`, properties: ['openFile'], filters: [{ name: 'Lists of achievements', extensions: ['json'] }] })
+    return f ? online.medalFile(id, f) : online.trophyList(id, false)
+  },
   profile: () => online.profile(),
   async setProfile(p) {
     const s = stored.settings
@@ -1465,7 +1488,7 @@ async function main() {
   protonDb = new ProtonDb(path.join(dataDir, 'protondb.json'), fetchNet)
   await protonDb.init()
   if (LINUX) shortcuts = new Shortcuts({ env, exe: process.env.APPIMAGE || process.execPath, running: () => (device.gaming ? Promise.resolve(true) : steamRuns(linuxProcesses, env)), open: (u) => tellSteam(u, () => shell.openExternal(u)) })
-  pictures = new WebPictures(path.join(dataDir, 'art', 'web'), fetchNet)
+  pictures = new WebPictures(path.join(dataDir, 'art', 'web'), fetchNet, (url) => (fromSource('libretro', url) ? boxArt.picture(url) : fromSource('screenscraper', url) ? artwork.dress(url) : undefined))
   emus = new Emulators({ dir: dataDir, env, library, fetch: fetchNet })
   boxArt = new BoxArt({
     dir: path.join(dataDir, 'art'), fetch: fetchNet, shrink: smallCover,
@@ -1496,7 +1519,13 @@ async function main() {
       rc: rc!, settings: () => stored.settings.ownStore ?? { places: [] }, save: async (s) => { stored.settings.ownStore = s; await saveStored() },
       known: (title) => { const m = db.find({ title, source: 'mystore', sourceId: '' }); return m && { title: m.title, steam: m.steam } },
       async windows(id) { if (!LINUX) return env; const root = await prefixRoot(ownPrefix(game(id))); return root ? prefixEnv(env, root) : null },
-    }, shared: LINUX ? sharedPrefixes : undefined, settings: () => stored.settings, saveSettings: saveStored, defaultFolder: gamesDir(),
+    },
+    medals: {
+      steam: steamIdOf,
+      async windows(g) { if (!LINUX) return env; const root = g.inPrefix ? g.prefix : needsProton(g, env) || g.source === 'steam' ? g.prefix ?? (await prefixRoot(ownPrefix(g))) : undefined; return root ? prefixEnv(env, root) : null },
+      emulator(g) { const p = g.emu && emus.playerOf(g.emu); return p ? { id: p.app.def.id, at: p.app.config[0] ?? path.dirname(p.app.exe) } : undefined },
+    },
+    medal: (g, name, about, icon) => void tellMedal(g, name, about, icon), shared: LINUX ? sharedPrefixes : undefined, settings: () => stored.settings, saveSettings: saveStored, defaultFolder: gamesDir(),
     visible: () => !!win?.isVisible() && !win.isMinimized(), changed: push, rescan,
     inFront: () => !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && (win.isFocused() || BrowserWindow.getFocusedWindow() === win) && runView?.phase !== 'running',
     chat: (id) => { if (win && !win.isDestroyed()) win.webContents.send('chat', online.chats.view(id)); if (link?.heard) link.chat(linkChat(id)) },
@@ -1514,7 +1543,7 @@ async function main() {
     arrived(g) { void fetchCovers(); void refreshLinux().then(push); void mods.match([...library.games.values()].filter((x) => !x.emu && !x.missing)).catch(() => {}); void engine.refreshAll().catch(() => {}); push(); void g },
   })
   await online.init()
-  gridDb = new GridDb(online.vault, fetchNet)
+  artwork = new Artwork({ vault: online.vault, fetch: fetchNet, grid: new GridDb(online.vault, fetchNet), box: boxArt, dir: path.join(dataDir, 'art'), steam: steamIdOf })
   const releases = new Releases(fetchNet)
   mods = new Mods({ dir: dataDir, pcDir, env, seven, releases, fetch: fetchNet, changed: push, options: LINUX ? async (app) => { const f = await localConfig(env), t = f && (await readText(f)); return t ? readOptions(t, app) : undefined } : undefined })
   await mods.init()
@@ -1555,6 +1584,7 @@ async function main() {
   protocol.handle('art', async (req) => {
     const u = new URL(req.url)
     if (u.hostname === 'web') { const p = await pictures.get(decodeURIComponent(u.pathname.slice(1))); return p ? new Response(new Uint8Array(p.data), { headers: { 'Content-Type': p.type, 'Cache-Control': 'max-age=86400' } }) : new Response('', { status: 404 }) }
+    if (u.hostname === 'medal') { const b = await online.medals.icon(u.pathname.slice(1)); return b ? new Response(new Uint8Array(b), { headers: { 'Content-Type': pictureKind(b), 'Cache-Control': 'max-age=31536000' } }) : new Response('', { status: 404 }) }
     if (u.hostname === 'me') { const b = await fs.readFile(ownPicture()).catch(() => null); return b ? new Response(new Uint8Array(b), { headers: { 'Content-Type': pictureKind(b), 'Cache-Control': 'max-age=31536000' } }) : new Response('', { status: 404 }) }
     const kind = u.hostname === 'hero' ? 'hero' : 'cover'
     const id = decodeURIComponent(u.pathname.slice(1))

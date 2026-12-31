@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { Game } from '../shared/types'
 import { exists, writeAtomic } from './fsx'
 import type { Fetch } from './saves/manifest'
+import { steamArt, type SteamArt } from './steamweb'
 
 const CDN = 'https://shared.steamstatic.com/store_item_assets/steam/apps'
 
@@ -32,7 +33,7 @@ export class Covers {
 
   /** Fills in what is missing. Returns true when something new arrived. */
   async ensure(g: Game, kinds: ('cover' | 'hero')[] = ['cover', 'hero']): Promise<boolean> {
-    let changed = false, more: Promise<{ cover?: string; hero?: string }> | undefined
+    let changed = false, art: Promise<SteamArt | null> | undefined, more: Promise<{ cover?: string; hero?: string }> | undefined
     for (const kind of kinds) {
       const file = this.file(g.id, kind)
       if (await exists(file)) { if (!g[kind]) { g[kind] = 1; changed = true } continue }
@@ -43,6 +44,8 @@ export class Covers {
         this.tried.add(key)
         const steam = g.steamAppId ?? this.steamIdFor(g)
         if (steam) ok = await this.download(`${CDN}/${steam}/${kind === 'cover' ? 'library_600x900.jpg' : 'library_hero.jpg'}`, file)
+        // Newer games keep theirs elsewhere.
+        if (!ok && steam) for (const url of ((a) => (kind === 'cover' ? a?.covers.slice(0, 2) : a?.heroes) ?? [])(await (art ??= steamArt(this.fetch, steam).catch(() => null)))) if ((ok = await this.download(url, file))) break
         if (!ok && kind === 'cover' && g.coverUrl) ok = await this.download(g.coverUrl, file)
         if (!ok && this.more) { const url = (await (more ??= this.more(g).catch((): { cover?: string; hero?: string } => ({}))))[kind]; if (url) ok = await this.download(url, file) }
       }

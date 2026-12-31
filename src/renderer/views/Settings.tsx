@@ -9,7 +9,8 @@ import { OwnPlaces } from '../parts/ownstore'
 import { AccountSettings } from '../parts/accounts'
 import { ProfileForm } from '../parts/people'
 import { DeckSettings } from '../parts/steamdeck'
-import { GridForm } from '../parts/artwork'
+import { ArtSettings } from '../parts/artwork'
+import { AchievementSettings } from './Achievements'
 import { LauncherSettings } from '../parts/launchers'
 import { EmulatorSettings } from '../parts/emulators'
 import { CloudForm } from '../parts/CloudForm'
@@ -46,7 +47,7 @@ export function SettingsPage({ section }: { section?: string }) {
   const connected = (c.status === 'ready' || c.status === 'error') && !change
   const used = st.stores ?? []
   const deck = s.platform === 'linux' && s.device.steam !== undefined, deckName = s.device.name === 'Steam Deck' ? 'Steam Deck' : 'Gaming Mode', heldName = s.device.name === 'this handheld' ? 'Handheld' : s.device.name!
-  const sections = [['profile', 'Profile'], ['colors', 'Look and colors'], ['controllers', 'Controllers'], ['accounts', 'Accounts'], ['cloud', 'Cloud backup'], ['games', 'Stores and folders'], ['downloads', 'Downloads'], ['launchers', 'Store launchers'], ['emulators', 'Emulators'], ['mods', 'Mods'], ...(s.proton ? [['proton', 'Proton']] : []), ...(deck ? [['deck', deckName]] : []), ...(s.device.handheld ? [['handheld', heldName]] : []), ['app', 'App']] as [string, string][]
+  const sections = [['profile', 'Profile'], ['colors', 'Look and colors'], ['controllers', 'Controllers'], ['accounts', 'Accounts'], ['medals', 'Achievements'], ['cloud', 'Cloud backup'], ['games', 'Stores and folders'], ['downloads', 'Downloads'], ['launchers', 'Store launchers'], ['emulators', 'Emulators'], ['art', 'Artwork'], ['mods', 'Mods'], ...(s.proton ? [['proton', 'Proton']] : []), ...(deck ? [['deck', deckName]] : []), ...(s.device.handheld ? [['handheld', heldName]] : []), ['app', 'App']] as [string, string][]
   return (
     <section className="settings" ref={root}>
       <nav aria-label="Settings">{sections.map(([id, label]) => <a key={id} href={`#${id}`} aria-current={at === id || undefined} onClick={(e) => { e.preventDefault(); root.current?.querySelector(`#${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>{label}</a>)}</nav>
@@ -72,9 +73,14 @@ export function SettingsPage({ section }: { section?: string }) {
           <AccountSettings />
         </section>
 
+        <section id="medals" className="panel">
+          <h2>Achievements</h2>
+          <AchievementSettings />
+        </section>
+
         <section id="cloud" className="panel">
           <h2>Cloud backup</h2>
-          <p className="help">For your saves, and for the hours you played.</p>
+          <p className="help">For your saves, the hours you played, and the achievements that the launcher keeps itself.</p>
           {connected ? <>
             <div className="row"><div><b>{p?.name}</b><p className={c.status === 'error' ? 'bad' : 'help'}>{c.status === 'error' ? c.message : <>{c.account ? `${c.account}. ` : ''}{c.used !== undefined && c.total ? `${bytes(c.used)} of ${bytes(c.total)} used. ` : ''}{c.lastSync ? `Last upload ${ago(c.lastSync)}.` : 'Nothing uploaded yet.'}</>}</p></div>
               <div className="actions"><button className="secondary" onClick={() => setChange(true)}>Change</button><button className="secondary" onClick={() => setOff(true)}>Disconnect</button></div></div>
@@ -119,6 +125,11 @@ export function SettingsPage({ section }: { section?: string }) {
           <EmulatorSettings />
         </section>
 
+        <section id="art" className="panel">
+          <h2>Artwork</h2>
+          <ArtSettings />
+        </section>
+
         <section id="mods" className="panel">
           <h2>Mods</h2>
           <Switch label="Offer Reborn and Revived mods for my games" help="When you have a game that KowabungaOfficial made a mod for, the launcher tells you what the mod fixes and asks if you want it." on={st.modOffers} onChange={(v) => set({ modOffers: v })} />
@@ -149,7 +160,6 @@ export function SettingsPage({ section }: { section?: string }) {
           <h2>App</h2>
           <Switch label="Show a Play button under each game" on={st.playButtons} help="Clicking a game’s artwork starts it either way." onChange={(v) => set({ playButtons: v })} />
           {!s.device.gaming && !s.device.handheld && <Switch label="Open in fullscreen" on={st.startFullscreen} help="The big view for a TV, a handheld or a controller. F11 switches at any time." onChange={(v) => set({ startFullscreen: v })} />}
-          <GridRow />
           <Switch label="Show batteries of wireless devices" on={st.batteries} onChange={(v) => set({ batteries: v })} />
           {!s.device.gaming && <Switch label="Minimize when a game starts" on={st.minimizeOnPlay} onChange={(v) => set({ minimizeOnPlay: v })} />}
           {!s.device.gaming && <Switch label="Keep running in the tray when closed" on={st.closeToTray} onChange={(v) => set({ closeToTray: v })} />}
@@ -171,13 +181,6 @@ function DeviceName({ value, onSave }: { value: string; onSave(v: string): void 
   const [v, set] = useState(value)
   useEffect(() => set(value), [value])
   return <label className="field"><span>Name of this PC</span><input spellCheck={false} maxLength={40} value={v} onChange={(e) => set(e.target.value)} onBlur={() => v.trim() !== value && onSave(v)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} /><small className="faint">Your other PCs show it next to the saves that come from here.</small></label>
-}
-
-/** Covers from other players. */
-function GridRow() {
-  const { s, fail } = useUi(), [open, setOpen] = useState(false)
-  return <div className="row"><div><b>SteamGridDB</b><p className="help">{s.griddb ? 'Connected. Change a cover or background on the game’s page, under Options.' : 'Covers and backgrounds made by players, to choose from on each game’s page.'}</p></div>
-    <button className="secondary" onClick={() => (s.griddb ? void api.gridForget().catch(fail) : setOpen(true))}>{s.griddb ? 'Disconnect' : 'Connect'}</button>{open && <GridForm onClose={() => setOpen(false)} />}</div>
 }
 
 const modName = (id: string) => id.split('-').map((w) => w[0]!.toUpperCase() + w.slice(1)).join(' ')

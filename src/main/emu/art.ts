@@ -90,6 +90,27 @@ export class BoxArt {
     return this.o.other(g, title)
   }
 
+  has(sys: string) { return !!system(sys)?.art }
+  /** Everything the collection has for a title: each region's box, or pictures of the game itself. */
+  async all(g: EmuGame, title: string, kind: 'cover' | 'hero'): Promise<{ url: string; name: string }[]> {
+    const art = system(g.system)?.art
+    if (!art) return []
+    const repo = art.replace(/ /g, '_'), all = await this.listing(repo)
+    if (all === undefined) throw new Error('The collection can’t be reached right now.')
+    const short = title.split(': ')[0]!, names = [...new Set([...(all?.get(titleKey(title)) ?? []), ...(all?.get(titleKey(cleanName(g.name).title)) ?? []), ...(short.length > 12 ? all?.get(titleKey(short)) ?? [] : [])])].sort((a, b) => versionRank(cleanName(a).tags) - versionRank(cleanName(b).tags)).slice(0, 24)
+    const at = (dir: string, n: string) => `${RAW}/${repo}/master/${dir}/${encodeURIComponent(n)}.png`
+    return kind === 'cover' ? names.map((n) => ({ url: at('Named_Boxarts', n), name: n })) : names.slice(0, 6).flatMap((n) => [{ url: at('Named_Snaps', n), name: n }, { url: at('Named_Titles', n), name: n }])
+  }
+  /** One of its pictures. Two games with the same one share a file: the other is a small text with its name. */
+  async picture(url: string, depth = 0): Promise<Buffer | null> {
+    const m = /^(https:\/\/raw\.githubusercontent\.com\/libretro-thumbnails\/[^/]+\/master\/Named_\w+\/)([^/]+)\.png$/.exec(url)
+    if (!m) return null
+    const r = await this.o.fetch(url, { signal: AbortSignal.timeout(30_000) }).catch(() => null), b = r?.ok ? Buffer.from(await r.arrayBuffer()) : null
+    if (!b || (b.length > 500 && (b[0] === 0x89 || b[0] === 0xff))) return b
+    const link = b.length < 300 ? b.toString('utf8').trim().replace(/^\.\//, '') : ''
+    return depth < 3 && /\.png$/i.test(link) && !link.includes('/') ? this.picture(`${m[1]}${encodeURIComponent(link.slice(0, -4))}.png`, depth + 1) : null
+  }
+
   private nearest(all: Map<string, string[]>, g: EmuGame, title: string): string | undefined {
     for (const t of [title, cleanName(g.name).title]) {
       const c = all.get(titleKey(t)) ?? all.get(titleKey(t.split(': ')[0]!.length > 12 ? t.split(': ')[0]! : t))

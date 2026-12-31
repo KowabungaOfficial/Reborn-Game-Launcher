@@ -45,6 +45,6 @@ export function folderCloud(dir: string): Cloud {
   const walk = async (d: string, rel = ''): Promise<{ path: string; size: number }[]> => (await Promise.all((await fs.readdir(d, { withFileTypes: true }).catch(() => [])).map(async (e) => (e.isDirectory() ? walk(path.join(d, e.name), `${rel}${e.name}/`) : [{ path: rel + e.name, size: 1 }])))).flat()
   return {
     list: (at: string) => walk(path.join(dir, at)), upload: async (f: string, to: string) => { await fs.mkdir(path.dirname(path.join(dir, to)), { recursive: true }); await fs.copyFile(f, path.join(dir, to)) },
-    download: (from: string, f: string) => fs.copyFile(path.join(dir, from), f), remove: (p: string) => fs.rm(path.join(dir, p), { force: true }),
+    download: async (from: string, f: string) => { await fs.mkdir(path.dirname(f), { recursive: true }); await fs.copyFile(path.join(dir, from), f) }, remove: (p: string) => fs.rm(path.join(dir, p), { force: true }),
   } as unknown as Cloud
 }

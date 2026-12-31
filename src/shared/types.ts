@@ -355,6 +355,12 @@ export interface Settings {
   gamePass: boolean
   /** Friends and League's challenges, read from the Riot Client while it is open. Off until the person turns it on. */
   riotLocal: boolean
+  /** Look for achievements of games whose store has none, and keep them here. */
+  medals: boolean
+  /** Say so when something is unlocked in a running game. */
+  medalNotes: boolean
+  /** Recompiled games may report their achievements to the launcher. */
+  recomps: boolean
   /** Whose achievements in World of Warcraft are shown. */
   wow?: { region: string; realm: string; name: string }
   /** Name and picture come from this account, as long as the person hasn't chosen their own. */
@@ -427,7 +433,25 @@ export interface InviteNotice { id: string; friend: string; name: string; avatar
 export interface MeView { name: string; /** What stands there without a name of one's own. */ usual: string; avatar?: string; from?: AccountId; playing?: string; since?: number }
 
 export interface TrophyView { id: string; name: string; about?: string; icon?: string; gray?: string; at?: number; done: boolean; hidden?: boolean; rarity?: number; points?: number; share?: number }
-export interface TrophyList { from: AccountId; at: number; items: TrophyView[]; note?: string; page?: string }
+/** "own": kept by the launcher itself. */
+export type TrophyFrom = AccountId | 'own'
+export interface TrophyList { from: TrophyFrom; at: number; items: TrophyView[]; note?: string; page?: string; source?: MedalSource }
+/** Where the list of a game comes from that has none at its store. `hand`: can be ticked off by hand. `auto`: the game or its emulator says what is unlocked. */
+export interface MedalSource { kind: 'steam' | 'retro' | 'file' | 'game' | 'emulator'; name: string; hand: boolean; picked: boolean; auto?: boolean }
+export interface MedalChoice { kind: 'steam' | 'retro' | 'game'; id: string; title: string; note: string }
+/** The page with all achievements. */
+export interface TrophyPage {
+  unlocked: number
+  total: number
+  perfect: number
+  games: { id: string; title: string; unlocked: number; total: number; last?: number; from?: TrophyFrom }[]
+  recent: { gameId: string; game: string; name: string; about?: string; icon?: string; at: number; rarity?: number }[]
+  /** Those that only the launcher knows, in the cloud. */
+  own: number
+  devices: number
+  backedUp?: number
+  backupError?: string
+}
 
 export interface DownloadView {
   gameId: string
@@ -496,11 +520,9 @@ export interface OwnStoreView {
 export interface ProfileView {
   minutes: number
   games: number
-  trophies: { unlocked: number; total: number; perfect: number }
   /** The last eight weeks, oldest first. */
   weeks: { from: number; minutes: number }[]
   top: { id?: string; title: string; minutes: number }[]
-  recent: { gameId?: string; game: string; name: string; about?: string; icon?: string; at: number; rarity?: number }[]
   /** Hours are added up from this many PCs. */
   devices: number
   backedUp?: number
@@ -653,8 +675,8 @@ export interface AppState {
   /** `name`: a Steam Deck or something like it. `gaming`: Steam's fullscreen session, without a desktop. `steam`: the launcher is in Steam's library. */
   /** `handheld`: a Windows PC with a small screen and a controller built in. `xboxMode`: Windows shows no desktop right now. */
   device: { name?: string; gaming: boolean; steam?: boolean; handheld?: boolean; xboxMode?: boolean }
-  /** SteamGridDB has a key. */
-  griddb: boolean
+  /** Where artwork can come from, in the order that it is shown. */
+  art: ArtSourceView[]
   invites: InviteNotice[]
   ownStore: OwnStoreView
   downloads: DownloadView[]
@@ -694,7 +716,10 @@ export interface LinuxTools {
   /** Ready-made emulator setups with games in them. */
   emulation: { name: string; path: string; added: boolean }[]
 }
-export interface GridLook { games: { id: number; name: string; year?: number }[]; game?: number; pictures: { id: number; url: string; thumb: string; by?: string; width: number; height: number }[] }
+export type ArtId = 'steamgriddb' | 'igdb' | 'screenscraper' | 'gametdb' | 'steam' | 'gog' | 'libretro' | 'thegamesdb' | 'wikipedia'
+/** `needs`: a key from its page, or a form. `own`: it is the person's key, so it can be taken out again. `developer`: also asks for a developer's id. */
+export interface ArtSourceView { id: ArtId; name: string; about: string; on: boolean; needs?: 'page' | 'form'; own?: boolean; developer?: boolean }
+export interface ArtLook { games: { id: string; name: string; year?: number }[]; game?: string; pictures: { id: string; url: string; thumb: string; by?: string; note?: string; width: number; height: number }[] }
 
 export interface Toast { id: number; kind: 'info' | 'good' | 'bad'; text: string }
 
@@ -852,6 +877,15 @@ export interface Api {
   /** Cancels a file from a store's page, or takes it off the list. */
   fetchClear(id: string): Promise<void>
   trophies(id: string, fresh?: boolean): Promise<TrophyList | null>
+  trophyPage(): Promise<TrophyPage>
+  /** Ticks an achievement off that the launcher keeps, or takes that back. */
+  medalTick(id: string, medal: string, on: boolean): Promise<TrophyList | null>
+  /** Lists that fit a game, by name or by a link to its page. */
+  medalLists(id: string, words?: string): Promise<MedalChoice[]>
+  /** Undefined: the launcher looks by itself again. Null: none for this game. */
+  medalPick(id: string, choice?: MedalChoice | null): Promise<TrophyList | null>
+  /** A list from a file. */
+  medalFile(id: string): Promise<TrophyList | null>
   profile(): Promise<ProfileView>
   /** An empty name goes back to the usual one. */
   setProfile(p: { name?: string; picture?: AccountId | 'none' }): Promise<void>
@@ -867,12 +901,14 @@ export interface Api {
   deckyGet(): Promise<void>
   /** Puts the launcher's plugin into Downloads, where Decky can pick it up. Returns the file. */
   deckyZip(): Promise<string>
-  /** SteamGridDB. Without a key: the person gets one on its page, in a small window. */
-  gridConnect(key?: string): Promise<void>
-  gridForget(): Promise<void>
+  /** Connects a source of artwork. SteamGridDB without a key: the person gets one on its page, in a small window. */
+  artConnect(source: ArtId, values?: Record<string, string>): Promise<void>
+  artForget(source: ArtId): Promise<void>
+  /** Sources that can have such a picture for this game. */
+  artFor(id: string, kind: 'cover' | 'hero'): Promise<ArtId[]>
   /** Games there with this name, and the pictures of the first one, or of `game`. */
-  gridLook(id: string, kind: 'cover' | 'hero', game?: number, words?: string): Promise<GridLook>
-  gridUse(id: string, kind: 'cover' | 'hero', url: string): Promise<void>
+  artLook(id: string, kind: 'cover' | 'hero', source: ArtId, game?: string, words?: string): Promise<ArtLook>
+  artUse(id: string, kind: 'cover' | 'hero', source: ArtId, url: string): Promise<void>
   /** Windows handhelds: finishes saving, closes the launcher and turns the PC off. */
   power(how: 'off' | 'restart'): Promise<void>
   quit(): Promise<void>

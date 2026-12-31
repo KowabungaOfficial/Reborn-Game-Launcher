@@ -128,6 +128,11 @@ export class Retro {
     return out
   }
 
+  async about(id: number): Promise<{ title: string; system?: string } | null> {
+    const r = await this.call('GetGame', { i: id }).catch((e) => { if (e instanceof HttpError && [404, 422].includes(e.status)) return null; throw e })
+    return r?.Title || r?.GameTitle ? { title: r.Title ?? r.GameTitle, system: r.ConsoleName || r.Console || undefined } : null
+  }
+
   async trophies(id: number): Promise<Trophy[]> {
     const r = await this.call('GetGameInfoAndUserProgress', { g: id, u: this.saved!.who.id })
     const players = r?.NumDistinctPlayers || r?.NumDistinctPlayersCasual || 0

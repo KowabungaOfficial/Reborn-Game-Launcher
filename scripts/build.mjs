@@ -4,7 +4,9 @@ import react from '@vitejs/plugin-react'
 import fs from 'node:fs'
 import { plugin } from './decky.mjs'
 
-const common = { bundle: true, platform: 'node', target: 'node22', format: 'cjs', external: ['electron', 'original-fs', 'node:sqlite'], logLevel: 'warning', minify: false }
+// Keys of the launcher's own, for people who build it with some. Without the file everybody uses a key of their own.
+const keys = fs.existsSync('keys.json') ? JSON.stringify(JSON.parse(fs.readFileSync('keys.json', 'utf8'))) : 'undefined'
+const common = { define: { __KEYS__: keys }, bundle: true, platform: 'node', target: 'node22', format: 'cjs', external: ['electron', 'original-fs', 'node:sqlite'], logLevel: 'warning', minify: false }
 fs.rmSync('dist', { recursive: true, force: true })
 await build({ ...common, entryPoints: ['src/main/start.ts'], outfile: 'dist/main/index.cjs' })
 await build({ ...common, entryPoints: ['src/main/saves/manifest-worker.ts'], outfile: 'dist/main/manifest-worker.cjs' })
