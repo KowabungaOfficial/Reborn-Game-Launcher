@@ -62,8 +62,9 @@ export const faceFor = (k: PadKind): [Face, Face, Face, Face] => FACES[k] ?? ['A
 export function live(): Live[] {
   if (source === 'browser') return [...navigator.getGamepads()].flatMap((p) => {
     if (!p?.connected) return []
-    const kind = kindByName(p.id)
-    return [{ info: { id: p.index, name: p.id.replace(/\s*\(.*$/, ''), kind, face: faceFor(kind), guid: '', vendor: 0, product: 0, known: true }, ...normal(p), mapping: 'standard' as const }]
+    // Read by name: a browser's own object is empty when it is copied.
+    const kind = kindByName(p.id), { buttons, axes } = normal(p)
+    return [{ info: { id: p.index, name: p.id.replace(/\s*\(.*$/, ''), kind, face: faceFor(kind), guid: '', vendor: 0, product: 0, known: true }, buttons, axes, mapping: 'standard' as const }]
   })
   const frame = Number(document.timeline.currentTime)
   return [...known.values()].map((k) => {

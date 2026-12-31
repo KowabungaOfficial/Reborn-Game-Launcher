@@ -2,7 +2,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Batteries, fromWindows, kernelBatteries, kindByName, parseUpower, type Node } from '../src/main/batteries'
 import { padCharge, padModel } from '../src/shared/pads'
-import { kindByName as padKind, pressed } from '../src/renderer/gamepad'
+import { kindByName as padKind, live, pressed, setPads } from '../src/renderer/gamepad'
 import { put, tmp } from './helpers'
 
 const UPOWER = `Device: /org/freedesktop/UPower/devices/battery_BAT0
@@ -124,6 +124,13 @@ describe('controller input', () => {
   it('reads buttons and the stick', () => {
     expect([...pressed(pad([0, 9, 13]))]).toEqual(['a', 'start', 'down'])
     expect([...pressed(pad([], [0.9, 0.6]))]).toEqual(['right']); expect([...pressed(pad([], [0.1, -0.8]))]).toEqual(['up']); expect([...pressed(pad([], [0.3, 0.3]))]).toEqual([])
+  })
+  it('takes them from the browser when SDL can’t run', () => {
+    // Like the real thing, whose parts aren't its own properties.
+    class Pad { get id() { return 'DualSense Wireless Controller (Vendor: 054c Product: 0ce6)' } get index() { return 0 } get connected() { return true } get mapping() { return 'standard' } get axes() { return [0, 0, 0, 0] } get buttons() { return pad([0]).buttons } }
+    Object.defineProperty(globalThis, 'navigator', { value: { getGamepads: () => [null, new Pad()] }, configurable: true })
+    setPads('browser', [])
+    expect(live().map((p) => [p.info.kind, p.info.name, ...pressed(p), ...pressed(p, true)])).toEqual([['ps5', 'DualSense Wireless Controller', 'a', 'b']])
   })
   it('knows whose buttons to show', () => {
     expect(['Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', 'DualSense Wireless Controller (Vendor: 054c Product: 0ce6)', 'Pro Controller (Vendor: 057e Product: 2009)', 'Xbox 360 Controller (XInput STANDARD GAMEPAD)'].map(padKind)).toEqual(['xbox', 'ps5', 'switch', 'xbox'])
