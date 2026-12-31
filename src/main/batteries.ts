@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { PadInfo } from '../shared/pad'
 import type { BatteryKind, BatteryView } from '../shared/types'
+import { budsOnLinux, budsOnWindows, Earbuds, Headsets, sameThing } from './earbuds'
 import { run } from './env'
 
 /** Battery levels of wireless devices: controllers, headphones, mice, keyboards, phones and more. */
@@ -164,19 +165,31 @@ export function fromWindows(nodes: Node[], pads: { type: number; level: number }
 
 // ------------------------------------------------------------ all together
 
+const XBOX = 0x045e
+
 export class Batteries {
   private system: BatteryView[] = []
   private window: BatteryView[] = []
   private pads: BatteryView[] = []
   private windows: Windows | null | undefined
   private timer: NodeJS.Timeout | undefined
-  constructor(private o: { linux: boolean; koffi: string; changed(): void; wanted(): boolean }) {}
+  private usb: BatteryView[] = []
+  private usbAt = 0
+  /** Exact levels of Xbox controllers, which XInput only has in four steps. */
+  private xbox: { vendor: number; percent: number; charging: boolean }[] = []
+  private xboxAt = 0
+  private ears: Earbuds
+  readonly headsets: Headsets
+  constructor(private o: { linux: boolean; koffi: string; /** rgl-batteries */ helper: string; /** Where HeadsetControl goes. */ dir: string; changed(): void; wanted(): boolean }) {
+    this.ears = new Earbuds({ linux: o.linux, exe: o.helper, changed: o.changed })
+    this.headsets = new Headsets({ linux: o.linux, dir: o.dir })
+  }
 
   get list(): BatteryView[] {
     const seen = new Set<string>()
     const rank: BatteryKind[] = ['controller', 'headphones', 'speaker', 'mouse', 'keyboard', 'pen', 'phone', 'watch', 'other', 'pc']
     // Two ways to the same controllers. Linux knows them best itself, and on Windows SDL does.
-    const system = this.system.filter((b) => b.kind !== 'controller'), known = this.system.filter((b) => b.kind === 'controller')
+    const heard = this.ears.into(this.system.filter((b) => b.kind !== 'controller')), system = [...heard, ...this.usb.filter((u) => !heard.some((b) => b.kind === 'headphones' && sameThing(b.name, u.name)))], known = this.system.filter((b) => b.kind === 'controller')
     const controllers = this.o.linux ? (known.length ? known : this.pads) : this.pads.length ? this.pads : known
     return [...controllers, ...system, ...this.window].filter((b) => !seen.has(b.id) && seen.add(b.id)).sort((a, b) => rank.indexOf(a.kind) - rank.indexOf(b.kind) || a.name.localeCompare(b.name)).slice(0, 10)
   }
@@ -184,10 +197,13 @@ export class Batteries {
   /** Levels that only the window can read: controllers through WebHID, and this computer's own battery. */
   report(list: BatteryView[]) { this.keep('window', list) }
 
+  private listed: PadInfo[] = []
   /** What SDL says about the controllers. While a game has them, the last known levels stay. */
   controllers(list: PadInfo[]) {
     if (!list.length) return
-    this.pads = list.filter((p) => p.battery && p.wireless !== undefined).map((p) => ({ id: `pad${p.guid}:${p.id}`, name: p.name, kind: 'controller', percent: p.battery!.percent, charging: p.battery!.charging || undefined }))
+    this.listed = list
+    const xbox = list.filter((p) => p.vendor === XBOX && p.battery && p.wireless), exact = (p: PadInfo) => (this.xbox.length === xbox.length ? this.xbox[xbox.indexOf(p)] : undefined)
+    this.pads = list.filter((p) => p.battery && p.wireless !== undefined).map((p) => { const b = exact(p) ?? p.battery!; return { id: `pad${p.guid}:${p.id}`, name: p.name, kind: 'controller', percent: b.percent, charging: b.charging || undefined } })
   }
 
   start() {
@@ -199,17 +215,40 @@ export class Batteries {
 
   async refresh() {
     if (!this.o.wanted()) return
+    void this.more().catch(() => {})
     this.keep('system', await this.read().catch(() => []))
+  }
+
+  get headsetCount() { return this.usb.length }
+  /** Nothing is asked any more: the setting was turned off, or the launcher closes. */
+  stop() { this.ears.close(); this.usb = []; this.usbAt = 0 }
+  /** Things that take a program of their own, so they are asked less often. */
+  async more(now = false) {
+    if (now || Date.now() - this.usbAt > 170_000) {
+      this.usbAt = Date.now()
+      const usb = await this.headsets.read()
+      if (JSON.stringify(usb) !== JSON.stringify(this.usb)) { this.usb = usb; this.o.changed() }
+    }
+    if (!this.o.linux && Date.now() - this.xboxAt > 110_000 && this.listed.some((p) => p.vendor === XBOX && p.wireless)) {
+      this.xboxAt = Date.now()
+      const was = JSON.stringify(this.xbox), all = JSON.parse(await run(this.o.helper, ['pads'], 15_000)).list as typeof this.xbox
+      this.xbox = all.filter((p) => p.vendor === XBOX)
+      if (JSON.stringify(this.xbox) !== was) { this.controllers(this.listed); this.o.changed() }
+    }
   }
 
   private async read(): Promise<BatteryView[]> {
     if (this.o.linux) {
+      void run('busctl', ['--json=short', 'call', 'org.bluez', '/', 'org.freedesktop.DBus.ObjectManager', 'GetManagedObjects'], 5000).then((t) => this.ears.see(budsOnLinux(t))).catch(() => this.ears.see([]))
       const text = await run('upower', ['--dump'], 8000).catch(() => null)
       const list = text === null ? [] : parseUpower(text)
       return list.length ? list : kernelBatteries()
     }
     if (this.windows === undefined) try { this.windows = openWindows(this.o.koffi) } catch { this.windows = null }
-    return this.windows ? fromWindows(this.windows.nodes(), this.windows.pads()) : []
+    if (!this.windows) return []
+    const nodes = this.windows.nodes()
+    this.ears.see(budsOnWindows(nodes))
+    return fromWindows(nodes, this.windows.pads())
   }
 
   private keep(which: 'system' | 'window', list: BatteryView[]) {

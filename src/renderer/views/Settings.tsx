@@ -188,6 +188,7 @@ export function SettingsPage({ section, asked }: { section?: string; asked?: obj
           <Switch label="Show a Play button under each game" on={st.playButtons} help="Clicking a game’s artwork starts it either way." onChange={(v) => set({ playButtons: v })} />
           {!s.device.gaming && !s.device.handheld && <Switch label="Open in fullscreen" on={st.startFullscreen} help="The big view for a TV, a handheld or a controller. F11 switches at any time." onChange={(v) => set({ startFullscreen: v })} />}
           <Switch label="Show batteries of wireless devices" on={st.batteries} onChange={(v) => set({ batteries: v })} />
+          {st.batteries && <Headsets />}
           {!s.device.gaming && <Switch label="Minimize when a game starts" on={st.minimizeOnPlay} onChange={(v) => set({ minimizeOnPlay: v })} />}
           {!s.device.gaming && <Switch label="Keep running in the tray when closed" on={st.closeToTray} onChange={(v) => set({ closeToTray: v })} />}
           {!s.portable && !s.device.gaming && !s.device.handheld && <Switch label="Open when I sign in to this PC" on={st.openAtLogin} onChange={(v) => set({ openAtLogin: v })} />}
@@ -204,6 +205,19 @@ export function SettingsPage({ section, asked }: { section?: string; asked?: obj
 }
 
 /** What the lists of saves and hours call this PC. */
+/** Headsets with a USB receiver only speak their maker's language. HeadsetControl knows many of them. */
+function Headsets() {
+  const { fail } = useUi(), [h, set] = useState<{ there: boolean; own: boolean; found: number; command?: string }>(), [busy, setBusy] = useState(false)
+  useEffect(() => { void api.headsets().then(set, () => {}) }, [])
+  const go = (what: 'get' | 'remove') => { setBusy(true); void api.headsets(what).then(set, fail).finally(() => setBusy(false)) }
+  if (!h) return null
+  return <div className="row"><div>
+    <b>Headsets with a USB receiver</b>
+    <p className="help">{h.there ? (h.found ? `${h.found === 1 ? 'One is' : `${h.found} are`} connected and shown.` : 'None is connected right now, or HeadsetControl doesn’t know it.') : 'Gaming headsets from SteelSeries, Logitech, Corsair, HyperX and others. A free program by others, HeadsetControl, reads their battery. The launcher downloads it from GitHub (1.5 MB) and starts it now and then.'} <button className="link" onClick={() => void api.openLink('https://github.com/Sapd/HeadsetControl#supported-devices').catch(fail)}>Which headsets</button></p>
+    {h.there && !h.found && h.command && <details><summary>Allow access to the headset on Linux</summary><p className="help">Copy this into a terminal once. It asks for your password.</p><div className="command"><pre tabIndex={0}>{h.command}</pre></div><button className="secondary" onClick={() => void api.copyText(h.command!).catch(fail)}>Copy</button></details>}
+  </div>{h.own ? <button className="secondary" disabled={busy} onClick={() => go('remove')}>Remove</button> : !h.there && <button className="secondary" disabled={busy} onClick={() => go('get')}>{busy ? 'Downloading…' : 'Get it'}</button>}</div>
+}
+
 function DeviceName({ value, onSave }: { value: string; onSave(v: string): void }) {
   const [v, set] = useState(value)
   useEffect(() => set(value), [value])

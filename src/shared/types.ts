@@ -311,7 +311,10 @@ export interface BatteryView {
   /** The device only knows steps such as "low" or "full". */
   rough?: boolean
   charging?: boolean
+  /** Earbuds: each of them, and their case. */
+  parts?: BatteryPart[]
 }
+export interface BatteryPart { part?: 'left' | 'right' | 'case'; percent: number; charging?: boolean; /** When it was told. Only for the main process. */ at?: number }
 export interface Settings {
   theme: 'system' | 'dark' | 'light'
   stores: StoreId[] | null
@@ -846,6 +849,8 @@ export interface Api {
   /** Levels that only the window can read. */
   batteryReport(list: BatteryView[]): Promise<void>
   batteryRefresh(): Promise<void>
+  /** HeadsetControl, for headsets with a USB receiver. `command`: what Linux needs once. */
+  headsets(what?: 'get' | 'remove'): Promise<{ there: boolean; own: boolean; found: number; command?: string }>
   /** Hands on one controller as it is, for setting it up. Without an id it stops. */
   padLearn(id?: number): Promise<void>
   /** Keeps how a controller's buttons are laid out, or forgets it. */

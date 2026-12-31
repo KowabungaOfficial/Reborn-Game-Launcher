@@ -2,7 +2,8 @@ import type { BatteryView } from '../../shared/types'
 import { useUi } from '../lib'
 import { Icon } from './bits'
 
-const words = (b: BatteryView) => (b.rough ? (b.percent >= 90 ? 'full' : b.percent >= 50 ? 'about half' : b.percent > 12 ? 'low' : 'almost empty') : `${b.percent}%`) + (b.charging ? ', charging' : '')
+const PARTS = { left: 'left', right: 'right', case: 'case' }
+const words = (b: BatteryView) => b.parts ? b.parts.map((p) => `${p.part ? PARTS[p.part] + ' ' : ''}${p.percent}%${p.charging ? ' (charging)' : ''}`).join(', ') : (b.rough ? (b.percent >= 90 ? 'full' : b.percent >= 50 ? 'about half' : b.percent > 12 ? 'low' : 'almost empty') : `${b.percent}%`) + (b.charging ? ', charging' : '')
 
 /** One icon per wireless device, each with a battery that fills up. */
 export function Batteries({ big }: { big?: boolean }) {

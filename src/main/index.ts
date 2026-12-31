@@ -983,7 +983,7 @@ const handlers: Handlers = {
     await saveStored()
     if ('openAtLogin' in p && !portable) await setLogin(s.openAtLogin)
     if ('closeToTray' in p) syncTray()
-    if (p.batteries) void batteries.refresh()
+    if (p.batteries) void batteries.refresh(); else if (p.batteries === false) batteries.stop()
     if ('sharePlaying' in p) void online.present()
     if ('gamePass' in p && online.has('xbox')) void online.reload('xbox')
     if ('riotLocal' in p) online.riotChanged()
@@ -1178,6 +1178,13 @@ const handlers: Handlers = {
     batteries.report((Array.isArray(list) ? list : []).slice(0, 8).map((b) => ({ id: String(b.id).slice(0, 80), name: String(b.name).slice(0, 80), kind: b.kind === 'pc' ? 'pc' : 'controller', percent: Math.min(100, Math.max(0, Math.round(Number(b.percent) || 0))), rough: b.rough || undefined, charging: b.charging || undefined })))
   },
   async batteryRefresh() { await batteries.refresh() },
+  async headsets(what) {
+    const h = batteries.headsets
+    if (what === 'get') { await h.get(fetchNet, (b, want) => { if (createHash('sha256').update(b).digest('hex') !== want) throw new Error('The download arrived damaged. Try again.') }); await batteries.more(true) }
+    if (what === 'remove') { await h.remove(); await batteries.more(true) }
+    const p = await h.program()
+    return { there: !!p, own: !!p && path.dirname(p).startsWith(path.join(dataDir, 'headsetcontrol')), found: batteries.headsetCount, command: LINUX && p ? `"${p}" -u | sudo tee /etc/udev/rules.d/70-headsets.rules && sudo udevadm control --reload-rules && sudo udevadm trigger` : undefined }
+  },
   async padLearn(id) { pads?.learn(typeof id === 'number' ? id : undefined) },
   async padMap(guid, line) {
     const rest = (stored.settings.padMaps ?? []).filter((m) => mapGuid(m) !== guid)
@@ -1713,7 +1720,10 @@ async function main() {
   if ((j?.look ?? 0) < 2 && stored.settings.theme === 'system') stored.settings.theme = 'dark'
   stored.look = 2
   nativeTheme.themeSource = stored.settings.theme
-  batteries = new Batteries({ linux: LINUX, koffi: toolFile('koffi', 'koffi.node'), changed: push, wanted: () => stored.settings.batteries && !!win?.isVisible() && !win.isMinimized() })
+  batteries = new Batteries({
+    linux: LINUX, koffi: toolFile('koffi', 'koffi.node'), helper: process.env.RGL_BATTERIES ?? path.join(DEV ? path.join(app.getAppPath(), 'native/batteries/bin', process.platform) : path.join(process.resourcesPath, 'tools', 'batteries'), LINUX ? 'rgl-batteries' : 'rgl-batteries.exe'),
+    dir: path.join(dataDir, 'headsetcontrol'), changed: push, wanted: () => stored.settings.batteries && (!!over?.open || !!win?.isVisible() && !win.isMinimized()),
+  })
   // Controllers are the only devices the page may read, and only to show their battery.
   webSession.defaultSession.setDevicePermissionHandler((d) => d.deviceType === 'hid' && !!padModel((d.device as any).vendorId, (d.device as any).productId))
   env = realEnv(app.getPath('documents'))
