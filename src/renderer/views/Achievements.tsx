@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { providerById } from '../../shared/providers'
-import type { TrophyPage, TrophyView } from '../../shared/types'
+import type { Hears, TrophyPage, TrophyView } from '../../shared/types'
 import { ago, api, byText, fromName, useLoad, useUi } from '../lib'
 import { Cover, Icon, Points, Select, Switch } from '../parts/bits'
 import { Logo } from '../parts/logo'
@@ -63,6 +63,7 @@ function OneGame({ id, back, big }: { id: string; back(): void; big?: boolean })
         {!!n && <progress max={n} value={got.length} aria-label={`${got.length} of ${n} unlocked`} />}
         {!!n && <Points n={sumOf(got)} of={sumOf(items)} />}
         {list?.note && <p className="quiet-note">{list.note}</p>}
+        {list?.hears && <p className="quiet-note hears">{HEARS[list.hears]} {list.hears === 'wait' ? null : <button className="link" onClick={() => void api.medalHear(id, list.hears === 'off').then(set, fail)}>{list.hears === 'on' ? 'Turn off for this game' : 'Turn on'}</button>}</p>}
         {error && <p className="quiet-note">{list ? `As of ${ago(list.at)}. ` : ''}{error}</p>}
         <div className="actions"><button className="secondary" onClick={() => go({ page: 'game', id })}>Open the game</button>{(list?.source || list === null) && <button className="ghost" onClick={() => setChoose(true)}>{list ? 'Change the list' : 'Choose a list'}</button>}{list?.page && <button className="ghost" onClick={() => void api.openLink(list.page!)}>RetroAchievements</button>}</div></div></header>
     {!!n && <><div className="medal-bar"><div className="segments" role="tablist" aria-label="Which achievements">{tab('all', 'All')}{tab('got', 'Unlocked')}{tab('open', 'Locked')}</div>{hidden && <button className="link" onClick={() => setBare(!bare)}>{bare ? 'Hide the hidden ones' : 'Show the hidden ones'}</button>}</div>
@@ -70,6 +71,12 @@ function OneGame({ id, back, big }: { id: string; back(): void; big?: boolean })
     {choose && <ListChooser id={id} now={list?.source} onDone={set} onClose={() => setChoose(false)} />}
     {big && <span />}
   </section>
+}
+
+const HEARS: Record<Hears, string> = {
+  on: 'This game asks Steam for its achievements, and the launcher answers.',
+  wait: 'This game asks Steam for its achievements. Play it for a few minutes with Steam closed. From then on the launcher answers, and they unlock by themselves.',
+  off: 'This game asks Steam for its achievements, but the launcher doesn’t answer.',
 }
 
 const PLACES: Record<CardPlace, string> = { bottom: 'Bottom, in the middle', top: 'Top, in the middle', 'bottom-right': 'Bottom right', 'top-right': 'Top right' }
@@ -98,7 +105,8 @@ export function AchievementSettings() {
     <Switch label="Recomp Achievements" on={st.recomps} help="Recompiled console games that support it tell the launcher what you unlock. This stays in the launcher; its online profiles and leaderboards aren’t part of it." onChange={(v) => set({ recomps: v })} />
     <p className="quiet-note">Games made with ReXGlue work too. <button className="link" onClick={() => void api.openLink('https://github.com/elripalda/RecompAchievements').catch(fail)}>About Recomp Achievements</button>. Games on <button className="link" onClick={() => void api.openLink('https://recompachievements.org').catch(fail)}>RecompAchievements.org</button> report to that site themselves.</p>
     <h3>All other games</h3>
-    <Switch label="Look for achievements of games that have none" on={st.medals} help="For games from discs, installers, folders and stores without achievements. The launcher looks at Steam for a list with the same name, and keeps what you unlock here and in your cloud backup." onChange={(v) => set({ medals: v })} />
+    <Switch label="Look for achievements of games that have none" on={st.medals} help="For games from discs, installers, folders and stores without achievements. The launcher finds their list at Steam, and keeps what you unlock here and in your cloud backup." onChange={(v) => set({ medals: v })} />
+    <Switch label="Answer games that ask for Steam or GOG Galaxy" on={st.hear} help="Many games without a store still have their achievements inside, and only need somebody to tell. The launcher listens, so they unlock by themselves. It’s for games that already run without Steam. It never changes their files, and it doesn’t make a game run that needs Steam." onChange={(v) => set({ hear: v })} />
     <WowCharacter />
   </>
 }

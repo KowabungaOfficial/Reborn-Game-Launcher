@@ -3,6 +3,8 @@ import net from 'node:net'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Medals, type MedalHost } from '../src/main/medals'
+import { locked, steamLanguage } from '../src/main/medals/ears'
+import { fromWine } from '../src/main/parts'
 import { openChannel } from '../src/main/medals/channel'
 import { readGpd, readList, readPlayStation, readPs3Unlocks, readRex, readRexNames, readStandIn } from '../src/main/medals/read'
 import type { Trophy } from '../src/main/online/types'
@@ -90,7 +92,7 @@ async function maker(o: Partial<MedalHost> & { home?: string; id?: string } = {}
     return new Response('', { status: 404 })
   }
   const env = o.env ?? fakeEnv(home)
-  const m = new Medals({ dir: path.join(home, `medals-${o.id ?? 'one'}`), device: { id: o.id ?? 'one', name: 'PC' }, fetch, env, changed() {}, wanted: () => true, recomps: () => true, steam: () => undefined, windows: async () => env, emulator: () => undefined, retro: { on: () => false, page: String, title: async () => null, trophies: async () => [] }, unlocked: (_g: Game, t: Trophy) => { told.push(t.name) }, ...o })
+  const m = new Medals({ dir: path.join(home, `medals-${o.id ?? 'one'}`), device: { id: o.id ?? 'one', name: 'PC' }, fetch, env, changed() {}, wanted: () => true, recomps: () => true, steam: () => undefined, ears: { files: path.join(__dirname, '../native/steam/bin'), koffi: '', on: () => true, steam: async () => false, owned: () => false, player: () => 'Kowa', language: () => 'german' }, windows: async () => env, emulator: () => undefined, retro: { on: () => false, page: String, title: async () => null, trophies: async () => [] }, unlocked: (_g: Game, t: Trophy) => { told.push(t.name) }, ...o })
   await m.init()
   return { m, home, asked, told, env }
 }
@@ -127,7 +129,7 @@ describe('achievements that the launcher keeps', () => {
     const home = await tmp(), env = fakeWindows(home), dir = path.join(home, 'Game'), { m, told } = await maker({ home, env }), g = game('Something Else', { installDir: dir, launch: { kind: 'exe', exe: path.join(dir, 'x.exe') } }), save = path.join(env.appData, 'GSE Saves', '620', 'achievements.json')
     await put(path.join(dir, 'bin', 'steam_settings', 'steam_appid.txt'), '620\n'); await put(save, JSON.stringify({ A2: { earned: true, earned_time: WHEN / 1000 } }))
     const w = await m.watch(g); expect(Object.keys(w.env)).toEqual(['RL_SESSION']); expect(told).toEqual([])
-    await put(save, JSON.stringify({ A2: { earned: true, earned_time: WHEN / 1000 }, A1: { earned: true, earned_time: Math.round(Date.now() / 1000) } })); await w.stop()
+    await put(save, JSON.stringify({ A2: { earned: true, earned_time: WHEN / 1000 }, A1: { earned: true, earned_time: Math.round(Date.now() / 1000) } })); await w.stop(0)
     expect(told).toEqual(['Wake up']); const l = (await m.of(g))!; expect(l.source.auto).toBe(true); expect(l.items.every((t) => t.done)).toBe(true); expect(l.items[1]!.at).toBe(WHEN)
     // Taken back by hand, it doesn't return from the old file.
     await m.tick(g, 'A2', false); expect((await m.of(g))!.items[1]!.done).toBe(false)
@@ -135,10 +137,41 @@ describe('achievements that the launcher keeps', () => {
   it('hears a recompiled game with its own list, and one with rules from a file', async () => {
     const home = await tmp(), { m, told } = await maker({ home, wanted: () => false }), g = game('Old Hero Recompiled', { installDir: path.join(home, 'g'), launch: { kind: 'exe', exe: '/bin/true' } })
     let w = await m.watch(g), s = net.connect(w.env.RL_SESSION!); s.write('{"t":"hello","sdk":"1","console":"x360","memory":false}\n{"t":"native_list","achievements":[{"id":1,"title":"One","gamerscore":10},{"id":2,"title":"Two","gamerscore":20}]}\n{"t":"native","id":1,"earlier":true}\n{"t":"native","id":2}\n{"t":"native","id":2}\n')
-    await soon(() => told.length, 'an unlock'); await w.stop(); expect(told).toEqual(['Two']); expect(await m.of(g)).toMatchObject({ source: { kind: 'game', hand: false }, items: [{ id: '1', done: true, points: 10 }, { id: '2', done: true }] })
+    await soon(() => told.length, 'an unlock'); await w.stop(0); expect(told).toEqual(['Two']); expect(await m.of(g)).toMatchObject({ source: { kind: 'game', hand: false }, items: [{ id: '1', done: true, points: 10 }, { id: '2', done: true }] })
     await put(path.join(home, 'l.json'), '{"format":1,"source":"memory","achievements":[{"id":4,"title":"Boss","trigger":"0xH01=1"},{"id":5,"title":"End","event":"end"}]}'); await m.pickFile(g, path.join(home, 'l.json'))
     w = await m.watch(g); s = net.connect(w.env.RL_SESSION!); let said = ''; s.on('data', (d) => (said += d)); s.write('{"t":"hello","sdk":"1","console":"snes","memory":true}\n'); await soon(() => said.includes('0xH01=1'), 'its rules')
-    s.write('{"t":"unlock","id":4}\n{"t":"event","name":"end"}\n'); await soon(() => told.length === 3, 'both'); await w.stop(); expect(told.slice(1)).toEqual(['Boss', 'End'])
+    s.write('{"t":"unlock","id":4}\n{"t":"event","name":"end"}\n'); await soon(() => told.length === 3, 'both'); await w.stop(0); expect(told.slice(1)).toEqual(['Boss', 'End'])
+  })
+  it('listens to a game that asks Steam, after it ran without Steam', async () => {
+    const home = await tmp(), told: string[] = [], dir = path.join(home, 'Game'), exe = path.join(dir, 'Bin', 'x.exe'), dll = path.join(dir, 'Engine/Binaries/ThirdParty/Steamworks/Steamv147/Win64/steam_api64.dll')
+    let steam = false, mine = false
+    const { m } = await maker({ home, unlocked: (_g, t) => void told.push(t.name), ears: { files: path.join(__dirname, '../native/steam/bin'), koffi: '', on: () => true, steam: async () => steam, owned: () => mine, player: () => 'Kowa', language: () => 'german' } })
+    await put(exe, 'MZ'); await put(path.join(dir, 'Bin', 'steam_appid.txt'), '620'); await put(dll, 'x SteamClientDll x')
+    const g = game('Aperture', { installDir: dir, launch: { kind: 'exe', exe } }), hears = async () => (await m.of(g))?.hears
+    expect(await hears()).toBe('wait')
+    // With Steam open nobody knows who answered it, unless the game isn't one of the person's own there.
+    steam = mine = true; let w = await m.watch(g); expect(w.starter).toBeUndefined(); expect(await w.stop(30)).toBeUndefined(); expect(await hears()).toBe('wait')
+    steam = mine = false; w = await m.watch(g); expect(await w.stop(1)).toBeUndefined(); w = await m.watch(g); expect(await w.stop(5)).toBe('ready'); expect(await hears()).toBe('on')
+    await m.tick(g, 'A2', true)
+    w = await m.watch(g); expect(w.env).toMatchObject({ RGL_STEAM_APP: '620', SteamAppId: '620', RGL_PLAYER: 'Kowa', RGL_LANGUAGE: 'german' }); expect(w.env.RGL_STEAM).toMatch(/^Z:\\/); expect(path.basename(w.starter!)).toBe('rgl-start.exe')
+    const out = fromWine(w.env.RGL_STEAM!); expect(await fs.readFile(path.join(out, 'list.txt'), 'utf8')).toBe('A1\t0\tWake up\tSurvive.\nA2\t1\tSecret\t\n'); expect(await fs.readFile(path.join(out, 'unlocked.txt'), 'utf8')).toMatch(/^A2\t\d{10}\n$/)
+    expect((await fs.readdir(path.dirname(w.starter!))).sort()).toEqual(['rgl-start.exe', 'rgl-steam.dll', 'rgl-steam64.dll'])
+    await put(path.join(out, 'here.txt'), '1'); await put(path.join(out, 'progress.txt'), 'A1\t3\t10\n'); await put(path.join(out, 'unlocked.txt'), `A2\t5\nACH_NOT_LISTED\t${WHEN / 1000}\n`)
+    await soon(() => told.length, 'the first one'); expect((await m.of(g))!.items.map((t) => [t.name, t.done, t.share])).toEqual([['Wake up', false, 0.3], ['Secret', true, undefined], ['Not listed', true, undefined]])
+    await put(path.join(out, 'unlocked.txt'), `A2\t5\nACH_NOT_LISTED\t${WHEN / 1000}\nA1\t${WHEN / 1000}\n`); expect(await w.stop(12)).toBe('first'); expect(told).toEqual(['Not listed', 'Wake up'])
+    w = await m.watch(g); await put(path.join(out, 'here.txt'), '1'); expect(await w.stop(0.1)).toBeUndefined() // only the first time says something
+    // While Steam is open, its own games are left to it.
+    steam = mine = true; w = await m.watch(g); expect(w.starter).toBeUndefined(); await w.stop(3); steam = mine = false
+    await m.ears.set(g, false); expect(await hears()).toBe('off'); w = await m.watch(g); expect(w.starter).toBeUndefined(); await w.stop(3)
+  })
+  it('turns itself off for a game that closes, and leaves others alone', async () => {
+    const home = await tmp(), { m } = await maker({ home }), make = async (name: string, files: Record<string, string>, o: Partial<Game> = {}) => { for (const [f, t] of Object.entries(files)) await put(path.join(home, name, f), t); return game(name, { installDir: path.join(home, name), launch: { kind: 'exe', exe: path.join(home, name, 'x.exe') }, ...o }) }, real = 'x SteamClientDll x'
+    const g = await make('Portal 2', { 'x.exe': 'MZ', 'steam_api.dll': real }); let w = await m.watch(g); await w.stop(9); w = await m.watch(g); await put(path.join(fromWine(w.env.RGL_STEAM!), 'here.txt'), '1'); expect(await w.stop(0.2)).toBe('quit'); expect(await m.ears.state(g)).toBe('off')
+    const lock = Buffer.alloc(600); lock.writeUInt32LE(64, 60); lock.write('PE\0\0', 64); lock.writeUInt16LE(2, 70); lock.writeUInt16LE(240, 84); lock.write('.text', 328); lock.write('.bind', 368); await fs.writeFile(path.join(home, 'lock.exe'), lock); expect(await locked(path.join(home, 'lock.exe'))).toBe(true); expect(await locked(path.join(home, 'Portal 2', 'x.exe'))).toBe(false)
+    const none = [await make('A', { 'x.exe': 'MZ', 'steam_api.dll': 'something else' }), await make('B', { 'x.exe': 'MZ', 'steam_api.dll': real, 'steam_settings/x': '1' }), await make('C', { 'x.exe': 'MZ', 'steam_api.dll': real }, { source: 'steam' }), await make('D', { 'x.exe': 'MZ' }), await make('E', { 'x.exe': 'MZ', 'steam_api.dll': real }, { emu: { system: 'x' } as any })]
+    await fs.writeFile(path.join(home, 'B2.exe'), lock); none.push(await make('F', { 'steam_api.dll': real })); await fs.copyFile(path.join(home, 'lock.exe'), path.join(home, 'F', 'x.exe'))
+    for (const x of none) expect([x.title, await m.ears.asks(x)]).toEqual([x.title, null])
+    expect(['de-AT', 'pt-BR', 'pt-PT', 'zh-TW', 'zh-CN', 'en-US', 'xx'].map(steamLanguage)).toEqual(['german', 'brazilian', 'portuguese', 'tchinese', 'schinese', 'english', 'english'])
   })
   it('reads the trophies of an emulator', async () => {
     const home = await tmp(), at = path.join(home, 'rpcs3'), set = path.join(at, 'dev_hdd0/home/00000001/trophy/NPWR00001_00'), emu = { id: 'rpcs3', at }, { m } = await maker({ home, emulator: () => emu })

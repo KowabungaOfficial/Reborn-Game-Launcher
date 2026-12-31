@@ -1,7 +1,7 @@
 {
   "name": "reborn-game-launcher",
   "productName": "Reborn Game Launcher",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A game launcher that keeps your saves in the cloud you choose.",
   "license": "MIT",
   "private": true,
@@ -69,6 +69,10 @@
           "to": "tools"
         },
         {
+          "from": "native/steam/bin",
+          "to": "tools/steam"
+        },
+        {
           "from": "build/licenses/rcheevos.txt",
           "to": "tools/rcheevos/License.txt"
         }
@@ -95,6 +99,10 @@
         {
           "from": "vendor/linux",
           "to": "tools"
+        },
+        {
+          "from": "native/steam/bin",
+          "to": "tools/steam"
         },
         {
           "from": "build/licenses/rcheevos.txt",

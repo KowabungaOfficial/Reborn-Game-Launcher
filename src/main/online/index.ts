@@ -89,7 +89,7 @@ export interface OnlineHost {
   /** Linux: installs what a game needs and doesn't have yet. */
   parts?(g: Game, note: (s: string) => void): Promise<void>
   /** Achievements that the launcher keeps itself. */
-  medals: Pick<MedalHost, 'steam' | 'windows' | 'emulator'>
+  medals: Pick<MedalHost, 'steam' | 'windows' | 'emulator' | 'ears'>
   /** Something was unlocked in the running game. */
   medal(g: Game, t: Trophy): void
   /** Puts a setup program on the launcher's list of installers. */
@@ -449,10 +449,10 @@ export class Online {
     const s = this.storeOf(g), k = l.source, store = s && TROPHY_SHOPS.includes(s.id) && !this.has(s.id) && !['battlenet', 'riot'].includes(s.id) ? this.shop(s.id).name : undefined
     const note = k.kind === 'retro' ? undefined : k.kind === 'emulator' ? `Read from ${k.name}, which keeps them on this PC.` : [
       store ? `Sign in to ${store} to see what you unlocked there.` : k.kind === 'steam' ? `The list comes from Steam${normTitle(k.name) === normTitle(g.customTitle || g.title) ? '' : `, for “${k.name}”`}.` : undefined,
-      k.kind === 'game' ? 'The game itself reports what you unlock.' : k.auto ? 'The game reports what you unlock. You can also tick them off yourself.' : 'This game doesn’t report what you unlock, so tick them off yourself.', `What you unlock is only kept in this launcher${this.medals.clouded ? ' and backed up to your cloud' : ''}.`,
+      k.kind === 'game' ? 'The game itself reports what you unlock.' : k.auto || l.hears === 'on' ? 'The game reports what you unlock. You can also tick them off yourself.' : l.hears ? 'You can tick them off yourself.' : 'This game doesn’t report what you unlock, so tick them off yourself.', `What you unlock is only kept in this launcher${this.medals.clouded ? ' and backed up to your cloud' : ''}.`,
     ].filter(Boolean).join(' ')
     // Games of the Xbox 360 bring their points along, also as recompiled ones.
-    return { from: k.kind === 'retro' ? 'retro' : 'own', items: l.items, note, page: l.page, source: k, real: (k.kind === 'emulator' && k.name === 'Xenia') || (k.kind === 'game' && l.items.every((t) => t.points !== undefined)) || undefined }
+    return { from: k.kind === 'retro' ? 'retro' : 'own', items: l.items, note, page: l.page, source: k, hears: l.hears, real: (k.kind === 'emulator' && k.name === 'Xenia') || (k.kind === 'game' && l.items.every((t) => t.points !== undefined)) || undefined }
   }
   private async storeTrophies(g: Game): Promise<{ from: AccountId; items: Trophy[]; note?: string; page?: string } | null> {
     if (g.emu) {
@@ -515,6 +515,7 @@ export class Online {
     return l
   }
   async pickMedals(id: string, choice?: { kind: 'steam' | 'retro' | 'game' | 'none'; id: string; title?: string }) { const g = this.games.get(id); if (!g) return null; await this.medals.pick(g, choice); return this.keep(g) }
+  async hear(id: string, on: boolean) { const g = this.games.get(id); if (!g) return null; await this.medals.ears.set(g, on); return this.keep(g) }
   async medalFile(id: string, file: string) { const g = this.games.get(id); if (!g) return null; await this.medals.pickFile(g, file); return this.keep(g) }
 
   private looking = false

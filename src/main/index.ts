@@ -5,7 +5,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { METHODS, type Handlers } from '../shared/methods'
-import type { AppState, ChooserView, CloudView, ConflictInfo, EmuGame, Game, GameView, PartView, PlayResult, ProtonBuild, RunView, Settings, StoreId, Toast, TrophyView } from '../shared/types'
+import type { Api, AppState, ChooserView, CloudView, ConflictInfo, EmuGame, Game, GameView, PartView, PlayResult, ProtonBuild, RunView, Settings, StoreId, Toast, TrophyView } from '../shared/types'
 import { providerById } from '../shared/providers'
 import { systemName } from '../shared/systems'
 import { errorText } from '../shared/util'
@@ -49,6 +49,8 @@ import type { RegTree } from './reg'
 import { BTN, mapGuid, type PadMode } from '../shared/pad'
 import { DeckLink, linkDir, type LinkHost } from './link'
 import { CardHelper, CardWindow, seeThrough } from './cards'
+import { steamLanguage, type Ended } from './medals/ears'
+import type { Watch } from './medals'
 import { Elsewhere, linuxLook, windowsLook } from './elsewhere'
 import { CARD_PLACES, type Card } from '../shared/card'
 import { Combo, handheldOf, openDesk, readPc, windowsDrives, type Desk } from './handheld'
@@ -97,7 +99,7 @@ const DEFAULTS: Settings = {
   theme: 'dark', stores: null, askedStores: [], gameFolders: [], uploadAfterPlay: true, fetchBeforePlay: true, copies: true, keep: 15, cloudCopies: false,
   includeConfig: false, minimizeOnPlay: true, closeToTray: false, openAtLogin: false, cloudFolder: 'Reborn Game Launcher', proton: 'latest:ge',
   updateNotices: true, modOffers: true, modsMuted: [], startFullscreen: false, playButtons: false, batteries: true, padFullReports: true,
-  nameAsked: false, installDir: '', askInstall: true, autoUpdateGames: true, sharePlaying: true, chat: true, gamePass: false, riotLocal: false, medals: true, medalNotes: true, medalSound: true, medalPlace: 'bottom', findSaves: true, recomps: true,
+  nameAsked: false, installDir: '', askInstall: true, autoUpdateGames: true, sharePlaying: true, chat: true, gamePass: false, riotLocal: false, medals: true, hear: true, medalNotes: true, medalSound: true, medalPlace: 'bottom', findSaves: true, recomps: true,
 }
 
 interface Stored { look?: number; settings: Settings; setupDone: boolean; device: { id: string; name: string }; cloud: CloudConfig | null; lastSync?: number; /** Portable: the cloud that was used last, on whichever PC. */ cloudName?: string; window?: { x: number; y: number; width: number; height: number; max?: boolean }; /** What an update without a question brought. */ news?: AppState['news'] }
@@ -183,7 +185,7 @@ function push() {
   }, Math.max(60, Math.min(1000, pushTook * 4)))
 }
 let toastId = 0
-const ask = (a: { get?: string; installers?: boolean; chat?: string; play?: string; game?: string }) => { if (win?.isMinimized()) win.restore(); win?.webContents.send('ask', a) }
+const ask = (a: Parameters<Parameters<Api['onAsk']>[0]>[0]) => { if (win?.isMinimized()) win.restore(); win?.webContents.send('ask', a) }
 function toast(kind: Toast['kind'], text: string) {
   win?.webContents.send('toast', { id: ++toastId, kind, text } satisfies Toast)
   // Over a game in Gaming Mode, only Steam can show something.
@@ -222,7 +224,7 @@ async function learnSaves(g: Game, since: number): Promise<void> {
   const e = engineGame(g), known = await engine.locations(e)
   if (known.some((p) => p.files || p.path.startsWith('HKEY'))) return
   const exe = g.launch?.kind === 'exe' ? [g.launch.exe] : [], said = await engineNames(g.installDir, [...exe, ...(await findExes(g.installDir, g.title, env.platform, 6)).map((x) => x.path)])
-  const guesses = await findSaves({ g: e, env, since, names: said.names, others: [...library.games.values()].filter((x) => x.id !== g.id && !x.emu).map((x) => x.title), not: g.savesNot, hints: g.saveHints, shared: !!g.inPrefix })
+  const guesses = await findSaves({ g: e, env, since, names: said.names, others: [...library.games.values()].filter((x) => x.id !== g.id && !x.emu).map((x) => x.title), not: g.savesNot, away: [dataDir, pcDir], hints: g.saveHints, shared: !!g.inPrefix })
   // Where the list knows a place, only something very certain counts: maybe nothing was saved yet.
   const sure = guesses.filter((x) => x.score >= SURE + (db.find(e)?.files.some((f) => f.t !== 'c') ? 2 : 0)).slice(0, 3).map((x) => x.path)
   if (sure.length) { g.savePaths = sure; g.savesFound = sure }
@@ -602,6 +604,14 @@ async function fixesFor(g: Game): Promise<UmuKey | undefined> {
   return g.umu
 }
 
+/** What a game's first rounds with the launcher in Steam's place were like. */
+function tellHeard(g: Game, what: NonNullable<Ended>) {
+  const title = g.customTitle || g.title
+  if (what === 'ready') toast('good', `${title} runs without Steam. From its next start on, what you unlock in it counts here.`)
+  else if (what === 'quit') toast('bad', `${title} closed right away while the launcher listened to its achievements. That is off for this game now.`)
+  else ask({ heard: g.id })
+}
+
 async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<PlayResult> {
   const g = game(id)
   if (runView) return { ok: false, error: 'Another game is still running.' }
@@ -627,6 +637,7 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
   if (LINUX) await writeAtomic(playingFile, JSON.stringify({ id, pid: process.pid })).catch(() => {})
   const notNow = () => { void fs.rm(playingFile, { force: true }).catch(() => {}) }
   const note = (s: string) => { if (runView) { runView = { ...runView, note: s }; push() } }
+  let medals: Watch | null = null
   try {
     if (windows && !g.inPrefix && !g.prefix) {
       if (!(await prefixRoot(ownPrefix(g)))) await makeSkeleton(ownPrefix(g))
@@ -660,9 +671,14 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
     const noticed = isEmu(g) ? await emus.watch(g, player as Player) : null
     if (g.own) { note('Signing in to the game'); run = { ...run, launch: await online.launchOf(g) } }
     // Recompiled games and a few others say what the player unlocks.
-    const medals = await online.medals.watch(run).catch(() => null)
+    medals = await online.medals.watch(run).catch(() => null)
     let unfollow = () => {}
     if (medals && run.launch?.kind === 'exe' && Object.keys(medals.env).length) run = { ...run, launch: { ...run.launch, env: { ...run.launch.env, ...medals.env } } }
+    if (medals?.starter && command && run.launch?.kind === 'exe') {
+      const { exe } = run.launch, dir = run.launch.cwd || path.dirname(exe)
+      run = { ...run, launch: { ...run.launch, exe: toWine(exe), cwd: dir } }
+      command = { ...command, cmd: [...command.cmd, medals.starter], env: { ...command.env, STEAM_COMPAT_INSTALL_PATH: g.installDir, STEAM_COMPAT_MOUNTS: [g.installDir, process.env.STEAM_COMPAT_MOUNTS].filter(Boolean).join(':') } }
+    }
     if (g.source === 'riot') toast('info', 'Press Play in the Riot Client. Riot wants that for every start.')
     const began = Date.now()
     desk?.allow()
@@ -680,7 +696,7 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
       session = null
       online.setPlaying(null)
       unfollow()
-      await medals?.stop().catch(() => {})
+      const heard = await medals?.stop(seen ? minutes : 0).catch(() => undefined)
       if (seen) {
         await online.ended(g, began, minutes).catch(() => {})
         g.trackedMinutes += minutes
@@ -691,6 +707,9 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
       else if (LINUX && g.source === 'steam' && !g.prefix) await rescan()
       if (g.emu) await emus.reread(player!.app).catch(() => {})
       if (seen) await noticed?.()
+      // Some games give their save to Steam's cloud. That folder is the launcher's own then, and gets backed up like others.
+      const kept = await online.medals.ears.keeps(g)
+      if (kept && !g.savePaths?.includes(kept)) { g.savePaths = [...(g.savePaths ?? []), kept]; g.savesFound = [...(g.savesFound ?? []), kept] }
       await library.save()
       if (seen && !device.gaming && !solo && win && !quitting) {
         // In fullscreen the controller has to work again right away. A window only comes back where it was.
@@ -712,10 +731,12 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
       padsFor(padFront)
       push()
       notNow()
+      if (heard) tellHeard(g, heard)
       if (quitting || (solo === id && seen)) void quitWhenIdle()
     })
     return { ok: true }
   } catch (e) {
+    await medals?.stop(0).catch(() => {})
     online.setPlaying(null)
     runView = null
     push()
@@ -1202,6 +1223,7 @@ const handlers: Handlers = {
   async trophyPage() { return online.trophyPage() },
   async medalTry() { const r = online.trophies.recent[0]; await tellMedal(r ? library.games.get(r.game)?.title ?? '' : 'Reborn Game Launcher', r?.points ? r : { name: 'Hello there', points: 25 }) },
   medalTick: (id, medal, on) => online.tick(id, String(medal), !!on),
+  medalHear: (id, on) => online.hear(id, !!on),
   medalLists: (id, words) => online.medals.choices(game(id), words ? String(words).slice(0, 300) : undefined),
   medalPick: (id, c) => online.pickMedals(id, c === undefined ? undefined : c === null ? { kind: 'none', id: '' } : { kind: c.kind, id: String(c.id), title: String(c.title) }),
   async medalFile(id) {
@@ -1506,7 +1528,7 @@ const asXbox = (b: number) => (b & (1 << BTN.lb) ? 0x100 : 0) | (b & (1 << BTN.r
 async function steamOn(): Promise<boolean> {
   if (LINUX) return device.gaming || steamRuns(linuxProcesses, env)
   const k = Object.values(await env.reg('HKCU\\Software\\Valve\\Steam\\ActiveProcess').catch(() => ({}) as RegTree))[0], pid = Number(k?.values.pid)
-  if (!pid) return false
+  if (!pid || pid === process.pid) return false
   try { process.kill(pid, 0); return true } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM' }
 }
 /**
@@ -1660,6 +1682,10 @@ async function main() {
       async windows(id) { if (!LINUX) return env; const root = await prefixRoot(ownPrefix(game(id))); return root ? prefixEnv(env, root) : null },
     },
     medals: {
+      ears: {
+        files: DEV ? path.join(app.getAppPath(), 'native/steam/bin') : path.join(process.resourcesPath, 'tools', 'steam'), koffi: toolFile('koffi', 'koffi.node'), on: () => stored.settings.hear, steam: steamOn,
+        owned: (id) => [...library.games.values()].some((g) => g.source === 'steam' && g.steamAppId === id), player: () => stored.settings.profileName?.trim() || 'Player', language: () => steamLanguage(app.getPreferredSystemLanguages()[0] ?? app.getLocale()),
+      },
       steam: steamIdOf,
       async windows(g) { if (!LINUX) return env; const root = g.inPrefix ? g.prefix : needsProton(g, env) || g.source === 'steam' ? g.prefix ?? (await prefixRoot(ownPrefix(g))) : undefined; return root ? prefixEnv(env, root) : null },
       emulator(g) { const p = g.emu && emus.playerOf(g.emu); return p ? { id: p.app.def.id, at: p.app.config[0] ?? path.dirname(p.app.exe) } : undefined },

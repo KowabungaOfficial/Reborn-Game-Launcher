@@ -375,6 +375,8 @@ export interface Settings {
   riotLocal: boolean
   /** Look for achievements of games whose store has none, and keep them here. */
   medals: boolean
+  /** Answer games without a store that ask Steam or GOG Galaxy for their achievements. */
+  hear: boolean
   /** Say so when something is unlocked in a running game. */
   medalNotes: boolean
   medalSound: boolean
@@ -458,7 +460,9 @@ export interface MeView { name: string; /** Achievement Points. */ points: numbe
 export interface TrophyView { id: string; name: string; about?: string; icon?: string; gray?: string; at?: number; done: boolean; hidden?: boolean; rarity?: number; points?: number; share?: number }
 /** "own": kept by the launcher itself. */
 export type TrophyFrom = AccountId | 'own'
-export interface TrophyList { from: TrophyFrom; at: number; items: TrophyView[]; note?: string; page?: string; source?: MedalSource }
+export interface TrophyList { from: TrophyFrom; at: number; items: TrophyView[]; note?: string; page?: string; source?: MedalSource; hears?: Hears }
+/** A game without a store that asks Steam for its achievements. wait: it has to run once without Steam first. */
+export type Hears = 'on' | 'wait' | 'off'
 /** Where the list of a game comes from that has none at its store. `hand`: can be ticked off by hand. `auto`: the game or its emulator says what is unlocked. */
 export interface MedalSource { kind: 'steam' | 'retro' | 'file' | 'game' | 'emulator'; name: string; hand: boolean; picked: boolean; auto?: boolean }
 export interface MedalChoice { kind: 'steam' | 'retro' | 'game'; id: string; title: string; note: string }
@@ -914,6 +918,8 @@ export interface Api {
   medalFile(id: string): Promise<TrophyList | null>
   /** Shows what an unlocked achievement looks like. */
   medalTry(): Promise<void>
+  /** Whether the launcher answers this game when it asks Steam for its achievements. */
+  medalHear(id: string, on: boolean): Promise<TrophyList | null>
   profile(): Promise<ProfileView>
   /** An empty name goes back to the usual one. */
   setProfile(p: { name?: string; picture?: AccountId | 'none' }): Promise<void>
@@ -951,5 +957,5 @@ export interface Api {
   /** The launcher's window came to the front, or another one did. */
   onFront(cb: (front: boolean) => void): () => void
   /** The launcher itself opens something: a game to download, or the list of installers. */
-  onAsk(cb: (a: { get?: string; installers?: boolean; chat?: string; play?: string; game?: string }) => void): () => void
+  onAsk(cb: (a: { get?: string; installers?: boolean; chat?: string; play?: string; game?: string; /** The launcher listened to this game for the first time. */ heard?: string }) => void): () => void
 }

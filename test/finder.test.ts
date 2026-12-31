@@ -37,6 +37,12 @@ describe('saves that nobody has listed', () => {
     const l = await locate({ ...subject('Old Hero', game), savePaths: [p], savesFound: [p] }, null, env, { includeConfig: false })
     expect(l.files.map((f) => f.name)).toEqual(['game/SAVEGAM1.DSG', 'game/SAVEGAM2.DSG']); expect(l.places).toEqual([{ path: p, custom: true, found: true, files: 2, size: 2 }])
   })
+  it('are never the launcher’s own folders, wherever those are', async () => {
+    const { env, root } = await pc(), data = path.join(env.home, 'Launcher', 'data'), at = path.join(data, 'prefixes', 'manual_Copper_Sky')
+    await put(path.join(at, 'state.json')); await put(path.join(at, 'version'))
+    const go = (away?: string[]) => findSaves({ g: subject('Copper Sky', path.join(root, 'g')), env, since: Date.now() - 1000, names: [], others: [], away })
+    expect((await go()).length).toBe(1); expect(await go([data])).toEqual([])
+  })
   it('aren’t those of another game, or what the person took off', async () => {
     const { env, root } = await pc(), g = subject('Copper Sky', path.join(root, 'g')), since = Date.now() - 1000
     await put(path.join(env.documents, 'My Games', 'Moon Harbor', 'save1.sav')); await put(path.join(env.documents, 'My Games', 'Copper Sky', 'save1.sav'))

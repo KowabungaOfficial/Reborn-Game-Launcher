@@ -1,0 +1,246 @@
+# The functions of each interface in the order that Windows programs expect. Those that steam.c answers have their name. The others are written short: what comes back
+# (0 a number, s a text, i an id, f a fraction, r2. a record of 2 bytes, v nothing) and how many words of parameters there are on 32 bit, with a count for several alike.
+steamappdisableupdate001 v1
+steamapplist001 00 02 2*03 01
+steamapps001 04
+steamapps002 4*00 GetCurrentGameLanguage:s:0 GetAvailableGameLanguages:s:0 01
+steamapps003 4*00 GetCurrentGameLanguage:s:0 GetAvailableGameLanguages:s:0 2*01
+steamapps004 4*00 GetCurrentGameLanguage:s:0 GetAvailableGameLanguages:s:0 3*01 2*00 05 2*v1
+steamapps005 4*00 GetCurrentGameLanguage:s:0 GetAvailableGameLanguages:s:0 3*01 2*00 05 3*v1 02 01 02 03 01
+steamapps006 4*00 GetCurrentGameLanguage:s:0 GetAvailableGameLanguages:s:0 3*01 2*00 05 3*v1 02 01 2*03 01 i1 s1
+steamapps007 4*00 GetCurrentGameLanguage:s:0 GetAvailableGameLanguages:s:0 3*01 2*00 05 3*v1 02 01 2*03 01 i1 s1 03 00
+steamapps008 4*00 GetCurrentGameLanguage:s:0 GetAvailableGameLanguages:s:0 3*01 2*00 05 3*v1 02 01 2*03 01 i1 s1 03 00 v0 01 02 00 02 01 02 07 01
+steamapps009 4*00 GetCurrentGameLanguage:s:0 GetAvailableGameLanguages:s:0 3*01 2*00 05 3*v1 02 01 2*03 01 i1 s1 03 00 v0 01 02 00 02 01 02 08 01 v1 v2
+steambilling002 26*00 s0 10*00 s0 5*00
+steamclient001 3*00 v1 GetISteamUser:0:8 01 03 v2 v1 2*v2 v1 00
+steamclient002 3*00 v1 GetISteamUser:0:8 01 03 v2 v1 2*v2 v1 00 v0
+steamclient003 3*00 v1 GetISteamUser:0:8 01 02 v2 v1 2*v2 v1 00 v0
+steamclient004 3*00 v1 GetISteamUser:0:8 01 GetISteamGameServer:0:8 v2
+steamclient005 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 01 ConnectToGlobalUser:0:4 01 v2 GetISteamUser:0:12 01 GetISteamGameServer:0:12 v2 00 s1 GetISteamFriends:0:12 03 2*v1
+steamclient006 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 01 ConnectToGlobalUser:0:4 01 v2 GetISteamUser:0:12 01 GetISteamGameServer:0:12 v2 s1 GetISteamFriends:0:12 GetISteamUtils:0:8 GetISteamBilling_old:0:12 GetISteamMatchmaking:0:12 GetISteamApps:0:12 GetISteamContentServer:0:12 GetISteamMasterServerUpdater:0:12 GetISteamMatchmakingServers:0:12 v0 00
+steamclient007 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 ConnectToGlobalUser:0:4 01 v2 GetISteamUser:0:12 GetISteamGameServer:0:12 v2 GetISteamFriends:0:12 GetISteamUtils:0:8 GetISteamMatchmaking:0:12 GetISteamContentServer:0:12 GetISteamMasterServerUpdater:0:12 GetISteamMatchmakingServers:0:12 GetISteamGenericInterface:0:12 v0 00 GetISteamUserStats:0:12 GetISteamApps:0:12 GetISteamNetworking:0:12 v1
+steamclient008 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 ConnectToGlobalUser:0:4 02 v2 GetISteamUser:0:12 GetISteamGameServer:0:12 v2 GetISteamFriends:0:12 GetISteamUtils:0:8 GetISteamMatchmaking:0:12 GetISteamMasterServerUpdater:0:12 GetISteamMatchmakingServers:0:12 GetISteamGenericInterface:0:12 GetISteamUserStats:0:12 GetISteamApps:0:12 GetISteamNetworking:0:12 GetISteamRemoteStorage:0:12 v0 00 v1
+steamclient009 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 ConnectToGlobalUser:0:4 02 v2 GetISteamUser:0:12 GetISteamGameServer:0:12 v2 GetISteamFriends:0:12 GetISteamUtils:0:8 GetISteamMatchmaking:0:12 GetISteamMasterServerUpdater:0:12 GetISteamMatchmakingServers:0:12 GetISteamGenericInterface:0:12 GetISteamUserStats:0:12 GetISteamGameServerStats:0:12 GetISteamApps:0:12 GetISteamNetworking:0:12 GetISteamRemoteStorage:0:12 v0 00 v1
+steamclient010 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 ConnectToGlobalUser:0:4 02 v2 GetISteamUser:0:12 GetISteamGameServer:0:12 v2 GetISteamFriends:0:12 GetISteamUtils:0:8 GetISteamMatchmaking:0:12 GetISteamMasterServerUpdater:0:12 GetISteamMatchmakingServers:0:12 GetISteamGenericInterface:0:12 GetISteamUserStats:0:12 GetISteamGameServerStats:0:12 GetISteamApps:0:12 GetISteamNetworking:0:12 GetISteamRemoteStorage:0:12 v0 00 v1 BShutdownIfAllPipesClosed:0:0 GetISteamHTTP:0:12
+steamclient011 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 ConnectToGlobalUser:0:4 02 v2 GetISteamUser:0:12 GetISteamGameServer:0:12 v2 GetISteamFriends:0:12 GetISteamUtils:0:8 GetISteamMatchmaking:0:12 GetISteamMasterServerUpdater:0:12 GetISteamMatchmakingServers:0:12 GetISteamGenericInterface:0:12 GetISteamUserStats:0:12 GetISteamGameServerStats:0:12 GetISteamApps:0:12 GetISteamNetworking:0:12 GetISteamRemoteStorage:0:12 GetISteamScreenshots:0:12 v0 00 v1 BShutdownIfAllPipesClosed:0:0 GetISteamHTTP:0:12
+steamclient012 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 ConnectToGlobalUser:0:4 02 v2 GetISteamUser:0:12 GetISteamGameServer:0:12 v2 GetISteamFriends:0:12 GetISteamUtils:0:8 GetISteamMatchmaking:0:12 GetISteamMatchmakingServers:0:12 GetISteamGenericInterface:0:12 GetISteamUserStats:0:12 GetISteamGameServerStats:0:12 GetISteamApps:0:12 GetISteamNetworking:0:12 GetISteamRemoteStorage:0:12 GetISteamScreenshots:0:12 v0 00 v1 BShutdownIfAllPipesClosed:0:0 GetISteamHTTP:0:12 GetISteamUnifiedMessages:0:12 GetISteamController:0:12 GetISteamUGC:0:12
+steamclient013 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 ConnectToGlobalUser:0:4 02 v2 GetISteamUser:0:12 GetISteamGameServer:0:12 v2 GetISteamFriends:0:12 GetISteamUtils:0:8 GetISteamMatchmaking:0:12 GetISteamMatchmakingServers:0:12 GetISteamGenericInterface:0:12 GetISteamUserStats:0:12 GetISteamGameServerStats:0:12 GetISteamApps:0:12 GetISteamNetworking:0:12 GetISteamRemoteStorage:0:12 GetISteamScreenshots:0:12 v0 00 v1 BShutdownIfAllPipesClosed:0:0 GetISteamHTTP:0:12 GetISteamUnifiedMessages:0:12 GetISteamController:0:12 GetISteamUGC:0:12 GetISteamInventory:0:12 GetISteamVideo:0:12 GetISteamAppList:0:12
+steamclient014 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 ConnectToGlobalUser:0:4 02 v2 GetISteamUser:0:12 GetISteamGameServer:0:12 v2 GetISteamFriends:0:12 GetISteamUtils:0:8 GetISteamMatchmaking:0:12 GetISteamMatchmakingServers:0:12 GetISteamGenericInterface:0:12 GetISteamUserStats:0:12 GetISteamGameServerStats:0:12 GetISteamApps:0:12 GetISteamNetworking:0:12 GetISteamRemoteStorage:0:12 GetISteamScreenshots:0:12 v0 00 v1 BShutdownIfAllPipesClosed:0:0 GetISteamHTTP:0:12 GetISteamUnifiedMessages:0:12 GetISteamController:0:12 GetISteamUGC:0:12 GetISteamAppList:0:12 GetISteamMusic:0:12
+steamclient015 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 ConnectToGlobalUser:0:4 02 v2 GetISteamUser:0:12 GetISteamGameServer:0:12 v2 GetISteamFriends:0:12 GetISteamUtils:0:8 GetISteamMatchmaking:0:12 GetISteamMatchmakingServers:0:12 GetISteamGenericInterface:0:12 GetISteamUserStats:0:12 GetISteamGameServerStats:0:12 GetISteamApps:0:12 GetISteamNetworking:0:12 GetISteamRemoteStorage:0:12 GetISteamScreenshots:0:12 v0 00 v1 BShutdownIfAllPipesClosed:0:0 GetISteamHTTP:0:12 GetISteamUnifiedMessages:0:12 GetISteamController:0:12 GetISteamUGC:0:12 GetISteamAppList:0:12 GetISteamMusic:0:12 GetISteamMusicRemote:0:12
+steamclient016 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 ConnectToGlobalUser:0:4 02 v2 GetISteamUser:0:12 GetISteamGameServer:0:12 v2 GetISteamFriends:0:12 GetISteamUtils:0:8 GetISteamMatchmaking:0:12 GetISteamMatchmakingServers:0:12 GetISteamGenericInterface:0:12 GetISteamUserStats:0:12 GetISteamGameServerStats:0:12 GetISteamApps:0:12 GetISteamNetworking:0:12 GetISteamRemoteStorage:0:12 GetISteamScreenshots:0:12 v0 00 v1 BShutdownIfAllPipesClosed:0:0 GetISteamHTTP:0:12 GetISteamUnifiedMessages:0:12 GetISteamController:0:12 GetISteamUGC:0:12 GetISteamAppList:0:12 GetISteamMusic:0:12 GetISteamMusicRemote:0:12 GetISteamHTMLSurface:0:12 3*v1
+steamclient017 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 ConnectToGlobalUser:0:4 02 v2 GetISteamUser:0:12 GetISteamGameServer:0:12 v2 GetISteamFriends:0:12 GetISteamUtils:0:8 GetISteamMatchmaking:0:12 GetISteamMatchmakingServers:0:12 GetISteamGenericInterface:0:12 GetISteamUserStats:0:12 GetISteamGameServerStats:0:12 GetISteamApps:0:12 GetISteamNetworking:0:12 GetISteamRemoteStorage:0:12 GetISteamScreenshots:0:12 v0 00 v1 BShutdownIfAllPipesClosed:0:0 GetISteamHTTP:0:12 DEPRECATED_GetISteamUnifiedMessages:0:12 GetISteamController:0:12 GetISteamUGC:0:12 GetISteamAppList:0:12 GetISteamMusic:0:12 GetISteamMusicRemote:0:12 GetISteamHTMLSurface:0:12 3*v1 GetISteamInventory:0:12 GetISteamVideo:0:12 GetISteamParentalSettings:0:12
+steamclient018 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 ConnectToGlobalUser:0:4 02 v2 GetISteamUser:0:12 GetISteamGameServer:0:12 v2 GetISteamFriends:0:12 GetISteamUtils:0:8 GetISteamMatchmaking:0:12 GetISteamMatchmakingServers:0:12 GetISteamGenericInterface:0:12 GetISteamUserStats:0:12 GetISteamGameServerStats:0:12 GetISteamApps:0:12 GetISteamNetworking:0:12 GetISteamRemoteStorage:0:12 GetISteamScreenshots:0:12 GetISteamGameSearch:0:12 v0 00 v1 BShutdownIfAllPipesClosed:0:0 GetISteamHTTP:0:12 DEPRECATED_GetISteamUnifiedMessages:0:12 GetISteamController:0:12 GetISteamUGC:0:12 GetISteamAppList:0:12 GetISteamMusic:0:12 GetISteamMusicRemote:0:12 GetISteamHTMLSurface:0:12 3*v1 GetISteamInventory:0:12 GetISteamVideo:0:12 GetISteamParentalSettings:0:12 GetISteamInput:0:12 GetISteamParties:0:12
+steamclient019 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 ConnectToGlobalUser:0:4 02 v2 GetISteamUser:0:12 GetISteamGameServer:0:12 v2 GetISteamFriends:0:12 GetISteamUtils:0:8 GetISteamMatchmaking:0:12 GetISteamMatchmakingServers:0:12 GetISteamGenericInterface:0:12 GetISteamUserStats:0:12 GetISteamGameServerStats:0:12 GetISteamApps:0:12 GetISteamNetworking:0:12 GetISteamRemoteStorage:0:12 GetISteamScreenshots:0:12 GetISteamGameSearch:0:12 v0 00 v1 BShutdownIfAllPipesClosed:0:0 GetISteamHTTP:0:12 DEPRECATED_GetISteamUnifiedMessages:0:12 GetISteamController:0:12 GetISteamUGC:0:12 GetISteamAppList:0:12 GetISteamMusic:0:12 GetISteamMusicRemote:0:12 GetISteamHTMLSurface:0:12 3*v1 GetISteamInventory:0:12 GetISteamVideo:0:12 GetISteamParentalSettings:0:12 GetISteamInput:0:12 GetISteamParties:0:12 GetISteamRemotePlay:0:12
+steamclient020 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 ConnectToGlobalUser:0:4 02 v2 GetISteamUser:0:12 GetISteamGameServer:0:12 v2 GetISteamFriends:0:12 GetISteamUtils:0:8 GetISteamMatchmaking:0:12 GetISteamMatchmakingServers:0:12 GetISteamGenericInterface:0:12 GetISteamUserStats:0:12 GetISteamGameServerStats:0:12 GetISteamApps:0:12 GetISteamNetworking:0:12 GetISteamRemoteStorage:0:12 GetISteamScreenshots:0:12 GetISteamGameSearch:0:12 v0 00 v1 BShutdownIfAllPipesClosed:0:0 GetISteamHTTP:0:12 DEPRECATED_GetISteamUnifiedMessages:0:12 GetISteamController:0:12 GetISteamUGC:0:12 GetISteamAppList:0:12 GetISteamMusic:0:12 GetISteamMusicRemote:0:12 GetISteamHTMLSurface:0:12 3*v1 GetISteamInventory:0:12 GetISteamVideo:0:12 GetISteamParentalSettings:0:12 GetISteamInput:0:12 GetISteamParties:0:12 GetISteamRemotePlay:0:12 v0
+steamclient021 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 ConnectToGlobalUser:0:4 02 v2 GetISteamUser:0:12 GetISteamGameServer:0:12 v2 GetISteamFriends:0:12 GetISteamUtils:0:8 GetISteamMatchmaking:0:12 GetISteamMatchmakingServers:0:12 GetISteamGenericInterface:0:12 GetISteamUserStats:0:12 GetISteamGameServerStats:0:12 GetISteamApps:0:12 GetISteamNetworking:0:12 GetISteamRemoteStorage:0:12 GetISteamScreenshots:0:12 GetISteamGameSearch:0:12 v0 00 v1 BShutdownIfAllPipesClosed:0:0 GetISteamHTTP:0:12 GetISteamController:0:12 GetISteamUGC:0:12 GetISteamMusic:0:12 GetISteamMusicRemote:0:12 GetISteamHTMLSurface:0:12 3*v1 GetISteamInventory:0:12 GetISteamVideo:0:12 GetISteamParentalSettings:0:12 GetISteamInput:0:12 GetISteamParties:0:12 GetISteamRemotePlay:0:12 v0
+steamclient022 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 ConnectToGlobalUser:0:4 02 v2 GetISteamUser:0:12 GetISteamGameServer:0:12 v2 GetISteamFriends:0:12 GetISteamUtils:0:8 GetISteamMatchmaking:0:12 GetISteamMatchmakingServers:0:12 GetISteamGenericInterface:0:12 GetISteamUserStats:0:12 GetISteamGameServerStats:0:12 GetISteamApps:0:12 GetISteamNetworking:0:12 GetISteamRemoteStorage:0:12 GetISteamScreenshots:0:12 v0 00 v1 BShutdownIfAllPipesClosed:0:0 GetISteamHTTP:0:12 GetISteamController:0:12 GetISteamUGC:0:12 GetISteamMusic:0:12 GetISteamMusicRemote:0:12 GetISteamHTMLSurface:0:12 3*v1 GetISteamInventory:0:12 GetISteamVideo:0:12 GetISteamParentalSettings:0:12 GetISteamInput:0:12 GetISteamParties:0:12 GetISteamRemotePlay:0:12 v0
+steamclient023 CreateSteamPipe:0:0 BReleaseSteamPipe:0:4 ConnectToGlobalUser:0:4 02 v2 GetISteamUser:0:12 GetISteamGameServer:0:12 v2 GetISteamFriends:0:12 GetISteamUtils:0:8 GetISteamMatchmaking:0:12 GetISteamMatchmakingServers:0:12 GetISteamGenericInterface:0:12 GetISteamUserStats:0:12 GetISteamGameServerStats:0:12 GetISteamApps:0:12 GetISteamNetworking:0:12 GetISteamRemoteStorage:0:12 GetISteamScreenshots:0:12 v0 00 v1 BShutdownIfAllPipesClosed:0:0 GetISteamHTTP:0:12 GetISteamController:0:12 GetISteamUGC:0:12 GetISteamMusic:0:12 GetISteamHTMLSurface:0:12 3*v1 GetISteamInventory:0:12 GetISteamVideo:0:12 GetISteamParentalSettings:0:12 GetISteamInput:0:12 GetISteamParties:0:12 GetISteamRemotePlay:0:12 v0
+steamcontroller001 01 00 v0 02 v3 v1
+steamcontroller003 2*00 v0 01 02 01 v4 02 01 r2.5 07 01 r13.5 07 2*v4 v7
+steamcontroller004 2*00 v0 01 02 01 v4 02 01 r2.5 07 01 r13.5 07 2*v4 v7 02 01 r40.3 2*07
+steamcontroller005 2*00 v0 01 02 01 v4 02 01 r2.5 07 01 r13.5 07 2*v4 v7 v4 v6 02 01 r40.3 2*07 2*s1
+steamcontroller006 2*00 v0 01 02 01 v4 02 2*v4 v2 03 01 r2.5 07 01 r13.5 07 2*v4 v7 v4 v6 02 01 r40.3 2*07 2*s1 02
+steamcontroller007 2*00 v0 2*01 v4 02 2*v4 v2 03 01 r2.5 07 01 r13.5 07 2*s1 v4 r40.3 v4 v7 v4 v6 2*02 01 02 2*s1 03 02 04
+steamcontroller008 2*00 v0 2*01 v4 02 2*v4 v2 03 01 r2.5 07 01 r13.5 07 2*s1 v4 r40.3 v4 v7 v4 v6 2*02 01 02 2*s1 03 02 04
+steamfriends001 GetPersonaName:s:0 v1 GetPersonaState:0:0 v1 5*02 05 GetFriendPersonaName:s:8 01 00 i2 05 2*v4 2*s3 06 02 v3 v2 01 00 05 06
+steamfriends002 GetPersonaName:s:0 v1 GetPersonaState:0:0 v1 01 i3 2*02 GetFriendPersonaName:s:8 v4 s3 06 s3 2*02 03 2*01 06 05 02 v3 v2 00 i2 s2 04 03 02 i4
+steamfriends003 GetPersonaName:s:0 v1 GetPersonaState:0:0 01 i3 2*02 GetFriendPersonaName:s:8 02 06 s3 03 00 i2 s2 02 i4 04 v3 v1
+steamfriends004 GetPersonaName:s:0 v1 GetPersonaState:0:0 01 v3 2*02 GetFriendPersonaName:s:8 03 06 s3 03 00 v2 s2 02 v4 04 v3 v1
+steamfriends005 GetPersonaName:s:0 v1 GetPersonaState:0:0 01 v3 2*02 GetFriendPersonaName:s:8 2*03 s3 03 00 v2 s2 02 v4 04 v3 v1 v3 2*v1 v2
+steamfriends006 GetPersonaName:s:0 v1 GetPersonaState:0:0 01 v3 2*02 GetFriendPersonaName:s:8 2*03 s3 03 00 v2 2*s2 02 v4 04 v3 v1 v3 2*v1 2*v2
+steamfriends007 GetPersonaName:s:0 v1 GetPersonaState:0:0 01 v3 2*02 GetFriendPersonaName:s:8 03 s3 03 00 v2 2*s2 02 v4 04 v3 v1 v3 2*v1 2*v2 3*02 03
+steamfriends008 GetPersonaName:s:0 v1 GetPersonaState:0:0 01 v3 2*02 GetFriendPersonaName:s:8 03 s3 03 00 v2 2*s2 02 v4 04 v3 v1 v3 2*v1 2*v2 3*02 03 02 v3 02 v4 00
+steamfriends009 GetPersonaName:s:0 v1 GetPersonaState:0:0 01 v3 2*02 GetFriendPersonaName:s:8 03 s3 03 00 v2 2*s2 02 v4 04 v3 v1 v3 2*v1 2*v2 3*02 03 02 v3 02 v4 00 02 v0 s3 02 s3 03 00 v2 2*02
+steamfriends010 GetPersonaName:s:0 v1 GetPersonaState:0:0 01 v3 2*02 GetFriendPersonaName:s:8 03 s3 03 00 v2 2*s2 05 2*02 v4 04 v3 v1 v3 2*v1 2*v2 3*02 03 02 v3 02 v4 00 02 v0 s3 02 s3 03 00 v2 5*02 v4 03 07 04 3*02 01 03 06
+steamfriends011 GetPersonaName:s:0 v1 GetPersonaState:0:0 01 v3 2*02 GetFriendPersonaName:s:8 03 s3 03 00 v2 2*s2 05 2*02 v4 04 v3 v1 v3 2*v1 2*v2 3*02 03 02 v3 02 v4 00 02 v0 s3 02 s3 v2 03 00 v2 5*02 v4 03 07 04 3*02 01 03 06 2*02 01
+steamfriends012 GetPersonaName:s:0 01 GetPersonaState:0:0 01 v3 2*02 GetFriendPersonaName:s:8 03 s3 03 00 v2 2*s2 05 2*02 v4 04 v3 v1 v3 2*v1 2*v2 3*02 03 02 v3 02 v4 00 02 v0 s3 02 s3 v2 03 00 v2 5*02 v4 03 07 04 3*02 01 03 06 2*02 01
+steamfriends013 GetPersonaName:s:0 01 GetPersonaState:0:0 01 v3 2*02 GetFriendPersonaName:s:8 03 s3 03 00 v2 2*s2 05 2*02 v4 04 v3 v1 v3 v1 3*v2 3*02 03 02 v3 02 v4 00 02 v0 s3 02 s3 v2 03 00 v2 5*02 v4 03 07 04 3*02 01 03 06 2*02 01
+steamfriends014 GetPersonaName:s:0 01 GetPersonaState:0:0 01 i3 2*02 GetFriendPersonaName:s:8 03 s3 s2 03 00 i2 2*s2 05 2*02 i4 04 v3 v1 v3 v1 3*v2 3*02 03 02 i3 02 i4 00 02 v0 s3 02 s3 v2 03 00 i2 5*02 i4 03 07 04 3*02 01 03 06 2*02 01
+steamfriends015 GetPersonaName:s:0 01 GetPersonaState:0:0 01 i3 2*02 GetFriendPersonaName:s:8 03 s3 02 s2 00 01 s1 01 v3 03 00 i2 2*s2 05 2*02 i4 04 v3 v1 v3 v1 3*v2 3*02 03 02 i3 02 i4 00 02 v0 s3 02 s3 v2 03 00 i2 5*02 i4 03 07 04 3*02 01 03 06 2*02 01 2*02
+steamfriends016 GetPersonaName:s:0 01 GetPersonaState:0:0 01 i3 2*02 GetFriendPersonaName:s:8 03 s3 02 s2 00 01 s1 01 v3 03 00 i2 2*s2 05 2*02 i4 04 v3 v1 v3 v1 3*v2 3*02 03 02 i3 02 i4 00 02 v0 s3 02 s3 v2 03 00 i2 5*02 i4 03 07 04 3*02 01 03 06 2*02 01 2*02 00
+steamfriends017 GetPersonaName:s:0 01 GetPersonaState:0:0 01 i3 2*02 GetFriendPersonaName:s:8 03 s3 02 s2 00 01 s1 01 v3 03 00 i2 2*s2 05 2*02 i4 04 v3 v1 v3 4*v2 3*02 03 02 i3 02 i4 00 02 v0 s3 02 s3 v2 03 00 i2 5*02 i4 03 07 04 3*02 01 03 06 2*02 01 2*02 00 v2 01 v1 02 03 s4 04
+steamfriends018 GetPersonaName:s:0 GetPersonaState:0:0 01 i3 2*02 GetFriendPersonaName:s:8 03 s3 02 s2 00 01 s1 01 v3 03 00 i2 2*s2 05 2*02 i4 04 v3 v1 v3 4*v2 3*02 03 02 i3 02 i4 02 v0 s3 02 s3 v2 03 00 i2 5*02 i4 03 07 04 3*02 01 03 06 2*02 01 2*02 00 v2 01 v1 02 03 s4 04
+steamgamecoordinator001 03 01 04
+steamgameserver001 04 02 04 010
+steamgameserver002 2*v0 00 v1 03 07 05 01 03 04 010 05 00 i1 06 09 06 01 04 2*v1
+steamgameserver003 2*v0 2*00 i1 03 05 01 03 v1 09 06 01 04 2*v1 03
+steamgameserver004 2*v0 2*00 i1 v5 i1 v2 04 09 v6 2*v1 03
+steamgameserver005 2*v0 2*00 i1 04 i1 v2 04 08 v6 2*v1 03
+steamgameserver008 2*v0 2*00 i1 04 i1 v2 04 08 v6 2*v1 03 v0 04 00
+steamgameserver009 2*v0 2*00 i1 04 i1 v2 04 08 v6 2*v1 03 v0 04 00 v1 UserHasLicenseForApp:0:12
+steamgameserver010 2*v0 2*00 i1 04 i1 v2 04 08 v6 2*v1 v0 00 04 00 v1 UserHasLicenseForApp:0:12 03 BeginAuthSession:0:16 v2 v1
+steamgameserver011 06 4*v1 v2 2*v0 2*00 i1 00 7*v1 v0 v2 3*v1 04 i1 v2 04 03 BeginAuthSession:0:16 v2 v1 UserHasLicenseForApp:0:12 04 v0 2*00 2*04 2*v1 v0 2*02
+steamgameserver012 06 5*v1 2*v0 2*00 i1 00 7*v1 v0 v2 3*v1 04 i1 v2 04 03 BeginAuthSession:0:16 v2 v1 UserHasLicenseForApp:0:12 04 v0 2*00 2*04 2*v1 v0 2*02
+steamgameserver013 06 5*v1 2*v0 2*00 i1 00 7*v1 v0 v2 3*v1 04 i1 v2 04 03 BeginAuthSession:0:16 v2 v1 UserHasLicenseForApp:0:12 04 v0 00 r20.1 2*04 2*v1 v0 2*02
+steamgameserver014 06 5*v1 2*v0 2*00 i1 00 7*v1 v0 v2 4*v1 03 BeginAuthSession:0:16 v2 v1 UserHasLicenseForApp:0:12 04 v0 00 r20.1 2*04 2*02 04 i1 v2 04 v1 v0
+steamgameserver015 06 5*v1 2*v0 2*00 i1 00 7*v1 v0 v2 4*v1 04 BeginAuthSession:0:16 v2 v1 UserHasLicenseForApp:0:12 04 v0 00 r20.1 2*04 2*02 04 i1 v2 04 v1 v0
+steamgameserveritems001 2*v2 09 07 05 04 2*05 v1
+steamgameserveritems002 2*v2 09 07 05 04 2*05 v1 v4 v2 v0
+steamgameserveritems003 2*v2 010 09 05 5*02 2*05 v1 v4 v2 v0 03 02 04
+steamgameserveritems004 2*02 010 09 05 5*02 2*05 01 04 02 00 03 02 04
+steamgameserverstats001 02 5*04 06 2*03 02
+steamgamestats001 05 5*04 2*02 3*04 2*05
+steamhtmlsurface001 v0 2*00 02 v1 2*v3 4*v1 v3 4*v2 v3 v2 3*v3 3*v2 3*v1 v4 v1 v3 3*v2
+steamhtmlsurface002 v0 2*00 02 v1 2*v3 4*v1 v3 4*v2 v3 v2 3*v3 3*v2 3*v1 v4 v1 v3 v7 v4 3*v2
+steamhtmlsurface003 v0 2*00 02 v1 2*v3 4*v1 v3 4*v2 v3 v2 3*v3 3*v2 3*v1 v4 v1 v3 v7 v4 4*v2
+steamhtmlsurface004 v0 2*00 02 v1 2*v3 4*v1 v3 4*v2 v3 v2 3*v3 3*v2 3*v1 v4 v1 v3 v7 v4 5*v2
+steamhtmlsurface005 v0 2*00 02 v1 2*v3 4*v1 v3 4*v2 v3 v2 v4 2*v3 3*v2 3*v1 v4 v1 v3 v7 v4 2*v2 v1 3*v2
+steamhttp001 02 03 02 2*03 02 2*01 03 04 02 03 01 02 04
+steamhttp002 02 03 02 2*03 2*02 2*01 03 04 02 03 04 01 02 04 2*01 04 5*02
+steamhttp003 02 03 02 2*03 2*02 2*01 03 04 02 03 04 01 02 04 2*01 04 5*02
+steaminput001 2*00 v0 2*01 v4 02 2*v4 v2 03 01 r2.5 07 01 r13.5 07 2*s1 v4 r40.3 v4 v6 v4 v7 2*02 01 02 2*s1 03 02 04 02
+steaminput002 2*00 v0 2*01 v4 02 2*v4 v2 03 01 r2.5 07 01 r13.5 07 2*s1 v4 r40.3 v4 v6 v4 v7 2*02 01 02 2*s1 03 02 04 02
+steaminput005 01 00 01 v1 02 00 01 v0 v1 01 v4 02 2*v4 v2 03 01 r2.5 07 s2 01 r13.5 07 s3 s2 2*s1 s2 v4 r40.3 v4 v6 v7 v6 v4 v7 2*02 01 02 2*s1 03 02 04 02 00
+steaminput006 01 00 01 v1 02 00 01 v0 v1 01 v4 02 2*v4 v2 03 01 r2.5 07 s2 01 r13.5 07 s3 s2 2*s1 s2 v4 r40.3 v4 v6 v7 v6 v4 v7 2*02 01 02 2*s1 03 02 04 02 00 v3
+steaminput007 01 00 01 v1 02 00 01 v0 v1 01 v4 02 2*v4 v2 03 01 r2.5 07 s2 01 r13.5 07 s3 s2 2*s1 s2 v4 r40.3 v4 v6 v7 v6 v4 v7 2*02 01 02 2*s1 03 02 04 02 00 v3
+steaminventory001 01 03 01 03 v1 01 2*03 2*04 01 02 03 04 07 06 v0 02 09 00 02 04 02 04
+steaminventory002 01 03 05 01 03 v1 01 2*03 2*04 01 02 03 04 07 06 v0 02 09 00 02 04 02 04 03 2*00 03 02 00 05 06 07 2*06 03
+steaminventory003 01 03 05 01 03 v1 01 2*03 2*04 01 02 03 04 07 06 v0 02 09 00 02 04 02 04 03 2*00 04 03 00 05 06 07 2*06 03 02
+steammasterserverupdater001 2*v1 2*04 v7 v0 v2 v0 00 v0 2*01 00 03
+steammatchgamesearch001 02 04 02 2*00 04 00 2*02 03 02 00 05 02
+steammatchmaking001 00 06 05 04 07 06 05 v4 i2 v3 2*v2 04 02 i4 s3 04 s5 2*04 07 02
+steammatchmaking002 00 07 06 05 v0 i2 v1 2*v2 04 02 i4 s3 04 s5 v4 04 07 02 v6
+steammatchmaking003 00 07 06 05 v0 v2 v3 v0 i2 v1 2*v2 04 02 i4 s3 04 s5 v4 04 07 02 v6 05 03 02 v3 00
+steammatchmaking004 00 07 06 05 v0 v2 v3 v0 i2 v1 2*v2 04 02 i4 s3 04 s5 v4 04 07 02 v6 05 03 02 00
+steammatchmaking005 00 07 06 05 v0 v2 v3 v0 v2 i2 v1 2*v2 04 02 i4 s3 04 s5 v4 04 07 02 v6 05 03 02 00 03 i3 f2
+steammatchmaking006 00 07 06 05 00 v2 v3 2*v2 01 02 v2 04 02 v4 s3 04 s5 v4 04 07 02 v6 05 03 02 03 v3
+steammatchmaking007 00 07 06 05 00 2*v3 v2 v1 v2 2*02 v2 04 02 v4 s3 04 02 07 03 s5 v4 04 07 02 v6 05 03 02 2*03 v3 04
+steammatchmaking008 00 07 06 05 00 2*v3 v2 3*v1 v2 2*02 v2 04 02 v4 s3 04 02 07 03 s5 v4 04 07 02 v6 05 03 02 2*03 v3 04
+steammatchmaking009 00 07 06 05 00 2*v3 v2 3*v1 v2 i2 2*02 v2 04 02 i4 s3 04 02 07 03 s5 v4 04 07 02 v6 05 03 02 2*03 i3 2*04
+steammatchmakingservers001 v4 v2 4*v4 02 2*v1 2*01 v2 3*03 v1
+steammatchmakingservers002 04 02 4*04 v1 02 2*v1 2*01 v2 3*03 v1
+steammatchmakingservers003 04 02 4*04 v1 02 2*v1 2*01 v2 4*03 v1
+steammusic001 3*00 4*v0 v1 f0
+steammusicremote001 01 2*00 2*01 02 10*01 00 3*01 02 3*00 03 01 3*00 03 01 00
+steamnetworking001 03 04 03 2*02 04 02 04 03 2*05 03
+steamnetworking002 04 05 03 2*02 04 02 04 03 2*05 03 2*01
+steamnetworking003 05 01 04 2*02 03 04 05 03 2*02 04 02 04 03 2*05 03 2*01
+steamnetworking004 06 02 05 2*02 03 04 05 03 2*02 04 02 04 03 2*05 03 2*01
+steamnetworking005 06 02 05 2*02 2*03 01 04 05 03 2*02 04 02 04 03 2*05 03 2*01
+steamnetworking006 06 02 05 2*02 2*03 01 08 05 07 2*02 04 02 04 03 2*05 03 2*01
+steamnetworkingfakeudpport001 v0 04 02 v1
+steamnetworkingmessages002 05 03 2*01 02 03
+steamnetworkingsockets001 2*03 02 01 04 02 03 01 v2 03 04 01 2*03 2*02 4*03 04 03 2*00 2*01 03 01 02 s1 03 02 s1 02 03 v1
+steamnetworkingsockets002 3*01 02 01 04 01 03 01 v2 03 04 01 2*03 2*02 03 02 05 01 2*03 02 2*00 2*01
+steamnetworkingsockets003 3*01 02 01 04 01 03 01 v2 03 04 01 2*03 2*02 03 02 05 01 00 01 4*03 02 2*00 2*01 03
+steamnetworkingsockets004 3*01 02 01 04 01 03 01 v2 03 04 01 2*03 2*02 03 02 05 01 00 01 4*03 02 2*00 2*01 03
+steamnetworkingsockets006 3*03 04 01 04 01 03 01 v2 03 05 v3 01 2*03 2*02 03 02 05 01 00 01 2*03 04 2*00 01 2*03 04 3*03
+steamnetworkingsockets008 3*03 04 01 04 01 03 01 v2 03 05 v3 01 03 2*02 03 02 05 01 00 01 00 01 02 3*03 04 2*00 01 2*03 04 3*03
+steamnetworkingsockets009 3*03 04 01 04 01 03 01 v2 03 05 v3 01 03 2*02 03 02 05 01 00 01 00 01 02 3*03 04 2*00 01 2*03 05 3*03 v0
+steamnetworkingsockets010 3*03 04 01 04 01 03 01 v2 03 05 v3 01 03 2*02 03 02 05 01 00 01 00 01 02 3*03 04 2*00 01 2*03 05 3*03 v1 v0 01 v2 03 02 01
+steamnetworkingsockets011 3*03 04 01 04 01 03 01 v2 03 05 v3 01 03 2*02 03 02 05 01 00 01 00 01 02 3*03 04 2*00 01 2*03 05 3*03 v1 v0 01 v2 03 02 01
+steamnetworkingsockets012 3*03 04 01 04 01 03 01 v2 03 05 v3 01 03 02 04 03 02 05 04 01 00 01 00 01 02 3*03 04 2*00 01 2*03 05 3*03 v1 v0 01 v2 03 02 01
+steamnetworkingsockets013 3*03 04 01 04 01 03 01 v2 03 05 v4 01 03 02 04 03 02 05 04 01 00 01 00 01 02 3*03 04 2*00 01 2*03 05 3*03 v1 v0 01 v2 03 02 01
+steamnetworkingsocketsserialized002 2*v5 00 02 v2 00 03 v2
+steamnetworkingsocketsserialized003 2*v5 00 03 v2 00 03 v2
+steamnetworkingsocketsserialized004 2*v5 00 03 v2 00 03 v2 03 01
+steamnetworkingsocketsserialized005 2*v5 00 03 v2 00 03 v2 03 2*01
+steamnetworkingutils001 f1 02 01 v3 02 01 00 02 01 00 02 00 v2 05 06 05 00 v4 02 v3 02
+steamnetworkingutils002 01 f1 02 01 v3 02 01 02 01 00 02 00 v2 05 06 05 00 v4 02 v3 02
+steamnetworkingutils003 2*01 f1 02 01 v3 02 01 02 01 00 02 00 v2 05 06 05 00 v4 02 v3 02
+steamnetworkingutils004 2*01 f1 02 01 v3 02 01 02 01 00 02 00 v2 01 02 05 06 s3 02 v4 02 01 v3 02
+steamparentalsettings001 2*00 4*01
+steamparties002 00 01 06 02 01 02 04 2*v4 03 02 07
+steamremoteplay001 00 01 i2 s1 01 03 02
+steamremoteplay002 00 01 i2 s1 01 03 01 02
+steamremoteplay003 00 01 i2 s1 01 03 00 02 00 v0 02 v2 v3 06 v2
+steamremoteplay004 00 2*01 i2 4*01 s1 01 03 00 02 00 v0 02 v2 v3 06 v2
+steamremotestorage001 FileWrite:0:12 GetFileSize:0:4 FileRead:0:12 FileExists:0:4 FileDelete:0:4 GetFileCount:0:0 GetFileNameAndSize:s:8 GetQuota:0:8
+steamremotestorage002 FileWrite:0:12 GetFileSize:0:4 FileRead:0:12 FileExists:0:4 GetFileCount:0:0 GetFileNameAndSize:s:8 GetQuota:0:8
+steamremotestorage003 FileWrite:0:12 FileRead:0:12 FileForget:0:4 FileDelete:0:4 01 FileExists:0:4 FilePersisted:0:4 GetFileSize:0:4 GetFileTimestamp:0:4 GetFileCount:0:0 GetFileNameAndSize:s:8 GetQuota:0:8 2*00 v1 02 06 04 00 01
+steamremotestorage004 FileWrite:0:12 FileRead:0:12 FileForget:0:4 FileDelete:0:4 01 02 FileExists:0:4 FilePersisted:0:4 GetFileSize:0:4 GetFileTimestamp:0:4 01 GetFileCount:0:0 GetFileNameAndSize:s:8 GetQuota:0:8 2*00 v1 02 06 04 00 01
+steamremotestorage005 FileWrite:0:12 FileRead:0:12 FileForget:0:4 FileDelete:0:4 01 02 FileExists:0:4 FilePersisted:0:4 GetFileSize:0:4 GetFileTimestamp:0:4 01 GetFileCount:0:0 GetFileNameAndSize:s:8 GetQuota:0:8 2*00 v1 02 06 04 00 01 07 06 010 2*02 01 02 01 02
+steamremotestorage006 FileWrite:0:12 FileRead:0:12 FileForget:0:4 FileDelete:0:4 01 02 FileExists:0:4 FilePersisted:0:4 GetFileSize:0:4 GetFileTimestamp:0:4 01 GetFileCount:0:0 GetFileNameAndSize:s:8 GetQuota:0:8 2*00 v1 02 04 06 04 00 01 08 02 6*03 3*02 01 02 01 02 03 02 03 02 05 07 03 02 06
+steamremotestorage007 FileWrite:0:12 FileRead:0:12 FileForget:0:4 FileDelete:0:4 01 02 FileExists:0:4 FilePersisted:0:4 GetFileSize:0:4 GetFileTimestamp:0:4 01 GetFileCount:0:0 GetFileNameAndSize:s:8 GetQuota:0:8 2*00 v1 02 04 06 04 00 01 08 02 6*03 3*02 01 02 01 02 03 02 03 02 05 09 03 02 06
+steamremotestorage008 FileWrite:0:12 FileRead:0:12 FileForget:0:4 FileDelete:0:4 01 02 FileWriteStreamOpen:0:4 FileWriteStreamWriteChunk:0:16 FileWriteStreamClose:0:8 FileWriteStreamCancel:0:8 FileExists:0:4 FilePersisted:0:4 GetFileSize:0:4 GetFileTimestamp:0:4 01 GetFileCount:0:0 GetFileNameAndSize:s:8 GetQuota:0:8 2*00 v1 02 04 06 04 00 01 08 02 6*03 3*02 01 02 01 02 03 02 03 02 05 09 03 02 06
+steamremotestorage009 FileWrite:0:12 FileRead:0:12 FileForget:0:4 FileDelete:0:4 01 02 FileWriteStreamOpen:0:4 FileWriteStreamWriteChunk:0:16 FileWriteStreamClose:0:8 FileWriteStreamCancel:0:8 FileExists:0:4 FilePersisted:0:4 GetFileSize:0:4 GetFileTimestamp:0:4 01 GetFileCount:0:0 GetFileNameAndSize:s:8 GetQuota:0:8 2*00 v1 02 04 06 05 00 01 08 02 6*03 3*02 01 02 01 02 03 02 03 02 05 09 03 02 06
+steamremotestorage010 FileWrite:0:12 FileRead:0:12 FileForget:0:4 FileDelete:0:4 01 02 FileWriteStreamOpen:0:4 FileWriteStreamWriteChunk:0:16 FileWriteStreamClose:0:8 FileWriteStreamCancel:0:8 FileExists:0:4 FilePersisted:0:4 GetFileSize:0:4 GetFileTimestamp:0:4 01 GetFileCount:0:0 GetFileNameAndSize:s:8 GetQuota:0:8 2*00 v1 03 04 06 05 00 01 08 02 6*03 3*02 01 02 01 02 03 02 03 02 05 09 03 02 06 04
+steamremotestorage011 FileWrite:0:12 FileRead:0:12 FileForget:0:4 FileDelete:0:4 01 02 FileWriteStreamOpen:0:4 FileWriteStreamWriteChunk:0:16 FileWriteStreamClose:0:8 FileWriteStreamCancel:0:8 FileExists:0:4 FilePersisted:0:4 GetFileSize:0:4 GetFileTimestamp:0:4 01 GetFileCount:0:0 GetFileNameAndSize:s:8 GetQuota:0:8 2*00 v1 03 04 06 05 00 01 08 02 6*03 02 03 02 01 02 01 02 03 02 03 02 05 09 03 02 06 04
+steamremotestorage012 FileWrite:0:12 FileRead:0:12 FileForget:0:4 FileDelete:0:4 01 02 FileWriteStreamOpen:0:4 FileWriteStreamWriteChunk:0:16 FileWriteStreamClose:0:8 FileWriteStreamCancel:0:8 FileExists:0:4 FilePersisted:0:4 GetFileSize:0:4 GetFileTimestamp:0:4 01 GetFileCount:0:0 GetFileNameAndSize:s:8 GetQuota:0:8 2*00 v1 03 04 2*06 00 01 08 02 6*03 02 03 02 01 02 01 02 03 02 03 02 05 09 03 02 06 04
+steamremotestorage013 FileWrite:0:12 FileRead:0:12 FileWriteAsync:0:12 FileReadAsync:0:12 FileReadAsyncComplete:0:16 FileForget:0:4 FileDelete:0:4 01 02 FileWriteStreamOpen:0:4 FileWriteStreamWriteChunk:0:16 FileWriteStreamClose:0:8 FileWriteStreamCancel:0:8 FileExists:0:4 FilePersisted:0:4 GetFileSize:0:4 GetFileTimestamp:0:4 01 GetFileCount:0:0 GetFileNameAndSize:s:8 GetQuota:0:8 2*00 v1 03 04 2*06 00 01 08 02 6*03 02 03 02 01 02 01 02 03 02 03 02 05 09 03 02 06 04
+steamremotestorage014 FileWrite:0:12 FileRead:0:12 FileWriteAsync:0:12 FileReadAsync:0:12 FileReadAsyncComplete:0:16 FileForget:0:4 FileDelete:0:4 01 02 FileWriteStreamOpen:0:4 FileWriteStreamWriteChunk:0:16 FileWriteStreamClose:0:8 FileWriteStreamCancel:0:8 FileExists:0:4 FilePersisted:0:4 GetFileSize:0:4 GetFileTimestamp:0:4 01 GetFileCount:0:0 GetFileNameAndSize:s:8 GetQuota:0:8 2*00 v1 03 04 2*06 00 01 08 02 6*03 02 03 02 01 02 01 02 03 02 03 02 05 09 03 02 06 04
+steamremotestorage015 FileWrite:0:12 FileRead:0:12 FileWriteAsync:0:12 FileReadAsync:0:12 FileReadAsyncComplete:0:16 FileForget:0:4 FileDelete:0:4 01 02 FileWriteStreamOpen:0:4 FileWriteStreamWriteChunk:0:16 FileWriteStreamClose:0:8 FileWriteStreamCancel:0:8 FileExists:0:4 FilePersisted:0:4 GetFileSize:0:4 GetFileTimestamp:0:4 01 GetFileCount:0:0 GetFileNameAndSize:s:8 GetQuota:0:8 2*00 v1 03 04 2*06 00 01 08 02 6*03 02 03 02 01 02 01 02 03 02 03 02 05 09 03 02 06 04 00 s3
+steamremotestorage016 FileWrite:0:12 FileRead:0:12 FileWriteAsync:0:12 FileReadAsync:0:12 FileReadAsyncComplete:0:16 FileForget:0:4 FileDelete:0:4 01 02 FileWriteStreamOpen:0:4 FileWriteStreamWriteChunk:0:16 FileWriteStreamClose:0:8 FileWriteStreamCancel:0:8 FileExists:0:4 FilePersisted:0:4 GetFileSize:0:4 GetFileTimestamp:0:4 01 GetFileCount:0:0 GetFileNameAndSize:s:8 GetQuota:0:8 2*00 v1 03 04 2*06 00 01 08 02 6*03 02 03 02 01 02 01 02 03 02 03 02 05 09 03 02 06 04 00 s3 2*00
+steamscreenshots001 2*04 v0 v1 02 03
+steamscreenshots002 2*04 v0 v1 02 2*03
+steamscreenshots003 2*04 v0 v1 02 2*03 00 03
+steamtimeline001 v2 v1 v7 v1
+steamtimeline002 v2 2*v1 07 2*00 v0 v2 3*v0 02 3*v0 v1 01 v4 v1 v2
+steamtimeline003 v2 2*v1 07 2*00 v0 v2 3*v0 02 2*v0 v1 01 v4 v3 v1 v2
+steamtimeline004 v2 2*v1 06 07 06 v7 v3 v2 02 2*v0 v1 01 v4 v3 v1 v2
+steamtv001 01 v2 v1 v5 v0 04 v1
+steamugc001 07 05 02 04 02 8*03 02
+steamugc002 07 05 02 04 02 10*03 02 8*03 04 2*02 00 02 05 06
+steamugc003 07 05 02 04 02 10*03 02 8*03 04 2*02 00 02 2*06
+steamugc004 07 05 02 04 02 10*03 02 8*03 04 2*02 00 2*02 06 04 03
+steamugc005 07 05 2*02 04 4*05 03 07 02 13*03 02 9*03 04 2*03 2*02 00 2*02 06 04 03
+steamugc006 07 05 2*02 04 4*05 03 07 02 14*03 02 10*03 04 03 02 2*03 2*02 00 2*02 06 04 03
+steamugc007 07 05 2*02 04 4*05 03 07 03 08 02 14*03 04 03 02 10*03 04 03 04 03 02 2*03 2*02 00 2*02 06 04 03 02 v1
+steamugc008 07 05 2*02 04 4*05 03 09 03 08 02 14*03 04 03 02 10*03 2*04 03 2*04 2*03 04 03 02 2*03 2*02 00 2*02 06 04 03 02 v1 2*02 00
+steamugc009 07 05 2*02 04 4*05 03 09 03 08 02 15*03 04 03 02 10*03 2*04 03 2*04 2*03 04 03 02 2*03 2*02 00 2*02 06 04 03 02 v1 2*02 00
+steamugc010 07 05 2*02 04 4*05 03 09 03 08 02 16*03 04 03 02 10*03 2*04 03 2*04 2*03 04 03 02 2*03 2*02 00 2*02 06 04 03 02 v1 2*02 00 2*04 2*03 2*02
+steamugc011 07 05 2*02 04 4*05 03 09 03 08 02 16*03 04 03 02 11*03 2*04 03 2*04 2*03 04 03 02 2*03 2*02 00 2*02 06 04 03 02 v1 2*02 00 2*04 2*03 2*02
+steamugc012 07 2*05 2*02 04 4*05 03 09 03 08 02 16*03 04 03 02 11*03 2*04 03 2*04 2*03 04 03 02 2*03 2*02 00 2*02 06 04 03 02 v1 2*02 00 2*04 2*03 2*02
+steamugc013 07 2*05 2*02 04 4*05 03 09 03 06 08 02 16*03 04 03 02 10*03 02 03 2*04 03 2*04 2*03 04 03 02 2*03 2*02 00 2*02 06 04 03 02 v1 2*02 00 2*04 2*03 2*02
+steamugc014 07 2*05 2*02 04 4*05 03 09 03 06 08 02 17*03 04 03 02 10*03 02 03 2*04 03 2*04 2*03 04 03 02 2*03 2*02 00 2*02 06 04 03 02 v1 2*02 00 2*04 2*03 2*02
+steamugc015 07 2*05 2*02 04 03 2*06 4*05 03 09 03 06 08 02 17*03 04 03 02 10*03 02 03 2*04 03 2*04 2*03 04 03 02 2*03 2*02 00 2*02 06 04 03 02 v1 2*02 00 2*04 2*03 2*02 2*00
+steamugc016 07 2*05 2*02 04 03 2*06 4*05 03 09 03 06 08 02 17*03 3*04 03 02 10*03 02 03 2*04 03 2*04 2*03 04 03 02 2*03 2*02 00 2*02 06 04 03 02 v1 2*02 00 2*04 2*03 2*02 2*00
+steamugc017 07 2*05 2*02 04 03 2*06 4*05 03 09 03 06 08 05 02 17*03 3*04 03 02 10*03 02 03 2*04 03 2*04 4*03 04 03 02 2*03 2*02 00 2*02 06 04 03 02 v1 2*02 00 2*04 2*03 2*02 2*00
+steamugc018 07 2*05 2*02 04 03 2*06 4*05 03 09 03 06 08 05 02 17*03 3*04 03 02 6*03 04 3*03 02 03 2*04 03 2*04 4*03 04 03 02 2*03 2*02 00 2*02 06 04 03 02 v1 2*02 00 2*04 2*03 2*02 2*00 02
+steamugc019 07 2*05 2*02 04 03 2*06 4*05 03 09 03 06 08 05 02 18*03 3*04 03 02 6*03 04 3*03 02 03 2*04 03 2*04 4*03 04 03 02 2*03 2*02 00 2*02 06 04 03 02 v1 2*02 00 2*04 2*03 2*02 2*00 02
+steamugc020 07 2*05 2*02 04 03 2*06 4*05 03 09 03 06 08 03 07 05 02 18*03 3*04 03 02 6*03 04 3*03 02 03 2*04 03 2*04 3*03 04 03 04 03 02 2*03 2*02 00 2*02 06 04 03 02 v1 2*02 00 2*04 2*03 2*02 2*00 02
+steamugc021 07 2*05 2*02 04 03 2*06 4*05 03 09 03 06 08 03 07 05 02 18*03 3*04 03 02 6*03 04 3*03 02 03 2*04 03 2*04 3*03 04 03 04 03 02 2*03 2*02 01 03 02 06 04 03 02 v1 2*02 00 2*04 2*03 2*02 2*00 02 03 2*02 00 02
+steamunifiedmessages001 05 04 05 02 03
+steamuser001 v2 01 v1 v0 BLoggedOn:0:0 BConnected:0:0 06 2*01 v1 2*01 03 04 01 v1 v3 2*v0 v3 v1 v0 00 2*v1 2*v0 00
+steamuser002 v2 01 v1 v0 BLoggedOn:0:0 00 BConnected:0:0 06 2*01 v1 2*01 03 010 01 v1 v3 2*v0 v3 v1 v0 00 3*v1 2*v0 00
+steamuser004 GetHSteamUser:0:0 v2 v0 BLoggedOn:0:0 00 BConnected:0:0 GetSteamID:i:4 2*01 v1 01 v1 v3 2*v2 01 02 03 04 2*03 08 v2 v0 00 v1
+steamuser005 GetHSteamUser:0:0 v2 v0 BLoggedOn:0:0 00 BConnected:0:0 GetSteamID:i:4 2*01 v1 2*v2 01 03 04 2*03 09 v2 v0 00 v1 2*04 2*01 3*00 09 07 2*03 v1 01 v4 3*v1
+steamuser006 GetHSteamUser:0:0 v2 v0 BLoggedOn:0:0 GetSteamID:i:4 03 04 2*03 09 v2 v4
+steamuser007 GetHSteamUser:0:0 v2 v0 BLoggedOn:0:0 GetSteamID:i:4 03 04 2*03 011 v2 v4 v0
+steamuser008 GetHSteamUser:0:0 BLoggedOn:0:0 GetSteamID:i:4 011 v2 v4 v0
+steamuser009 GetHSteamUser:0:0 BLoggedOn:0:0 GetSteamID:i:4 09 v2 v4 v0
+steamuser010 GetHSteamUser:0:0 BLoggedOn:0:0 GetSteamID:i:4 07 v2 v4
+steamuser011 GetHSteamUser:0:0 BLoggedOn:0:0 GetSteamID:i:4 07 v2 v4 02 2*v0 03 05
+steamuser012 GetHSteamUser:0:0 BLoggedOn:0:0 GetSteamID:i:4 07 v2 v4 02 2*v0 03 05 03 BeginAuthSession:0:16 v2 v1 UserHasLicenseForApp:0:12
+steamuser013 GetHSteamUser:0:0 BLoggedOn:0:0 GetSteamID:i:4 07 v2 v4 02 2*v0 02 08 05 03 BeginAuthSession:0:16 v2 v1 UserHasLicenseForApp:0:12
+steamuser014 GetHSteamUser:0:0 BLoggedOn:0:0 GetSteamID:i:4 07 v2 v4 02 2*v0 02 08 05 03 BeginAuthSession:0:16 v2 v1 UserHasLicenseForApp:0:12 00 v4 02 03
+steamuser015 GetHSteamUser:0:0 BLoggedOn:0:0 GetSteamID:i:4 07 v2 v4 02 2*v0 02 08 06 00 03 BeginAuthSession:0:16 v2 v1 UserHasLicenseForApp:0:12 00 v4 02 03
+steamuser016 GetHSteamUser:0:0 BLoggedOn:0:0 GetSteamID:i:4 07 v2 v4 02 2*v0 03 09 06 00 03 BeginAuthSession:0:16 v2 v1 UserHasLicenseForApp:0:12 00 v4 02 03
+steamuser017 GetHSteamUser:0:0 BLoggedOn:0:0 GetSteamID:i:4 07 v2 v4 02 2*v0 03 09 06 00 03 BeginAuthSession:0:16 v2 v1 UserHasLicenseForApp:0:12 00 v4 02 03 02 00
+steamuser018 GetHSteamUser:0:0 BLoggedOn:0:0 GetSteamID:i:4 07 v2 v4 02 2*v0 03 09 06 00 03 BeginAuthSession:0:16 v2 v1 UserHasLicenseForApp:0:12 00 v4 02 03 02 00 01
+steamuser019 GetHSteamUser:0:0 BLoggedOn:0:0 GetSteamID:i:4 07 v2 v4 02 2*v0 03 09 06 00 03 BeginAuthSession:0:16 v2 v1 UserHasLicenseForApp:0:12 00 v4 02 03 02 00 01 4*00
+steamuser020 GetHSteamUser:0:0 BLoggedOn:0:0 GetSteamID:i:4 07 v2 v4 02 2*v0 03 09 06 00 03 BeginAuthSession:0:16 v2 v1 UserHasLicenseForApp:0:12 00 v4 02 03 02 00 01 6*00
+steamuser021 GetHSteamUser:0:0 BLoggedOn:0:0 GetSteamID:i:4 07 v2 v4 02 2*v0 03 09 06 00 03 BeginAuthSession:0:16 v2 v1 UserHasLicenseForApp:0:12 00 v4 02 03 02 00 01 6*00 01
+steamuser022 GetHSteamUser:0:0 BLoggedOn:0:0 GetSteamID:i:4 07 v2 v4 02 2*v0 03 09 06 00 04 BeginAuthSession:0:16 v2 v1 UserHasLicenseForApp:0:12 00 v4 02 03 02 00 01 6*00 01
+steamuser023 GetHSteamUser:0:0 BLoggedOn:0:0 GetSteamID:i:4 07 v2 v4 02 2*v0 03 09 06 00 04 01 BeginAuthSession:0:16 v2 v1 UserHasLicenseForApp:0:12 00 v4 02 03 02 00 01 6*00 01
+steamuseritems001 2*v0 2*07 05 v3 v2
+steamuseritems002 2*v0 2*08 05 v3 v2 02 04
+steamuseritems003 2*00 2*08 05 03 2*02 04
+steamuseritems004 2*00 2*08 05 03 2*02 04 02
+steamuserstats001 02 s3 03 GetNumAchievements:0:8 GetAchievementName:s:12 02 s3 RequestCurrentStats:0:8 GetStat/float:0:16 GetStat/int:0:16 SetStat/float:0:16 SetStat/int:0:16 UpdateAvgRateStat:0:24 GetAchievement:0:16 04 SetAchievement:0:12 03 StoreStats:0:8 ClearAchievement:0:12 2*03 GetAchievementDisplayAttribute:s:16
+steamuserstats002 02 s3 03 GetNumAchievements:0:8 GetAchievementName:s:12 RequestCurrentStats:0:8 GetStat/float:0:16 GetStat/int:0:16 SetStat/float:0:16 SetStat/int:0:16 UpdateAvgRateStat:0:24 GetAchievement:0:16 SetAchievement:0:12 ClearAchievement:0:12 StoreStats:0:8 03 GetAchievementDisplayAttribute:s:16 IndicateAchievementProgress:0:20
+steamuserstats003 RequestCurrentStats:0:0 GetStat/float:0:8 GetStat/int:0:8 SetStat/float:0:8 SetStat/int:0:8 UpdateAvgRateStat:0:16 GetAchievement:0:8 SetAchievement:0:4 ClearAchievement:0:4 StoreStats:0:0 01 GetAchievementDisplayAttribute:s:8 IndicateAchievementProgress:0:12
+steamuserstats004 RequestCurrentStats:0:0 GetStat/float:0:8 GetStat/int:0:8 SetStat/float:0:8 SetStat/int:0:8 UpdateAvgRateStat:0:16 GetAchievement:0:8 SetAchievement:0:4 ClearAchievement:0:4 StoreStats:0:0 01 GetAchievementDisplayAttribute:s:8 IndicateAchievementProgress:0:12 RequestUserStats:0:8 GetUserStat/float:0:16 GetUserStat/int:0:16 GetUserAchievement:0:16
+steamuserstats005 RequestCurrentStats:0:0 GetStat/float:0:8 GetStat/int:0:8 SetStat/float:0:8 SetStat/int:0:8 UpdateAvgRateStat:0:16 GetAchievement:0:8 SetAchievement:0:4 ClearAchievement:0:4 StoreStats:0:0 01 GetAchievementDisplayAttribute:s:8 IndicateAchievementProgress:0:12 RequestUserStats:0:8 GetUserStat/float:0:16 GetUserStat/int:0:16 GetUserAchievement:0:16 ResetAllStats:0:4 03 01 s2 3*02 05 06 05
+steamuserstats006 RequestCurrentStats:0:0 GetStat/float:0:8 GetStat/int:0:8 SetStat/float:0:8 SetStat/int:0:8 UpdateAvgRateStat:0:16 GetAchievement:0:8 SetAchievement:0:4 ClearAchievement:0:4 StoreStats:0:0 01 GetAchievementDisplayAttribute:s:8 IndicateAchievementProgress:0:12 RequestUserStats:0:8 GetUserStat/float:0:16 GetUserStat/int:0:16 GetUserAchievement:0:16 ResetAllStats:0:4 03 01 s2 3*02 05 2*06 00
+steamuserstats007 RequestCurrentStats:0:0 GetStat/float:0:8 GetStat/int:0:8 SetStat/float:0:8 SetStat/int:0:8 UpdateAvgRateStat:0:16 GetAchievement:0:8 SetAchievement:0:4 ClearAchievement:0:4 GetAchievementAndUnlockTime:0:12 StoreStats:0:0 01 GetAchievementDisplayAttribute:s:8 IndicateAchievementProgress:0:12 RequestUserStats:0:8 GetUserStat/float:0:16 GetUserStat/int:0:16 GetUserAchievement:0:16 GetUserAchievementAndUnlockTime:0:20 ResetAllStats:0:4 03 01 s2 3*02 05 2*06 00
+steamuserstats008 RequestCurrentStats:0:0 GetStat/float:0:8 GetStat/int:0:8 SetStat/float:0:8 SetStat/int:0:8 UpdateAvgRateStat:0:16 GetAchievement:0:8 SetAchievement:0:4 ClearAchievement:0:4 GetAchievementAndUnlockTime:0:12 StoreStats:0:0 01 GetAchievementDisplayAttribute:s:8 IndicateAchievementProgress:0:12 RequestUserStats:0:8 GetUserStat/float:0:16 GetUserStat/int:0:16 GetUserAchievement:0:16 GetUserAchievementAndUnlockTime:0:20 ResetAllStats:0:4 03 01 s2 3*02 05 2*06 04 00
+steamuserstats009 RequestCurrentStats:0:0 GetStat/float:0:8 GetStat/int:0:8 SetStat/float:0:8 SetStat/int:0:8 UpdateAvgRateStat:0:16 GetAchievement:0:8 SetAchievement:0:4 ClearAchievement:0:4 GetAchievementAndUnlockTime:0:12 StoreStats:0:0 01 GetAchievementDisplayAttribute:s:8 IndicateAchievementProgress:0:12 RequestUserStats:0:8 GetUserStat/float:0:16 GetUserStat/int:0:16 GetUserAchievement:0:16 GetUserAchievementAndUnlockTime:0:20 ResetAllStats:0:4 03 01 s2 3*02 05 04 2*06 04 00
+steamuserstats010 RequestCurrentStats:0:0 GetStat/float:0:8 GetStat/int:0:8 SetStat/float:0:8 SetStat/int:0:8 UpdateAvgRateStat:0:16 GetAchievement:0:8 SetAchievement:0:4 ClearAchievement:0:4 GetAchievementAndUnlockTime:0:12 StoreStats:0:0 01 GetAchievementDisplayAttribute:s:8 IndicateAchievementProgress:0:12 RequestUserStats:0:8 GetUserStat/float:0:16 GetUserStat/int:0:16 GetUserAchievement:0:16 GetUserAchievementAndUnlockTime:0:20 ResetAllStats:0:4 03 01 s2 3*02 05 04 2*06 04 2*00 04 05 02 01 2*02 2*03
+steamuserstats011 RequestCurrentStats:0:0 GetStat/float:0:8 GetStat/int:0:8 SetStat/float:0:8 SetStat/int:0:8 UpdateAvgRateStat:0:16 GetAchievement:0:8 SetAchievement:0:4 ClearAchievement:0:4 GetAchievementAndUnlockTime:0:12 StoreStats:0:0 01 GetAchievementDisplayAttribute:s:8 IndicateAchievementProgress:0:12 GetNumAchievements:0:0 GetAchievementName:s:4 RequestUserStats:0:8 GetUserStat/float:0:16 GetUserStat/int:0:16 GetUserAchievement:0:16 GetUserAchievementAndUnlockTime:0:20 ResetAllStats:0:4 03 01 s2 3*02 05 04 2*06 04 2*00 04 05 02 01 2*02 2*03
+steamuserstats012 RequestCurrentStats:0:0 GetStat/float:0:8 GetStat/int:0:8 SetStat/float:0:8 SetStat/int:0:8 UpdateAvgRateStat:0:16 GetAchievement:0:8 SetAchievement:0:4 ClearAchievement:0:4 GetAchievementAndUnlockTime:0:12 StoreStats:0:0 01 GetAchievementDisplayAttribute:s:8 IndicateAchievementProgress:0:12 GetNumAchievements:0:0 GetAchievementName:s:4 RequestUserStats:0:8 GetUserStat/float:0:16 GetUserStat/int:0:16 GetUserAchievement:0:16 GetUserAchievementAndUnlockTime:0:20 ResetAllStats:0:4 03 01 s2 3*02 05 04 2*06 04 2*00 04 05 02 01 2*02 4*03
+steamuserstats013 GetStat/float:0:8 GetStat/int:0:8 SetStat/float:0:8 SetStat/int:0:8 UpdateAvgRateStat:0:16 GetAchievement:0:8 SetAchievement:0:4 ClearAchievement:0:4 GetAchievementAndUnlockTime:0:12 StoreStats:0:0 01 GetAchievementDisplayAttribute:s:8 IndicateAchievementProgress:0:12 GetNumAchievements:0:0 GetAchievementName:s:4 RequestUserStats:0:8 GetUserStat/float:0:16 GetUserStat/int:0:16 GetUserAchievement:0:16 GetUserAchievementAndUnlockTime:0:20 ResetAllStats:0:4 03 01 s2 3*02 05 04 2*06 04 2*00 04 05 02 01 2*02 4*03
+steamutils001 2*00 GetConnectedUniverse:0:0 GetServerRealTime:0:0 GetIPCountry:s:0 2*03
+steamutils002 2*00 GetConnectedUniverse:0:0 GetServerRealTime:0:0 GetIPCountry:s:0 2*03 02 GetCurrentBatteryPower:0:0 GetAppID:0:0 v1 IsAPICallCompleted:0:12 GetAPICallFailureReason:0:8 GetAPICallResult:0:24
+steamutils003 2*00 GetConnectedUniverse:0:0 GetServerRealTime:0:0 GetIPCountry:s:0 2*03 02 GetCurrentBatteryPower:0:0 GetAppID:0:0 v1 IsAPICallCompleted:0:12 GetAPICallFailureReason:0:8 GetAPICallResult:0:24 v0 00 v1 00
+steamutils004 2*00 GetConnectedUniverse:0:0 GetServerRealTime:0:0 GetIPCountry:s:0 2*03 02 GetCurrentBatteryPower:0:0 GetAppID:0:0 v1 IsAPICallCompleted:0:12 GetAPICallFailureReason:0:8 GetAPICallResult:0:24 v0 00 v1 00
+steamutils005 2*00 GetConnectedUniverse:0:0 GetServerRealTime:0:0 GetIPCountry:s:0 2*03 02 GetCurrentBatteryPower:0:0 GetAppID:0:0 v1 IsAPICallCompleted:0:12 GetAPICallFailureReason:0:8 GetAPICallResult:0:24 v0 00 v1 2*00 01 04 00 02
+steamutils006 2*00 GetConnectedUniverse:0:0 GetServerRealTime:0:0 GetIPCountry:s:0 2*03 02 GetCurrentBatteryPower:0:0 GetAppID:0:0 v1 IsAPICallCompleted:0:12 GetAPICallFailureReason:0:8 GetAPICallResult:0:24 v0 00 v1 2*00 01 04 00 02 GetSteamUILanguage:s:0 00
+steamutils007 2*00 GetConnectedUniverse:0:0 GetServerRealTime:0:0 GetIPCountry:s:0 2*03 02 GetCurrentBatteryPower:0:0 GetAppID:0:0 v1 IsAPICallCompleted:0:12 GetAPICallFailureReason:0:8 GetAPICallResult:0:24 v0 00 v1 2*00 01 05 00 02 GetSteamUILanguage:s:0 00 v2
+steamutils008 2*00 GetConnectedUniverse:0:0 GetServerRealTime:0:0 GetIPCountry:s:0 2*03 02 GetCurrentBatteryPower:0:0 GetAppID:0:0 v1 IsAPICallCompleted:0:12 GetAPICallFailureReason:0:8 GetAPICallResult:0:24 v0 00 v1 2*00 01 05 00 02 GetSteamUILanguage:s:0 00 v2 00 v0
+steamutils009 2*00 GetConnectedUniverse:0:0 GetServerRealTime:0:0 GetIPCountry:s:0 2*03 02 GetCurrentBatteryPower:0:0 GetAppID:0:0 v1 IsAPICallCompleted:0:12 GetAPICallFailureReason:0:8 GetAPICallResult:0:24 v0 00 v1 2*00 01 05 00 02 GetSteamUILanguage:s:0 00 v2 00 v0 00 v1 2*00 04 01
+steamutils010 2*00 GetConnectedUniverse:0:0 GetServerRealTime:0:0 GetIPCountry:s:0 2*03 02 GetCurrentBatteryPower:0:0 GetAppID:0:0 v1 IsAPICallCompleted:0:12 GetAPICallFailureReason:0:8 GetAPICallResult:0:24 v0 00 v1 2*00 01 05 00 02 GetSteamUILanguage:s:0 00 v2 00 v0 00 v1 00 01 06 01 00 05 v1 2*00
+steamutils011 2*00 GetConnectedUniverse:0:0 GetServerRealTime:0:0 GetIPCountry:s:0 2*03 GetCurrentBatteryPower:0:0 GetAppID:0:0 v1 IsAPICallCompleted:0:12 GetAPICallFailureReason:0:8 GetAPICallResult:0:24 v0 00 v1 2*00 01 05 00 02 GetSteamUILanguage:s:0 00 v2 00 v0 00 v1 00 01 06 01 05 v1 5*00
+steamvideo001 v1 01
+steamvideo002 v1 01 v1 03
+steamvideo007 v1 01 v1 03

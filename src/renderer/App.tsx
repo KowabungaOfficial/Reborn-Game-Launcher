@@ -2,7 +2,7 @@ import { padMoved, setFront, setPads, setRules, setSwitching, typeInto, useGamep
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { setColors } from './colors'
 import type { AppState, ConflictInfo, Toast } from '../shared/types'
-import { ago, api, bytes, UiContext, useBrowse, when, type Route, type Ui } from './lib'
+import { ago, api, bytes, UiContext, useBrowse, useUi, when, type Route, type Ui } from './lib'
 import { Bar } from './parts/bar'
 import { Dialog } from './parts/bits'
 import { AddOne, FolderScan, PickExe } from './parts/adding'
@@ -38,6 +38,7 @@ export function App() {
   const [helperFor, setHelperFor] = useState<{ id: string; name: string }>()
   const [emuFor, setEmuFor] = useState<{ id: string; system: string; names: string[] }>()
   const [getting, setGetting] = useState<string>()
+  const [heard, setHeard] = useState<string>()
   const [naming, setNaming] = useState(false)
   const search = useRef<HTMLInputElement>(null)
   const reach = useRef<(id: string) => void>(() => {}), start = useRef<(id: string) => void>(() => {}), where = useRef<(r: Route) => void>(() => {})
@@ -57,7 +58,7 @@ export function App() {
   useEffect(() => setRules({ confirm: s?.settings.padConfirm ?? 'auto', look: look && look !== 'auto' && look !== 'keys' ? look : undefined }), [s?.settings.padConfirm, look])
   useEffect(() => { if (s) return watchInput({ always: s.device.gaming, first: s.device.gaming || !!s.device.handheld }) }, [!!s, s?.device.gaming, s?.device.handheld])
   useEffect(() => setSwitching(s?.platform === 'win32' && s.run?.phase === 'running'), [s?.platform, s?.run?.phase])
-  useEffect(() => { void api.state().then(setS); const a = api.onState((n) => setS((p) => (n.games && n.friends ? { ...n, games: n.games, friends: n.friends } : p && { ...n, games: n.games ?? p.games, friends: n.friends ?? p.friends }))), b = api.onToast(toast), c = api.onAsk((x) => { if (x.installers) setAdding({ what: 'installers' }); if (x.get) reach.current(x.get); if (x.play) start.current(x.play); if (x.chat) where.current({ page: 'chat', friend: x.chat }); if (x.game) where.current({ page: 'game', id: x.game }) }); return () => { a(); b(); c() } }, [toast])
+  useEffect(() => { void api.state().then(setS); const a = api.onState((n) => setS((p) => (n.games && n.friends ? { ...n, games: n.games, friends: n.friends } : p && { ...n, games: n.games ?? p.games, friends: n.friends ?? p.friends }))), b = api.onToast(toast), c = api.onAsk((x) => { if (x.installers) setAdding({ what: 'installers' }); if (x.get) reach.current(x.get); if (x.play) start.current(x.play); if (x.chat) where.current({ page: 'chat', friend: x.chat }); if (x.heard) setHeard(x.heard); if (x.game) where.current({ page: 'game', id: x.game }) }); return () => { a(); b(); c() } }, [toast])
   useEffect(() => {
     if (!s) return
     const mq = matchMedia('(prefers-color-scheme: light)')
@@ -162,7 +163,7 @@ export function App() {
   if (!s || !ui) return null
 
   // Questions wait until nothing else is open and no game is running.
-  const free = !naming && !adding && !getting && !exeFor && !helperFor && !emuFor && !conflict && !s.run
+  const free = !heard && !naming && !adding && !getting && !exeFor && !helperFor && !emuFor && !conflict && !s.run
   const offer = s.mods.find((m) => `${m.gameId} ${m.id}` === s.modAsk)
   return (
     <UiContext value={ui}>
@@ -181,6 +182,7 @@ export function App() {
       {getting && s.games.some((g) => g.id === getting) && <InstallDialog g={s.games.find((g) => g.id === getting)!} onClose={() => setGetting(undefined)} />}
       {emuFor && <NeedEmulator {...emuFor} onClose={() => setEmuFor(undefined)} onReady={() => { const { id } = emuFor; setEmuFor(undefined); void play(id) }} />}
       {helperFor && <NeedHelper {...helperFor} onClose={() => setHelperFor(undefined)} onReady={() => { const { id } = helperFor; setHelperFor(undefined); void play(id) }} />}
+      {heard && !s.run && <Heard id={heard} onClose={() => setHeard(undefined)} />}
       {exeFor && <PickExe id={exeFor} onClose={() => setExeFor(undefined)} onDone={() => { const id = exeFor; setExeFor(undefined); void play(id) }} />}
       {conflict && <Conflict {...conflict} onClose={() => setConflict(undefined)} shared={s.games.find((g) => g.id === conflict.info.gameId)?.sharedSave} onChoose={(c) => {
         if (conflict.playing) return void play(conflict.info.gameId, c)
@@ -210,6 +212,19 @@ export function App() {
       </div>
     )
   }
+}
+
+/** After a game was heard for the first time: a few of them look for their save somewhere else when Steam seems to be there. */
+function Heard({ id, onClose }: { id: string; onClose(): void }) {
+  const { s, fail } = useUi(), g = s.games.find((x) => x.id === id)
+  if (!g) return null
+  const off = () => { onClose(); void api.medalHear(id, false).catch(fail) }
+  return (
+    <Dialog title={`Was your save there in ${g.title}?`} onClose={onClose} actions={<><button className="ghost" onClick={off}>No, turn it off</button><button className="primary" onClick={onClose}>Yes, all good</button></>}>
+      <p>The launcher answered this game in Steam’s place for the first time, so what you unlock in it counts here. A few games look for their save in another folder then.</p>
+      <p>If yours was missing, turn it off for this game. Nothing was deleted, and the game finds its save again the next time.</p>
+    </Dialog>
+  )
 }
 
 function Conflict({ info, playing, shared, onChoose, onClose }: { info: ConflictInfo; playing: boolean; shared?: string; onChoose(c: 'local' | 'cloud' | 'skip'): void; onClose(): void }) {

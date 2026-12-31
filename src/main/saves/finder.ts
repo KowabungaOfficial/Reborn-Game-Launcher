@@ -17,6 +17,8 @@ export interface FindOptions {
   others: string[]
   /** What the person said isn't a save. */
   not?: string[]
+  /** The launcher's own folders. */
+  away?: string[]
   /** Places from earlier times that weren't certain enough yet. */
   hints?: Record<string, number>
   /** Linux: other games are in the same prefix, such as all of a store that has its own app. */
@@ -84,7 +86,7 @@ export async function findSaves(o: FindOptions): Promise<Guess[]> {
         if (e.isDirectory()) {
           // Games made with a browser inside keep everything where a browser does.
           if (/^(local storage|indexeddb)$/i.test(e.name) && root.only !== 'game' && segs.some(mine)) { if (await touched(p, since)) hits.push({ file: path.join(p, 'x'), root: root.dir, token: 'browser', score: SURE }); continue }
-          if (skip.some((s) => key(s) === key(p)) || NOISE.test(e.name) || theirs.has(plain(e.name))) continue
+          if ([...skip, ...(o.away ?? [])].some((s) => key(s) === key(p)) || NOISE.test(e.name) || theirs.has(plain(e.name))) continue
           if (!segs.length && root.only !== 'game' && !mine(e.name) && (root.home ? PERSONAL : PROGRAMS).test(e.name)) continue
           await walk(p, [...segs, e.name])
           continue

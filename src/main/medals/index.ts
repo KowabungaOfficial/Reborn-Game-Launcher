@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import type { Game, MedalChoice, MedalSource } from '../../shared/types'
+import type { Game, Hears, MedalChoice, MedalSource } from '../../shared/types'
 import { normTitle } from '../../shared/util'
 import type { Cloud } from '../cloud/types'
 import type { Env } from '../env'
@@ -11,6 +11,7 @@ import type { Trophy } from '../online/types'
 import type { Fetch } from '../saves/manifest'
 import { searchSteam } from '../steamweb'
 import { openChannel, type Channel } from './channel'
+import { readCaught, SteamEars, type EarsHost, type Ended, type Open } from './ears'
 import { readGpd, readList, readPlayStation, readPs3Unlocks, readRex, readRexNames, readStandIn, type Medal, type Unlocks } from './read'
 
 /** Where they lie in the cloud. No game's save folder starts with a line. */
@@ -25,7 +26,8 @@ interface Row { t: string; link?: Link; got?: Record<string, Record<string, Got>
 interface DeviceFile { v: 1; device: { id: string; name: string }; games: Record<string, Row> }
 type Which = Pick<Game, 'source' | 'sourceId' | 'title' | 'emu'>
 
-export interface MedalList { items: Trophy[]; note?: string; page?: string; source: MedalSource }
+export interface MedalList { items: Trophy[]; note?: string; page?: string; source: MedalSource; /** Can the launcher hear what the game tells Steam? */ hears?: Hears }
+type Found = { file: string; kind: 'steam' | 'rex' | 'heard'; app: string }
 export interface MedalHost {
   dir: string
   device: { id: string; name: string }
@@ -42,6 +44,8 @@ export interface MedalHost {
   windows(g: Game): Promise<Env | null>
   emulator(g: Game): { id: string; at: string } | undefined
   retro: { on(): boolean; page(id: number): string; title(id: number): Promise<{ title: string; system?: string } | null>; trophies(id: number): Promise<Trophy[]> }
+  /** For games that ask Steam for their achievements, and have no store. */
+  ears: Omit<EarsHost, 'dir' | 'env'>
   /** Something was unlocked in a running game. */
   unlocked(g: Game, t: Trophy, l: MedalList): void
 }
@@ -63,8 +67,9 @@ export class Medals {
   private queue: Promise<unknown> = Promise.resolve()
   error?: string
   synced?: number
+  readonly ears: SteamEars
 
-  constructor(private h: MedalHost) { this.mine = { v: 1, device: h.device, games: {} } }
+  constructor(private h: MedalHost) { this.mine = { v: 1, device: h.device, games: {} }; this.ears = new SteamEars({ ...h.ears, dir: path.join(h.dir, 'steam'), env: h.env }) }
   private file(id: string) { return path.join(this.h.dir, `${id}.json`) }
   private get lookedFile() { return path.join(this.h.dir, 'lists', 'found.json') }
 
@@ -75,6 +80,7 @@ export class Medals {
       if (j.device.id === this.h.device.id) this.mine = { ...j, device: this.h.device }; else this.others.set(j.device.id, j)
     }
     this.looked = (await readJson(this.lookedFile)) ?? {}
+    await this.ears.init()
   }
   private save() { return writeAtomic(this.file(this.h.device.id), JSON.stringify(this.mine)) }
   private get all() { return [this.mine, ...this.others.values()] }
@@ -122,7 +128,7 @@ export class Medals {
   private async look(g: Game): Promise<string | undefined> {
     const k = hourKey(g), old = this.looked[k], title = g.customTitle || g.title
     if (old && Date.now() - old.at < (old.id ? 90 : 14) * DAY) return old.id || undefined
-    const known = this.h.steam(g)
+    const known = this.h.steam(g) ?? (await this.ears.asks(g))?.app
     let hit = known ? { id: known, title } : undefined
     if (!hit || !(await this.steamList(hit.id)).items.length) {
       const rows = await searchSteam(this.h.fetch, title), exact = rows.filter((x) => normTitle(x.title) === normTitle(title)), near = rows.filter((x) => loose(x.title) === loose(title) && !exact.includes(x))
@@ -140,6 +146,10 @@ export class Medals {
 
   /** The game's achievements with what is unlocked. Null: there are none. */
   async of(g: Game): Promise<MedalList | null> {
+    const l = await this.find(g), state = l?.source.kind === 'steam' ? await this.ears.state(g).catch(() => undefined) : undefined
+    return l && state ? { ...l, hears: state } : l
+  }
+  private async find(g: Game): Promise<MedalList | null> {
     if (g.emu) { const e = await this.emulator(g).catch(() => null); if (e) return e }
     const link = this.link(g)
     if (link?.kind === 'none') return null
@@ -153,8 +163,9 @@ export class Medals {
     if (link?.kind === 'file') return this.show(g, `file:${link.id}`, this.own(g, `file:${link.id}`) ?? [], { kind: 'file', name: link.title ?? 'A list from a file', hand: true, picked: true })
     const app = link?.kind === 'steam' ? link.id : g.emu || !this.h.wanted() ? undefined : await this.look(g)
     if (!app) return null
-    const l = await this.steamList(app)
-    return l.items.length ? this.show(g, `steam:${app}`, l.items, { kind: 'steam', name: link?.title ?? this.looked[hourKey(g)]?.title ?? (g.customTitle || g.title), hand: true, picked: !!link }) : null
+    const l = await this.steamList(app), key = `steam:${app}`, more = [...this.got(g, key)].filter(([id, x]) => x[1] && x[2] === 'game' && !l.items.some((m) => m.id === id)).map(([id]): Medal => ({ id, name: spoken(id) }))
+    // What a game reported counts, also when the list doesn't know it.
+    return l.items.length || more.length ? this.show(g, key, [...l.items, ...more], { kind: 'steam', name: link?.title ?? this.looked[hourKey(g)]?.title ?? (g.customTitle || g.title), hand: true, picked: !!link }) : null
   }
   private show(g: Which, key: string, medals: Medal[], source: MedalSource): MedalList {
     const got = this.got(g, key), auto = [...got.values()].some((x) => x[2] === 'game')
@@ -214,9 +225,9 @@ export class Medals {
   // ------------------------------------------------------------ what games and emulators write down
 
   /** Files with unlocked achievements next to the game, or in the folders that it sees. */
-  private async sources(g: Game): Promise<{ file: string; kind: 'steam' | 'rex'; app: string }[]> {
+  private async sources(g: Game): Promise<Found[]> {
     if (g.emu || !g.installDir) return []
-    const out: { file: string; kind: 'steam' | 'rex'; app: string }[] = [], w = await this.h.windows(g).catch(() => null), native = this.h.env.platform === 'linux' ? this.h.env.xdgData : undefined
+    const heard = this.ears.caught(g), out: Found[] = heard ? [{ ...heard, kind: 'heard' }] : [], w = await this.h.windows(g).catch(() => null), native = this.h.env.platform === 'linux' ? this.h.env.xdgData : undefined
     const apps = new Set<string>(), roots = new Set<string>()
     for (const dir of await within(g.installDir, 3)) {
       const id = async (f: string) => { const n = /^\s*(\d{2,10})\s*$/.exec((await readText(f)) ?? '')?.[1]; if (n && n !== '480') apps.add(n) }
@@ -235,17 +246,17 @@ export class Medals {
     for (const r of roots) for (const a of apps) out.push({ file: path.join(r, a, 'achievements.json'), kind: 'steam', app: a })
     return out
   }
-  private async read(s: { file: string; kind: 'steam' | 'rex' }): Promise<Unlocks> { return s.kind === 'steam' ? readStandIn(await readJson(s.file)) : readRex((await readText(s.file)) ?? '') }
+  private async read(s: Found): Promise<Unlocks> { return s.kind === 'steam' ? readStandIn(await readJson(s.file)) : s.kind === 'heard' ? readCaught((await readText(s.file)) ?? '') : readRex((await readText(s.file)) ?? '') }
 
   /** Takes over what isn't known yet, and returns it. */
   private async fromFiles(g: Game, list?: Awaited<ReturnType<Medals['sources']>>): Promise<{ key: string; id: string }[]> {
     const fresh: { key: string; id: string }[] = []
     let named = false
     for (const s of list ?? (await this.sources(g))) {
-      const got = await this.read(s)
+      const got = await this.read(s), key = s.kind === 'rex' ? 'game' : `steam:${s.app}`
+      if (s.kind === 'heard') for (const [id, share] of await this.ears.progress(g)) this.shares.set(`${hourKey(g)}/${key}/${id}`, share)
       if (!got.size) continue
-      const key = s.kind === 'steam' ? `steam:${s.app}` : 'game'
-      if (s.kind === 'steam' && this.looked[hourKey(g)]?.id !== s.app && !this.link(g)) { this.looked[hourKey(g)] = { id: s.app, title: g.customTitle || g.title, at: Date.now() }; await writeAtomic(this.lookedFile, JSON.stringify(this.looked)) }
+      if (s.kind !== 'rex' && this.looked[hourKey(g)]?.id !== s.app && !this.link(g)) { this.looked[hourKey(g)] = { id: s.app, title: g.customTitle || g.title, at: Date.now() }; await writeAtomic(this.lookedFile, JSON.stringify(this.looked)) }
       if (s.kind === 'rex') named = await this.rexNames(g, path.dirname(path.dirname(s.file)), got) || named
       for (const [id, at] of got) if (this.note(g, key, id, at ?? Date.now(), 'game', at ?? 1)) fresh.push({ key, id })
     }
@@ -324,8 +335,8 @@ export class Medals {
   // ------------------------------------------------------------ while a game runs
 
   /** Follows a game. Call it right before the start; the game needs the variables it returns. */
-  async watch(g: Game): Promise<{ env: Record<string, string>; stop(): Promise<void> }> {
-    if (g.emu) return { env: {}, async stop() {} }
+  async watch(g: Game): Promise<Watch> {
+    if (g.emu) return { env: {}, async stop() { return undefined } }
     const tell = async (key: string, id: string) => {
       const l = await this.of(g).catch(() => null), t = l?.items.find((x) => x.id === id)
       if (l && t && this.keyOf(g, l.source) === key) this.h.unlocked(g, t, l)
@@ -351,14 +362,31 @@ export class Medals {
       }).catch(() => null)
     }
     await this.fromFiles(g).catch(() => {}) // what was there before isn't news
-    let files = await this.sources(g).catch(() => []), over = false, round = 0
-    const look = async () => { if (++round % 20 === 0) files = await this.sources(g).catch(() => files); for (const x of await this.fromFiles(g, files)) await tell(x.key, x.id) }
-    const timer = setInterval(() => { if (!over) later(look) }, 3000)
+    const open = await this.listen(g).catch((e): Open | null => { console.error('ears', e instanceof Error ? e.message : e); return null }), alone = !(await this.steamHas(g).catch(() => true))
+    let files: Found[] = [...(open ? [{ app: open.app, file: path.join(open.dir, 'unlocked.txt'), kind: 'heard' as const }] : []), ...(await this.sources(g).catch(() => [])).filter((x) => !open || x.kind !== 'heard')], over = false, round = 0
+    const look = async () => { if (++round % 40 === 0 && !open) files = await this.sources(g).catch(() => files); for (const x of await this.fromFiles(g, files)) await tell(x.key, x.id) }
+    const timer = setInterval(() => { if (!over) later(look) }, 1500)
     timer.unref?.()
     return {
-      env: channel ? { RL_SESSION: channel.address } : {},
-      stop: async () => { over = true; clearInterval(timer); later(async () => { files = await this.sources(g).catch(() => files); await look() }); await busy; await channel?.close() },
+      env: { ...(channel ? { RL_SESSION: channel.address } : {}), ...open?.env }, starter: open?.starter,
+      stop: async (minutes) => {
+        over = true; clearInterval(timer)
+        later(async () => { if (!open) files = await this.sources(g).catch(() => files); await look() })
+        await busy; await channel?.close()
+        return this.ears.ended(g, open, minutes, alone && !(await this.steamHas(g).catch(() => true)))
+      },
     }
+  }
+  /** Is Steam there, and counts this game itself? Without knowing the game's number that can't be told. */
+  private async steamHas(g: Game) { if (!(await this.h.ears.steam())) return false; const app = this.appOf(g, (await this.ears.asks(g))?.app); return !app || this.h.ears.owned(app) }
+  private appOf(g: Game, said?: string) { const l = this.link(g); return (l?.kind === 'steam' ? l.id : undefined) ?? said ?? this.h.steam(g) ?? (this.looked[hourKey(g)]?.id || undefined) }
+  /** Gets everything ready to hear the game, when that is possible. */
+  private async listen(g: Game): Promise<Open | null> {
+    if ((await this.ears.state(g)) !== 'on') return null
+    if (this.h.wanted() && !this.link(g)) await this.look(g).catch(() => {})
+    const app = this.appOf(g, (await this.ears.asks(g))?.app)
+    if (!app) return null
+    return this.ears.open(g, app, (await this.steamList(app).catch(() => ({ items: [] }))).items, new Map([...this.got(g, `steam:${app}`)].filter(([, x]) => x[1]).map(([id, x]) => [id, x[1]])))
   }
 
   // ------------------------------------------------------------ the cloud
@@ -407,6 +435,10 @@ export class Medals {
   }
   async idle() { if (this.timer) { clearTimeout(this.timer); this.timer = null; await this.sync() } await this.queue }
 }
+
+export interface Watch { env: Record<string, string>; /** Goes in front of the game in Proton. */ starter?: string; stop(minutes: number): Promise<Ended> }
+/** "ACH_WIN_ONE_GAME" as words, when nobody knows its real name. */
+const spoken = (id: string) => id.replace(/^(ach(ievement)?s?|trophy)[_\-. ]+/i, '').replace(/[_\-.]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim().toLowerCase().replace(/^./, (c) => c.toUpperCase()) || id
 
 const sameGame = (a: string | undefined, b: string) => !!a && (normTitle(a) === normTitle(b) || loose(a) === loose(b))
 
