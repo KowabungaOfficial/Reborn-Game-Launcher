@@ -44,6 +44,7 @@ export function Setup() {
       <h1>Sign in to your stores</h1>
       <p>Then you see every game you own, download it here, and find your friends, hours and achievements in one place. You sign in on each store’s own page, so the launcher never sees your password.</p>
       <Accounts short />
+      {(s.emu.systems.length > 0 || s.emu.apps.length > 0) && <><p>You have emulators. Achievements for old console games are free too:</p><Accounts short only={['retro']} /></>}
       <div className="setup-end"><button className="ghost" onClick={() => setStep(1)}>Back</button><button className={signed.length ? 'primary big' : 'secondary big'} onClick={() => setStep(3)}>{signed.length ? 'Continue' : 'Continue without'}</button></div>
     </section>
   )

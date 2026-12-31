@@ -499,6 +499,8 @@ export class Online {
 
   private looking = false
   private lookAgain = false
+  /** Emulators whose files were read since the start. After playing they are read again. */
+  private seenEmu = new Set<string>()
   /** Achievements for installed games that have none at their store, one after the other. */
   async loadMedals(): Promise<void> {
     if (!this.h.settings().medals || !this.h.settings().stores || this.stopped) return
@@ -508,11 +510,12 @@ export class Online {
       for (const g of [...this.games.values()]) {
         if (this.stopped || !this.h.settings().medals) return
         const s = this.storeOf(g), theirs = s && TROPHY_SHOPS.includes(s.id) && this.has(s.id)
-        if (g.missing || g.hidden || (g.emu ? !['ps3', 'ps4', 'xbox360'].includes(g.emu.system) : this.medals.settled(g)) || (theirs && !(await this.trophies.list(g.id)))) continue
+        if (g.missing || g.hidden || (g.emu ? !['ps3', 'ps4', 'xbox360'].includes(g.emu.system) || this.seenEmu.has(g.id) : this.medals.settled(g)) || (theirs && !(await this.trophies.list(g.id)))) continue
         const kept = await this.trophies.list(g.id)
         if (kept?.items.length && kept.from !== 'own') continue
         const own = await this.medals.of(g).catch(() => undefined)
         if (own === undefined) return // no connection: another time
+        if (g.emu) this.seenEmu.add(g.id)
         if (own) { await this.trophies.put(g.id, 'own', own.items); this.h.changed() }
         await new Promise((r) => setTimeout(r, own?.source.kind === 'emulator' ? 5 : 1500))
       }

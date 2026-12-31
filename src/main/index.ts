@@ -658,6 +658,8 @@ const handlers: Handlers = {
   state: async () => state(),
   detectStores: async () => { const { views } = await library.detect(stored.settings.stores); push(); return views },
   async chooseStores(ids) {
+    // The next step of the setup asks about achievements for old games, if there are emulators.
+    if (!stored.setupDone) void emus.look().then(push).catch(() => {})
     const known = new Set(library.stores.map((s) => s.id))
     stored.settings.stores = ids.filter((i) => known.has(i))
     stored.settings.askedStores = [...new Set([...stored.settings.askedStores, ...library.stores.filter((s) => s.found).map((s) => s.id)])]

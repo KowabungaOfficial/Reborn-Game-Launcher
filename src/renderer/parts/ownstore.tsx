@@ -25,7 +25,7 @@ export function OwnStore({ big }: { big?: boolean }) {
   }, [all, show, order, words])
   if (!st.places.length) return <div className="own own-empty"><h2>Make your own store</h2>
     <p>Choose a folder with your installers, zip, 7z or rar files, or ISO disc images. It can be on this PC, on a USB drive or on a network drive. The games in it show up here with their covers, ready to download and install.</p>
-    <AddPlace /></div>
+    <AddPlace first /></div>
   const count = (n: number) => `${n} ${n === 1 ? 'game' : 'games'}`, tab = (v: Show, label: string) => <button role="tab" aria-selected={show === v} onClick={() => setShow(v)}>{label}</button>
   const trouble = st.places.filter((p) => ['away', 'locked', 'failed'].includes(p.state))
   return <div className="own">
@@ -74,9 +74,9 @@ export function OwnPlaces() {
   </>
 }
 
-function AddPlace() {
+function AddPlace({ first }: { first?: boolean }) {
   const { fail } = useUi(), [net, setNet] = useState(false)
-  return <><div className="actions"><button className="primary" data-first="" onClick={() => void api.storeFolder().catch(fail)}><Icon name="folder" />Add a folder</button><button className="secondary" onClick={() => setNet(true)}><Icon name="globe" />Add a network drive</button></div>{net && <NetDialog onClose={() => setNet(false)} />}</>
+  return <><div className="actions"><button className={first ? 'primary' : 'secondary'} data-first={first || undefined} onClick={() => void api.storeFolder().catch(fail)}><Icon name="folder" />Add a folder</button><button className="secondary" onClick={() => setNet(true)}><Icon name="globe" />Add a network drive</button></div>{net && <NetDialog onClose={() => setNet(false)} />}</>
 }
 
 /** Signs in to a network drive, and lets the person choose a folder on it. */

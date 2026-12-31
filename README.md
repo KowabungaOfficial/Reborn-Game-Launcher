@@ -1,8 +1,8 @@
 # Reborn Game Launcher
 
 A game launcher for Windows, Linux, the Steam Deck and Windows handhelds. It shows the games of all your stores in one library, downloads and starts them,
-lets you chat with your friends and invite them, shows your achievements and hours, and keeps your saves in the cloud
-you choose.
+makes a store out of your own installers, lets you chat with your friends and invite them, shows your achievements and hours, and
+keeps your saves in the cloud you choose.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/library-light.jpg">
@@ -17,6 +17,10 @@ Screenshots
 -------
 
 <table>
+  <tr>
+    <td width="50%" valign="top"><a href="docs/screenshots/own-store.jpg"><img src="docs/screenshots/own-store.jpg" alt="A store made from the person's own folders, with a download button under each game"></a><br>Your own store, made from folders with installers, archives and disc images.</td>
+    <td width="50%" valign="top"><a href="docs/screenshots/all-achievements.jpg"><img src="docs/screenshots/all-achievements.jpg" alt="The page with the achievements of all games"></a><br>All achievements on one page, also of games without a store.</td>
+  </tr>
   <tr>
     <td width="50%" valign="top"><a href="docs/screenshots/chat.jpg"><img src="docs/screenshots/chat.jpg" alt="A chat with a friend, with an invite to a game and a Join button"></a><br>Chat with friends from your stores in one place, and join their game from an invite.</td>
     <td width="50%" valign="top"><a href="docs/screenshots/achievements.jpg"><img src="docs/screenshots/achievements.jpg" alt="The page of a game, with its achievements and a friend who is playing it"></a><br>Achievements, hours and who is playing on each game's page.</td>
@@ -40,6 +44,10 @@ Screenshots
   <tr>
     <td width="50%" valign="top"><a href="docs/screenshots/colors.jpg"><img src="docs/screenshots/colors.jpg" alt="The library in four different color sets"></a><br>Ten color sets, or pick your own colors.</td>
     <td width="50%" valign="top"><a href="docs/screenshots/buttons.jpg"><img src="docs/screenshots/buttons.jpg" alt="The same line of buttons for Xbox, PlayStation, Nintendo, Steam Deck and the keyboard"></a><br>The buttons on the screen match your controller or keyboard.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="docs/screenshots/artwork.jpg"><img src="docs/screenshots/artwork.jpg" alt="Covers of a game from SteamGridDB, IGDB and others, in groups that can be closed"></a><br>Covers and backgrounds from SteamGridDB, IGDB and seven other places.</td>
+    <td width="50%" valign="top"><a href="docs/screenshots/update.jpg"><img src="docs/screenshots/update.jpg" alt="The question about a new version, with the changes of every version since the installed one"></a><br>Updates show everything that changed since your version.</td>
   </tr>
 </table>
 
@@ -85,7 +93,7 @@ What the store hands over is kept encrypted on your PC, and signing out deletes 
 | ZOOM Platform | yes | yes | counted by the launcher | the store has none | the store has none |
 | Game Jolt | games you follow or own | yes | counted by the launcher | yes | yes, without what they play |
 | itch.io | yes | yes | counted by the launcher | the store has none | the store has none |
-| RetroAchievements | | | | for emulator games | the people you follow |
+| RetroAchievements | | | | for emulator games, under Settings, Achievements | the people you follow |
 
 **Downloads**
 
@@ -107,8 +115,10 @@ What the store hands over is kept encrypted on your PC, and signing out deletes 
 - **Xbox games** are downloaded by Windows' own store service. You choose the drive, and Windows makes the folder on it. The
   Microsoft Store has to be signed in with the same account. Xbox only tells which games you played, not what you bought; what is
   missing shows up after the first start. Settings, Accounts can list everything in PC Game Pass.
-- **ZOOM Platform's games** are setups. The launcher downloads them and runs them quietly for the folder you picked; if one insists on
-  its window, it shows it. On Linux you can choose between the Linux and the Windows version, where a game has both.
+- **ZOOM Platform's games** are setups. The launcher downloads them and runs them quietly for the folder you picked, the game first and
+  its add-ons after it; if one insists on its window, it shows it. On Linux you can choose between the Linux and the Windows version,
+  where a game has both. Windows versions start with the fixes that [umu](https://github.com/Open-Wine-Components/umu-protonfixes) has
+  for ZOOM Platform's games, as with [ZOOM Platform's own script](https://zoom-platform.sh), and with what the setup's start menu entries say.
 - **Game Jolt and itch.io** games are downloaded and unpacked into your folder, and updated by themselves. If a game has several
   editions, you choose one. For itch.io the launcher needs a key: it opens the page, you press **Generate new API key**, and it
   takes the key from there. Games that only have their own setup program go onto the list of installers.
@@ -161,23 +171,53 @@ message that comes while you do something else shows up as a notification.
 - **Epic's chat** is new, and Epic doesn't say how other apps may use it. If Epic refuses, the launcher says so.
 - Settings, Accounts switches the whole chat off.
 
-**Achievements**
-
-- A game's page lists them with the date, how many players have each one, and your progress. After you played, new ones are
-  announced.
-- GOG games only unlock achievements while GOG Galaxy is running, because GOG's part inside the game only talks to Galaxy.
-- World of Warcraft's belong to a character: choose it under Settings, Accounts. Blizzard's other games have no list that the launcher can
-  read.
-- **RetroAchievements:** connect it with your user name and the web API key from
-  [your settings there](https://retroachievements.org/settings). ROMs are recognised by their content, the same way emulators do
-  it, also inside zip and 7z files. Compressed discs (CHD, RVZ, CSO) are recognised by their name. To unlock achievements,
-  sign in to RetroAchievements in your emulator too.
-
 **Hours**
 
 - The launcher counts how long you play every game, also those without a store, and takes over what the stores already counted.
 - With a cloud, the hours are backed up like your saves. Several PCs are added up, and a new PC gets everything back.
-- Click your name, then Profile: all hours, hours per week, your most played games and latest achievements.
+- Click your name, then Profile: all hours, hours per week and your most played games.
+
+
+Your own store
+-------
+
+Do you keep installers of your games in a folder, on a USB drive or on a network drive? The launcher makes a store out of it: **the bag in
+the bar**, first entry in the list. Every game has its cover, its size and a **Download** button.
+
+- **What it finds:** setup programs (Inno Setup, NSIS, InstallShield, MSI and others), GOG's installers for Windows and Linux, zip, 7z and rar
+  archives, ISO and other disc images with one or more discs, and games that are ready to play in their folder. Parts of one game, its patches
+  and its add-ons become one entry. Soundtracks, manuals and runtimes are left out.
+- **Network drives:** choose a mounted folder, or type an address such as `smb://nas/games`. The launcher signs in by itself to Windows shares
+  (SMB), SFTP, FTP and WebDAV, also in fullscreen, and keeps the password encrypted. When the drive is off, its games stay in the list.
+- **Download** copies the setup from the drive, runs it without questions for the folder you picked, then patches and add-ons after it. A
+  switch shows the setup's own windows instead. Setups that can't work alone show them anyway.
+- **Archives with a password** ask for it once.
+- **Name:** the store has the name you give it. Folders and name are behind the folder icon, or in Settings, Stores and folders.
+- **On Linux** the setups run in Proton, each game in its own prefix, and what the game needs is installed after it.
+
+
+Achievements
+-------
+
+**The cup in the bar** opens all achievements on one page: those of your stores, your emulators, recompiled games, and those that the launcher
+keeps itself. A game's page shows the latest ones too, with the date and how many players have each. After you played, new ones are announced.
+Settings, Achievements has everything that isn't a store.
+
+- **Stores:** they come from your accounts. GOG games only unlock achievements while GOG Galaxy is running, because GOG's part inside the game
+  only talks to Galaxy. World of Warcraft's belong to a character: choose it in the settings.
+- **RetroAchievements:** connect it with your user name and the web API key from
+  [your settings there](https://retroachievements.org/settings). ROMs are recognised by their content, the same way emulators do
+  it, also inside zip and 7z files. Compressed discs (CHD, RVZ, CSO) are recognised by their name. To unlock achievements,
+  sign in to RetroAchievements in your emulator too.
+- **RPCS3, shadPS4 and Xenia** keep trophies and achievements themselves. The launcher reads them, without an account.
+- **Recompiled games:** the launcher supports [Recomp Achievements](https://github.com/elripalda/RecompAchievements). Games that use it tell the
+  launcher what you unlock while you play, and so do games made with ReXGlue. It stays in the launcher: the online profiles and
+  leaderboards of Recomp Achievements aren't part of it. On Linux this works for games made for Linux.
+- **All other games,** from discs, installers, folders or stores without achievements: the launcher looks at Steam for a list with the same name.
+  Most of these games can't report what you unlock, so you tick achievements off yourself. **Change the list** picks another one, by name, by a
+  link from Steam or RetroAchievements, or from a JSON file.
+- **Backup:** what the launcher keeps itself is only in the launcher. With a cloud it is backed up like your hours, and put together from all
+  your PCs.
 
 
 The stores' pages
@@ -266,10 +306,28 @@ The library
 - **The bell** shows what waits for you: a new version, two different saves, new stores, mod updates.
 - **Your name and picture:** you start as "Player". The **Change name** button next to it is there once, and later both are in Settings,
   Profile. The picture can be a file of yours or the one from an account. The name of the PC, which tells your saves apart, is there too.
-- **Artwork:** a game's page can change its cover and background, with a picture of yours or one from [SteamGridDB](https://www.steamgriddb.com).
-  For that, connect your free SteamGridDB account in Settings, App.
 - **Colors:** Settings, Look and colors has ten sets, or pick your own for buttons, background, the light behind it and text. The dark and
   the light look each have their own. Whatever you pick, the launcher keeps text readable.
+
+
+Artwork
+-------
+
+Games get their pictures by themselves. To choose others, open a game's page, then Options, Pictures. Each place has its own group, which you
+can open and close:
+
+| Place | What it has | What it needs |
+| --- | --- | --- |
+| [SteamGridDB](https://www.steamgriddb.com) | covers and backgrounds by players | a free account, the launcher takes the key from its page |
+| [IGDB](https://www.igdb.com) | official covers, artwork and screenshots | a free client ID and secret from [Twitch](https://dev.twitch.tv/console/apps) |
+| [ScreenScraper](https://www.screenscraper.fr) | boxes and fan art of console games | a free account, and a developer ID from its team |
+| [GameTDB](https://www.gametdb.com) | boxes for GameCube, Wii, Wii U, DS, 3DS, Switch and PlayStation 3, for each region | nothing |
+| Steam, GOG | the pictures of their stores | nothing |
+| [libretro-thumbnails](https://github.com/libretro-thumbnails) | boxes and in-game pictures of console and arcade games | nothing |
+| [TheGamesDB](https://thegamesdb.net) | boxes and fan art | a free key, on request |
+| Wikipedia | small covers, also of games that nobody else has | nothing |
+
+You can search for another name, or use a file of yours. Settings, Artwork connects and disconnects the places.
 
 
 Fullscreen
@@ -425,8 +483,9 @@ Proton (Linux)
 - The default is the newest GE-Proton. It is downloaded by itself and kept up to date.
 - You can pick any other build, as the default or for one game: GE-Proton, Proton-CachyOS, Proton-EM and DW-Proton in every
   published version, Steam's own Protons, and the ones your system installed.
-- **Prerequisites** (Visual C++, DirectX, .NET and others) that come with a game are installed before its first start. More can
-  be added on the game's page. When you choose another Proton version, they are installed again for it.
+- **Prerequisites** (Visual C++, DirectX, .NET, XNA, OpenAL, PhysX and others): after a game is installed, the launcher looks into its files for
+  what it needs. If the game's own setup already installed it, nothing happens. If it is missing, the launcher installs it by itself. The
+  game's page shows the list, and more can be added there. When you choose another Proton version, they are checked again for it.
 - For Steam games the choice is changed in Steam's own settings, with Steam closed.
 - Games start through [umu](https://github.com/Open-Wine-Components/umu-launcher), which is used from your system or downloaded.
 
@@ -438,6 +497,10 @@ If you have a game that KowabungaOfficial made a mod for, the launcher says what
 (asked again at the next start) or **Don't ask again** (Settings, Mods brings the question back). Mods can also be installed,
 updated and removed on the game's page.
 
+**On Linux** a mod often needs something from Proton, such as `WINEDLLOVERRIDES="d3d9=n,b"`. The launcher reads it from the mod's page on GitHub and sets it by
+itself, together with the runtimes the mod needs. For games that Steam starts, it writes this into the game's launch options next to your own
+ones, and takes it out again when you remove the mod. Steam restarts once for that, or not at all with the plugin for Decky.
+
 The list is [`mods.json`](mods.json). The launcher reads it from this repository, so adding a mod needs no new version:
 
 | Field | Meaning |
@@ -448,7 +511,8 @@ The list is [`mods.json`](mods.json). The launcher reads it from this repository
 | `zip` | The start of the zip's name on the release, before the version |
 | `fixes`, `adds` | What the question says |
 | `installer` | For mods with their own installer |
-| `overrides` | Linux: the libraries that Proton has to load from the game's folder |
+| `overrides` | Linux: the libraries that Proton has to load from the game's folder. What the mod's own page says comes on top |
+| `linux` | Linux: another program to start (`start`), and runtimes the mod needs (`parts`) |
 | `removal` | What has to be done in the game before the mod is removed |
 
 
@@ -473,11 +537,14 @@ The file `portable.txt` next to the program is what makes it portable.
 Updates
 -------
 
-When a newer version is released here, Reborn Game Launcher asks at the start (1.0.0 --> 1.0.1) and shows the release's description.
+When a newer version is released here, Reborn Game Launcher asks at the start (1.0.0 --> 1.0.1) and shows what changed in every version since yours.
 **Yes** does the whole update inside the launcher: it downloads the new version, checks it, puts it in place and opens again
 where it was, with your library, settings and saves as they were. No setup program runs, and **Cancel** stops it. If the new
 version can't be put in place, the old one opens again. **No** asks again at the next start; **Never show again** turns it off
 (Settings, App turns it back on).
+
+Settings, App can also install new versions **without asking**. The launcher waits until no game, download or installation is running, and
+shows what is new after it opened again. While it stays open, it looks for a new version every six hours.
 
 Installed for all users on Windows, the launcher may not change its own folder, so there the setup program does it and Windows
 asks for permission. A Linux version from a package manager is updated by that package manager.
@@ -498,6 +565,9 @@ npm test             # tests
 npm run dist:win     # Windows setup, in release/
 npm run dist:linux   # AppImage and tar.gz
 ```
+
+A file `keys.json` next to `package.json` can hold the launcher's own keys for artwork, so that people don't need theirs. It is optional, and git
+ignores it: `{"igdb": {"id": "", "secret": ""}, "screenscraper": {"id": "", "password": ""}, "thegamesdb": ""}`. Leave out what you don't have.
 
 SDL for Linux is in `native/`, because SDL itself only offers finished files for other systems. `scripts/sdl.sh` builds it from the official source.
 
@@ -533,11 +603,16 @@ protocol files](https://github.com/SteamDatabase/Protobufs), [fnbr.js](https://g
 [xbox-webapi](https://github.com/OpenXbox/xbox-webapi-python) (MIT), and what the Steam Deck needs from
 [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) (GPL 3), SDL and
 [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) (GPL 2). How handhelds name themselves was looked up in
-[InputPlumber](https://github.com/ShadowBlip/InputPlumber) (GPL 3). Ratings come from [ProtonDB](https://www.protondb.com), covers from
-[SteamGridDB](https://www.steamgriddb.com).
+[InputPlumber](https://github.com/ShadowBlip/InputPlumber) (GPL 3). Ratings come from [ProtonDB](https://www.protondb.com), artwork from
+the places listed under [Artwork](#artwork).
+
+How recompiled games report achievements follows the documentation of [Recomp Achievements](https://github.com/elripalda/RecompAchievements). How
+emulators keep theirs was looked up in [RPCS3](https://github.com/RPCS3/rpcs3) (GPL 2), [shadPS4](https://github.com/shadps4-emu/shadPS4) (GPL 2) and
+[Xenia Canary](https://github.com/xenia-canary/xenia-canary) (BSD), and the fixes for games on Linux come from
+[umu](https://github.com/Open-Wine-Components/umu-protonfixes).
 
 Reborn Game Launcher isn't made, endorsed or supported by Valve, Epic Games, GOG, EA, Ubisoft, Blizzard, Microsoft, Rockstar Games, Riot Games,
-Amazon, ZOOM Platform, Game Jolt, itch.io, Humble Bundle or RetroAchievements.
+Amazon, ZOOM Platform, Game Jolt, itch.io, Humble Bundle, RetroAchievements, Recomp Achievements, or the places that artwork comes from.
 
 Box art of console games comes from [libretro-thumbnails](https://github.com/libretro-thumbnails), arcade names from
 [FBNeo](https://github.com/libretro/FBNeo) and [MAME 2003-Plus](https://github.com/libretro/mame2003-plus-libretro). How to start
