@@ -342,7 +342,7 @@ export interface Settings {
   startFullscreen: boolean
   /** A Play button under each cover. Clicking the cover plays either way. */
   playButtons: boolean
-  /** Windows: LB, RB and View bring the launcher over a game, and back. Unset: only on handhelds. */
+  /** The button in the middle of a controller, LB, RB and View, or a key bring the launcher over a game. Unset: yes. */
   overGame?: boolean
   /** Which of the lower and the right button says yes. Unset: the right one on Nintendo's controllers. */
   padConfirm?: 'auto' | 'south' | 'east'
@@ -461,6 +461,8 @@ export interface TrophyView { id: string; name: string; about?: string; icon?: s
 /** "own": kept by the launcher itself. */
 export type TrophyFrom = AccountId | 'own'
 export interface TrophyList { from: TrophyFrom; at: number; items: TrophyView[]; note?: string; page?: string; source?: MedalSource; hears?: Hears }
+/** What the main process wants the page to open. */
+export interface Ask { get?: string; installers?: boolean; chat?: string; play?: string; game?: string; /** The achievements of this game. */ medals?: string; /** The launcher listened to this game for the first time. */ heard?: string; /** Over a game: from the beginning. */ over?: boolean; /** It was a button on a controller. */ pad?: boolean; /** A place in the launcher, as the page names it. */ page?: unknown }
 /** A game without a store that asks Steam for its achievements. wait: it has to run once without Steam first. */
 export type Hears = 'on' | 'wait' | 'off'
 /** Where the list of a game comes from that has none at its store. `hand`: can be ticked off by hand. `auto`: the game or its emulator says what is unlocked. */
@@ -784,6 +786,13 @@ export interface Api {
   removeGame(id: string): Promise<void>
   play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<PlayResult>
   endSession(): Promise<void>
+  /** Asks the running game to close. `force`: ends it. */
+  closeGame(force?: boolean): Promise<void>
+  /** Over a game: back to it, or to the launcher's own window. */
+  overLeave(to?: 'launcher', ask?: Ask): Promise<void>
+  overShow(): Promise<void>
+  /** Does Windows open its Game Bar with the button in the middle of the controller? `take`: turns that off. Null: it can't here. */
+  gameBar(take?: boolean): Promise<boolean | null>
   backup(id: string): Promise<void>
   backupAll(): Promise<void>
   copiesUsed(): Promise<{ copies: number; bytes: number }>
@@ -957,5 +966,5 @@ export interface Api {
   /** The launcher's window came to the front, or another one did. */
   onFront(cb: (front: boolean) => void): () => void
   /** The launcher itself opens something: a game to download, or the list of installers. */
-  onAsk(cb: (a: { get?: string; installers?: boolean; chat?: string; play?: string; game?: string; /** The launcher listened to this game for the first time. */ heard?: string }) => void): () => void
+  onAsk(cb: (a: Ask) => void): () => void
 }

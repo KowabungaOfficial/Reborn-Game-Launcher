@@ -19,6 +19,8 @@ export interface Ui {
   browse: Browse
 }
 export type Route = { page: 'library' } | { page: 'profile' } | { page: 'game'; id: string } | { page: 'chat'; friend?: string } | { page: 'saves' } | { page: 'trophies'; id?: string } | { page: 'settings'; section?: string } | { page: 'stores'; store?: StoreId | 'mystore'; url?: string }
+/** This page lies over a running game. */
+export const OVER = typeof location !== 'undefined' && new URLSearchParams(location.search).has('over')
 export const UiContext = createContext<Ui>(null as unknown as Ui)
 export const useUi = () => useContext(UiContext)
 

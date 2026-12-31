@@ -240,7 +240,7 @@ function Backdrop({ g }: { g?: GameView }) {
   return <div className="big-art" aria-hidden="true">{shown.map((x) => <div key={x.key + (x.url ?? '')} className={x.soft ? 'soft' : ''} style={x.url ? { backgroundImage: `url("${x.url}")` } : undefined} />)}</div>
 }
 
-const Clock = () => <time className="clock">{new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
+export const Clock = () => <time className="clock">{new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
 
 const ROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm']
 /** Search, with keys on the screen for a controller. A real keyboard just types. */
@@ -254,7 +254,7 @@ function Keys({ query, setQuery, done, pad }: { query: string; setQuery(f: strin
 }
 
 /** The pointer disappears when it isn't used. */
-function useIdlePointer() {
+export function useIdlePointer() {
   const [quiet, set] = useState(false)
   useEffect(() => {
     let t = 0, x = -1, y = -1

@@ -155,11 +155,11 @@ export async function start(g: Game, spec: LaunchSpec, env: Env, open: Opener, p
 
 const quote = (a: string) => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)
 
-export interface Session { done: Promise<{ minutes: number; seen: boolean }>; end(): void }
+export interface Session { done: Promise<{ minutes: number; seen: boolean }>; end(): void; /** Asks its programs to close, or ends them. */ close(force: boolean): Promise<void> }
 
 /** Follows the game from start to finish by watching the programs inside its folder. */
 export function follow(g: Game, child: ChildProcess | null, env: Env, exeNames: Set<string>, onSeen: () => void, opt = { startWait: 5 * 60_000, every: 4000 }): Session {
-  let end!: () => void
+  let end!: () => void, mine: Proc[] = []
   const done = new Promise<{ minutes: number; seen: boolean }>((resolve) => {
     const began = Date.now()
     let first = 0, last = 0, gone = 0, over = false, slept = 0, tick = began
@@ -179,11 +179,20 @@ export function follow(g: Game, child: ChildProcess | null, env: Env, exeNames: 
       // A look that comes much too late means that the PC slept, as a handheld does in the middle of a game. That isn't play time.
       const now = Date.now(), late = now - tick - opt.every
       tick = now
-      if (alive || procs.some((p) => belongsTo(p, g, env, exeNames))) { if (first && late > Math.max(45_000, opt.every * 4)) slept += late; gone = 0; seen(); return }
+      mine = procs.filter((p) => belongsTo(p, g, env, exeNames))
+      if (alive || mine.length) { if (first && late > Math.max(45_000, opt.every * 4)) slept += late; gone = 0; seen(); return }
       if (!first) { if (Date.now() - began > opt.startWait) finish(); return }
       // Launchers often close before the game opens: wait a little before calling it over.
       if (++gone >= (Date.now() - first < 60_000 ? 5 : 2)) finish()
     }, opt.every)
   })
-  return { done, end: () => end() }
+  return {
+    done, end: () => end(),
+    async close(force) {
+      const all = mine.length ? mine.map((p) => p.pid) : child?.pid ? [child.pid] : []
+      // Without /f Windows closes the game's window like its own X does, so it can still save.
+      if (env.platform === 'win32') await run('taskkill.exe', [...all.flatMap((p) => ['/pid', String(p)]), ...(force ? ['/f', '/t'] : [])]).catch(() => {})
+      else for (const p of all) try { process.kill(p, force ? 'SIGKILL' : 'SIGTERM') } catch { /* gone */ }
+    },
+  }
 }

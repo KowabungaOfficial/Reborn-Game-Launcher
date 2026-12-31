@@ -108,6 +108,8 @@ export function watchInput(o: { /** There is nothing but a controller, as in Gam
   addEventListener('keydown', key, true); addEventListener('pointermove', mouse, true); addEventListener('pointerdown', mouse, true); addEventListener('wheel', mouse, { capture: true, passive: true })
   return () => { off(); removeEventListener('keydown', key, true); removeEventListener('pointermove', mouse, true); removeEventListener('pointerdown', mouse, true); removeEventListener('wheel', mouse, true) }
 }
+/** A button on a controller opened this page, before the page could see it. */
+export function pickPad() { const p = live()[0]; if (p) use({ by: 'pad', pad: p.info }) }
 const padWatchers = new Set<() => void>()
 const watch = (f: () => void) => { padWatchers.add(f); return () => { padWatchers.delete(f) } }
 /** A controller was used, with a button or a stick. */

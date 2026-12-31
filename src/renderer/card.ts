@@ -4,8 +4,10 @@ import '@fontsource/geist/600.css'
 import { cleanColors } from '../shared/colors'
 import type { Card, CardLook } from '../shared/card'
 import { setColors } from './colors'
+import type { CardBridge } from '../preload/card'
 import './card.css'
 
+const bridge = (window as unknown as { card?: CardBridge }).card
 const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const OPEN = 5600, SPRING = 'cubic-bezier(.2, 1.5, .4, 1)', SOFT = 'cubic-bezier(.22, .9, .24, 1)', IN = 'cubic-bezier(.6, 0, .8, .3)'
@@ -59,6 +61,7 @@ async function fit(x: Card) { await fill(x); $('.body').style.clipPath = 'none';
 /** Shows one, and is done when it is gone again. */
 async function show(x: Card): Promise<void> {
   await fill(x)
+  { const r = $('.body').getBoundingClientRect(); bridge?.spot({ x: r.x, y: r.y, width: r.width, height: r.height }) }
   $('.words').style.opacity = ''
   const card = $('.card'), body = $('.body'), orb = $('.orb'), coin = $('.coin'), rare = isRare(x)
   const shut = 'inset(0 calc(50% - 38px) round 38px)', open = 'inset(0 0 round 38px)', mid = `${(card.offsetWidth - 76) / 2}px 0`, calm = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -115,3 +118,8 @@ const own = cleanColors(look.colors)
 setColors(look.theme === 'light' ? { dark: { main: own?.light?.main } } : { dark: own?.dark })
 if (q.has('full')) $('.stage').dataset.full = look.place ?? 'bottom'
 Object.assign(window, { show, fit })
+// The window only takes the pointer while it is on the card, so that the game gets every other click.
+let on = false
+addEventListener('pointermove', (e) => { const now = !!(e.target as Element | null)?.closest?.('.body, .orb'); if (now !== on) bridge?.over((on = now)) })
+document.documentElement.addEventListener('pointerleave', () => { if (on) bridge?.over((on = false)) })
+$('.card').addEventListener('click', () => bridge?.click())

@@ -9,11 +9,11 @@ import { SERVICE } from '../parts/people'
 export interface BigChatPad { press(p: Press): void }
 
 /** The conversations in fullscreen: people on the left, messages on the right. */
-export function BigChat({ pad, friend, held, pick, close }: { pad: Ref<BigChatPad>; friend?: string; held: boolean; pick(id: string): void; close(): void }) {
+export function BigChat({ pad, friend, held, pick, close, calm }: { /** Doesn't take the focus by itself. */ calm?: boolean; pad: Ref<BigChatPad>; friend?: string; held: boolean; pick(id: string): void; close(): void }) {
   const { s, fail } = useUi(), root = useRef<HTMLDivElement>(null), input = useRef<HTMLTextAreaElement>(null)
   const people = usePeople(), f = s.friends.find((x) => x.id === friend) ?? people[0]?.f, v = useChat(f?.id)
   const page = () => { if (f) void api.chatPage(f.id).catch(fail) }
-  useEffect(() => { if (v) focus(root.current?.querySelector<HTMLElement>(held ? '.quick button:not(:disabled), .chat-away .primary' : '.writer textarea')) }, [v?.id, v?.how])
+  useEffect(() => { if (v && !(calm && !root.current?.contains(document.activeElement))) focus(root.current?.querySelector<HTMLElement>(held ? '.quick button:not(:disabled), .chat-away .primary' : '.writer textarea')) }, [v?.id, v?.how])
   useImperativeHandle(pad, () => ({
     press(p) {
       const q = <T extends HTMLElement>(sel: string) => root.current?.querySelector<T>(sel)

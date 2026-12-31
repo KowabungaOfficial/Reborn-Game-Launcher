@@ -5,7 +5,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { METHODS, type Handlers } from '../shared/methods'
-import type { Api, AppState, ChooserView, CloudView, ConflictInfo, EmuGame, Game, GameView, PartView, PlayResult, ProtonBuild, RunView, Settings, StoreId, Toast, TrophyView } from '../shared/types'
+import type { AppState, Ask, ChooserView, CloudView, ConflictInfo, EmuGame, Game, GameView, PartView, PlayResult, ProtonBuild, RunView, Settings, StoreId, Toast, TrophyView } from '../shared/types'
 import { providerById } from '../shared/providers'
 import { systemName } from '../shared/systems'
 import { errorText } from '../shared/util'
@@ -48,9 +48,10 @@ import { Pads } from './pads'
 import type { RegTree } from './reg'
 import { BTN, mapGuid, type PadMode } from '../shared/pad'
 import { DeckLink, linkDir, type LinkHost } from './link'
-import { CardHelper, CardWindow, seeThrough } from './cards'
+import { CardHelper, CardWindow, type CardEvent, seeThrough } from './cards'
 import { steamLanguage, type Ended } from './medals/ears'
 import type { Watch } from './medals'
+import { Guide, Over, OVER_KEY } from './over'
 import { Elsewhere, linuxLook, windowsLook } from './elsewhere'
 import { CARD_PLACES, type Card } from '../shared/card'
 import { Combo, handheldOf, openDesk, readPc, windowsDrives, type Desk } from './handheld'
@@ -169,25 +170,34 @@ const fetchNet = (url: string, init?: any) => net.fetch(url, init) as unknown as
 
 let pushTimer: NodeJS.Timeout | null = null
 let pushTook = 0
-/** The games as the window has them. A large library is only sent again when something in it changed. */
-let sentGames = ''
-let sentFriends = ''
+/** The games as each window has them. A large library is only sent again when something in it changed. */
+const sent = new WeakMap<BrowserWindow, { games: string; friends: string }>()
+/** The launcher over a running game. */
+let over: Over | undefined
 function push() {
   link?.changed()
   pushTimer ??= setTimeout(() => {
     pushTimer = null
-    if (!win) return
-    const t = performance.now(), s = state(), games = JSON.stringify(s.games), friends = JSON.stringify(s.friends)
-    win.webContents.send('state', { ...s, games: games === sentGames ? null : s.games, friends: friends === sentFriends ? null : s.friends })
-    sentGames = games
-    sentFriends = friends
+    const to = [win, over?.open ? over.win : null].filter((w): w is BrowserWindow => !!w && !w.isDestroyed())
+    if (!to.length) return
+    const t = performance.now()
+    tellState(to)
     pushTook = performance.now() - t
   }, Math.max(60, Math.min(1000, pushTook * 4)))
 }
+function tellState(to: BrowserWindow[]) {
+  const s = state(), games = JSON.stringify(s.games), friends = JSON.stringify(s.friends)
+  for (const w of to) {
+    const had = sent.get(w)
+    w.webContents.send('state', { ...s, games: games === had?.games ? null : s.games, friends: friends === had?.friends ? null : s.friends })
+    sent.set(w, { games, friends })
+  }
+}
 let toastId = 0
-const ask = (a: Parameters<Parameters<Api['onAsk']>[0]>[0]) => { if (win?.isMinimized()) win.restore(); win?.webContents.send('ask', a) }
+const ask = (a: Ask) => { if (win?.isMinimized()) win.restore(); win?.webContents.send('ask', a) }
 function toast(kind: Toast['kind'], text: string) {
-  win?.webContents.send('toast', { id: ++toastId, kind, text } satisfies Toast)
+  const x: Toast = { id: ++toastId, kind, text }
+  if (over?.open) over.send('toast', x); else win?.webContents.send('toast', x)
   // Over a game in Gaming Mode, only Steam can show something.
   if (device.gaming && runView?.phase === 'running') link?.note({ title: 'Reborn Game Launcher', text, kind })
 }
@@ -567,15 +577,29 @@ async function modInSteam(gameId: string, on: boolean): Promise<void> {
 }
 
 let cards: CardWindow | CardHelper | undefined
+/** The game whose achievement is on the screen right now, and a moment longer. */
+let cardNow: { id?: string; until: number } | undefined
+const onCard: CardEvent = (what, c) => {
+  if (what === 'here') cardNow = { id: c.id, until: Infinity }
+  else if (what === 'gone') { if (cardNow) cardNow.until = Date.now() + 900 } else if (c.id) openMedals(c.id)
+}
+/** Over the game while one runs, otherwise in the launcher's own window. */
+function openMedals(id: string, pad = false) {
+  cardNow = undefined
+  if (!library.games.has(id)) return
+  if (runView?.phase === 'running' && canCover() && !win?.isFocused()) return void over!.show({ medals: id, pad })
+  show()
+  ask({ medals: id })
+}
 /** Over the game: a window of the launcher's own. In Gaming Mode its plugin for Decky does it, when that is installed. */
-async function tellMedal(game: string, t: Pick<TrophyView, 'name' | 'about' | 'icon' | 'points' | 'rarity'>) {
+async function tellMedal(game: string, t: Pick<TrophyView, 'name' | 'about' | 'icon' | 'points' | 'rarity'>, id?: string) {
   if (device.gaming && link?.note({ title: `${t.name}${t.points ? `, ${t.points} ${t.points === 1 ? 'point' : 'points'}` : ''}`, text: t.about || game, kind: 'medal' })) return
   const raw = t.icon?.startsWith('https:') ? (await pictures.get(t.icon).catch(() => null))?.data : t.icon?.startsWith('art://medal/') ? await online.medals.icon(t.icon.slice(12)) : null, picture = raw ? nativeImage.createFromBuffer(raw) : undefined
-  const card: Card = { name: t.name, game, points: t.points || undefined, rarity: t.rarity, sound: stored.settings.medalSound, icon: picture && !picture.isEmpty() ? picture.resize({ width: 128, height: 128, quality: 'best' }).toDataURL() : undefined }
+  const card: Card = { name: t.name, game, id, points: t.points || undefined, rarity: t.rarity, sound: stored.settings.medalSound, icon: picture && !picture.isEmpty() ? picture.resize({ width: 128, height: 128, quality: 'best' }).toDataURL() : undefined }
   // Steam's session and X11 let a window lie over the game. On Wayland only a second process can do that, through X11.
   const wayland = LINUX && !device.gaming && !!process.env.WAYLAND_DISPLAY && app.commandLine.getSwitchValue('ozone-platform') !== 'x11'
-  if (wayland && !process.env.DISPLAY) { if (Notification.isSupported()) new Notification({ title: `${t.name}${t.points ? `, ${t.points} points` : ''}`, body: t.about || game, icon: picture && !picture.isEmpty() ? picture : iconPath() }).show(); return }
-  cards ??= wayland ? new CardHelper() : new CardWindow({ gamescope: device.gaming, solid: () => LINUX && !seeThrough(toolFile('koffi', 'koffi.node')), on: () => { const r = desk?.rect(); return r && screen.getDisplayMatching(screen.screenToDipRect(null, r)).bounds } })
+  if (wayland && !process.env.DISPLAY) { if (Notification.isSupported()) new Notification({ title: `${t.name}${t.points ? `, ${t.points} points` : ''}`, body: t.about || game, icon: picture && !picture.isEmpty() ? picture : iconPath() }).on('click', () => { if (id) openMedals(id) }).show(); return }
+  cards ??= wayland ? new CardHelper(onCard) : new CardWindow({ event: onCard, gamescope: device.gaming, solid: () => LINUX && !seeThrough(toolFile('koffi', 'koffi.node')), on: () => { const r = desk?.rect(); return r && screen.getDisplayMatching(screen.screenToDipRect(null, r)).bounds } })
   cards.show(card, { theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light', colors: stored.settings.colors, place: stored.settings.medalPlace })
 }
 
@@ -674,6 +698,8 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
     medals = await online.medals.watch(run).catch(() => null)
     let unfollow = () => {}
     if (medals && run.launch?.kind === 'exe' && Object.keys(medals.env).length) run = { ...run, launch: { ...run.launch, env: { ...run.launch.env, ...medals.env } } }
+    // Many games made with SDL minimize themselves when something else gets the keyboard, such as the launcher over them.
+    if (LINUX && canCover() && run.launch?.kind === 'exe') run = { ...run, launch: { ...run.launch, env: { SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS: process.env.SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS ?? '0', ...run.launch.env } } }
     if (medals?.starter && command && run.launch?.kind === 'exe') {
       const { exe } = run.launch, dir = run.launch.cwd || path.dirname(exe)
       run = { ...run, launch: { ...run.launch, exe: toWine(exe), cwd: dir } }
@@ -687,6 +713,7 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
     session = follow(run, child, env, names, () => {
       runView = { gameId: id, phase: 'running', since: Date.now() }
       padsFor(padFront)
+      coverReady(true)
       online.setPlaying(g)
       unfollow = online.follow(g)
       push()
@@ -694,6 +721,7 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
     })
     void session.done.then(async ({ minutes, seen }) => {
       session = null
+      coverReady(false)
       online.setPlaying(null)
       unfollow()
       const heard = await medals?.stop(seen ? minutes : 0).catch(() => undefined)
@@ -882,6 +910,18 @@ const handlers: Handlers = {
   async removeGame(id) { const g = game(id); await online.letGo(g); library.games.delete(g.id); await emus.skip(g); await covers.forget(id); await library.save(); push() },
   play,
   async endSession() { session?.end() },
+  async closeGame(force) { await over?.hide(false); await session?.close(!!force) },
+  async overLeave(to, a) {
+    await over?.hide(to !== 'launcher')
+    if (to === 'launcher') { show(); if (win) await toFront(win); if (a) ask(a) }
+  },
+  async overShow() { if (runView?.phase === 'running' && canCover()) await over!.show() },
+  async gameBar(take) {
+    if (LINUX) return null
+    const key = 'HKCU\\Software\\Microsoft\\GameBar', name = 'UseNexusForGameBarEnabled'
+    if (take !== undefined) await run('reg.exe', ['add', key, '/v', name, '/t', 'REG_DWORD', '/d', take ? '0' : '1', '/f'])
+    return Object.values(await env.reg(key).catch(() => ({}) as RegTree))[0]?.values[name.toLowerCase()] !== '0'
+  },
   async backup(id) {
     const g = game(id)
     const r = await engine.backup(engineGame(g), 'manual')
@@ -925,13 +965,13 @@ const handlers: Handlers = {
   async setSettings(p) {
     const s = stored.settings
     const before = s.cloudFolder
-    for (const k of ['copies', 'cloudCopies', 'uploadAfterPlay', 'fetchBeforePlay', 'includeConfig', 'minimizeOnPlay', 'closeToTray', 'openAtLogin', 'updateNotices', 'updateAuto', 'modOffers', 'startFullscreen', 'playButtons', 'batteries', 'padFullReports', 'askInstall', 'autoUpdateGames', 'sharePlaying', 'gamePass', 'riotLocal', 'chat', 'medals', 'medalNotes', 'medalSound', 'findSaves', 'recomps', 'nameAsked', 'overGame'] as const) if (typeof p[k] === 'boolean') s[k] = p[k]
+    for (const k of ['copies', 'cloudCopies', 'uploadAfterPlay', 'fetchBeforePlay', 'includeConfig', 'minimizeOnPlay', 'closeToTray', 'openAtLogin', 'updateNotices', 'updateAuto', 'modOffers', 'startFullscreen', 'playButtons', 'batteries', 'padFullReports', 'askInstall', 'autoUpdateGames', 'sharePlaying', 'gamePass', 'riotLocal', 'chat', 'medals', 'medalNotes', 'medalSound', 'findSaves', 'recomps', 'nameAsked', 'overGame', 'hear'] as const) if (typeof p[k] === 'boolean') s[k] = p[k]
     if (p.theme && ['system', 'dark', 'light'].includes(p.theme)) { s.theme = p.theme; nativeTheme.themeSource = p.theme; paintTitleBar() }
     if ('colors' in p) { s.colors = cleanColors(p.colors); paintTitleBar(); win?.setBackgroundColor(backColor()) }
     if (p.padConfirm && ['auto', 'south', 'east'].includes(p.padConfirm)) s.padConfirm = p.padConfirm
     if (p.medalPlace && CARD_PLACES.includes(p.medalPlace)) s.medalPlace = p.medalPlace
     if (p.padLook && /^[a-z0-9]{2,9}$/.test(p.padLook)) s.padLook = p.padLook
-    if ('padFullReports' in p || 'overGame' in p) padsFor(padFront)
+    if ('padFullReports' in p || 'overGame' in p) { padsFor(padFront); coverReady() }
     if (typeof p.keep === 'number') s.keep = Math.min(500, Math.max(1, Math.round(p.keep) || 1))
     if (typeof p.proton === 'string') s.proton = p.proton
     if (typeof p.installDir === 'string' && (!p.installDir || path.isAbsolute(p.installDir))) s.installDir = p.installDir
@@ -1221,7 +1261,7 @@ const handlers: Handlers = {
   download: (id, what) => online.downloads.act(id, what),
   trophies: (id, fresh) => online.trophyList(id, !!fresh),
   async trophyPage() { return online.trophyPage() },
-  async medalTry() { const r = online.trophies.recent[0]; await tellMedal(r ? library.games.get(r.game)?.title ?? '' : 'Reborn Game Launcher', r?.points ? r : { name: 'Hello there', points: 25 }) },
+  async medalTry() { const r = online.trophies.recent[0]; await tellMedal(r ? library.games.get(r.game)?.title ?? '' : 'Reborn Game Launcher', r?.points ? r : { name: 'Hello there', points: 25 }, r?.game) },
   medalTick: (id, medal, on) => online.tick(id, String(medal), !!on),
   medalHear: (id, on) => online.hear(id, !!on),
   medalLists: (id, words) => online.medals.choices(game(id), words ? String(words).slice(0, 300) : undefined),
@@ -1318,7 +1358,7 @@ function createWindow() {
   })
   for (const e of ['show', 'restore', 'enter-full-screen'] as const) win.on(e as 'show', () => void batteries.refresh())
   win.on('enter-full-screen', push)
-  const front = (v: boolean) => { if (win && !win.isDestroyed()) win.webContents.send('front', v); padsFor(v) }
+  const front = (v: boolean) => { if (win && !win.isDestroyed()) win.webContents.send('front', v); padsFor(v || !!over?.win?.isFocused()) }
   win.on('focus', () => { front(true); online?.chats.seen() })
   for (const e of ['blur', 'hide', 'minimize'] as const) win.on(e as 'blur', () => front(false))
   win.webContents.on('did-finish-load', () => front(!!win?.isFocused()))
@@ -1337,7 +1377,6 @@ function createWindow() {
     if ((stored.settings.closeToTray && !desk?.xboxMode()) || runView || bulk || installs.busy || online.downloads.busy || launchers.working || shops.busy) { e.preventDefault(); win?.hide(); syncTray(true) }
   })
   win.on('closed', () => { win = null })
-  sentGames = sentFriends = ''
   void win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'))
 }
 /** Box scans are larger than any cover on screen. */
@@ -1376,6 +1415,7 @@ function syncTray(need = false) {
 async function quitWhenIdle(last?: () => void) {
   quitting = true
   win?.hide()
+  over?.drop()
   pads?.stop()
   await Promise.race([Promise.all([engine?.idle(), online?.stop(), link?.stop()]), new Promise((r) => setTimeout(r, 120_000))])
   await rc?.stop()
@@ -1543,31 +1583,59 @@ function padsFor(front: boolean) {
   padTimer = setTimeout(() => void (async () => {
     if (!pads) return
     if (padFront) steamSeen = await steamOn().catch(() => false)
-    const mode: PadMode = padFront ? 'front' : !LINUX && runView?.phase === 'running' && (stored.settings.overGame ?? device.handheld) ? 'watch' : 'off'
+    const mode: PadMode = padFront ? 'front' : runView?.phase === 'running' && canCover() ? 'watch' : 'off'
     if (mode !== 'front') held.clear()
     pads.mode(mode, stored.settings.padFullReports, steamSeen)
   })(), front ? 0 : 1500)
 }
 
+/** In Gaming Mode the button belongs to Steam, and the launcher's plugin is in its menu. */
+const canCover = () => !device.gaming && !!over && (stored.settings.overGame ?? true)
+/** Gets the window over the game ready some seconds after the start, and removes it after the game. */
+let coverTimer: NodeJS.Timeout | undefined
+let covering = false
+function coverReady(running = covering) {
+  clearTimeout(coverTimer)
+  covering = running
+  const on = running && canCover()
+  over?.shortcut(on, () => onGuide())
+  if (on) coverTimer = setTimeout(() => { if (covering && canCover()) over!.ready() }, Number(process.env.RGL_COVER) || 8000)
+  else if (over?.alive) void over.hide(false).then(() => { if (!covering || !canCover()) over?.drop() })
+}
+function makeOver() {
+  const wayland = LINUX && !!process.env.WAYLAND_DISPLAY && app.commandLine.getSwitchValue('ozone-platform') !== 'x11'
+  over = new Over({
+    linux: LINUX, wayland, solid: () => LINUX && !wayland && !seeThrough(toolFile('koffi', 'koffi.node')),
+    area() { const r = desk?.rect(); return (r ? screen.getDisplayMatching(screen.screenToDipRect(null, r)) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())).bounds },
+    now: () => desk?.now() ?? 0, async back(w) { await desk?.front(w) },
+    front: (w) => toFront(w), fill: (w) => tellState([w]), changed: push,
+    focused(w, v) { if (!w.isDestroyed()) w.webContents.send('front', v); padsFor(v || !!win?.isFocused()); if (v) online?.chats.seen() },
+  })
+}
+/** The button in the middle, or the key: over the game, and back to it. */
+function onGuide(pad = false) {
+  if (!over) return
+  if (over.open) return void over.hide()
+  if (cardNow?.id && Date.now() < cardNow.until) { const { id } = cardNow; cards?.dismiss(); return openMedals(id, pad) }
+  if (runView?.phase !== 'running' || !canCover()) return
+  if (win?.isFocused() && !win.isMinimized()) return void backToGame(win)
+  void over.show({ over: true, pad })
+}
+let gameWindow = 0
+async function backToGame(w: BrowserWindow) { await desk?.nudge(); w.minimize(); if (gameWindow) await desk?.front(gameWindow) }
+
 /** While a game runs: holding LB, RB and View brings the launcher in front of it, and once more brings the game back. */
 function watchCombo() {
-  if (!desk) return
-  const d = desk, combo = new Combo()
-  let game = 0, busy = false
-  const swap = async (w: BrowserWindow) => {
-    if (w.isFocused() && !w.isMinimized()) { await d.nudge(); w.minimize(); await d.front(game); return }
-    game = d.now()
-    const unread = online.chats.heads().find((h) => h.unread)
-    if (unread) ask({ chat: unread.id })
-    await toFront(w)
-  }
+  const combo = new Combo()
   setInterval(() => {
-    if (busy) return
-    if (runView?.phase !== 'running' || !(stored.settings.overGame ?? device.handheld)) { game = 0; return }
+    if (runView?.phase !== 'running' || !canCover()) { gameWindow = 0; return }
+    if (desk && !win?.isFocused() && !over!.open) gameWindow = desk.now()
     // SDL sees all controllers. Without it, those that work like an Xbox controller.
-    if (!combo.see(pads?.version ? [...held.values()].map(asXbox) : d.buttons()) || !win || win.isDestroyed()) return
-    busy = true
-    void swap(win).catch((e) => console.error('over the game', errorText(e))).finally(() => { busy = false })
+    if (!combo.see(pads?.version ? [...held.values()].map(asXbox) : desk?.buttons() ?? [])) return
+    if (over!.open) return void over!.hide()
+    if (win?.isFocused() && !win.isMinimized()) return void backToGame(win)
+    const unread = online.chats.heads().find((h) => h.unread)
+    void over!.show({ ...(unread ? { chat: unread.id } : { over: true }), pad: true })
   }, 120).unref()
 }
 
@@ -1690,10 +1758,10 @@ async function main() {
       async windows(g) { if (!LINUX) return env; const root = g.inPrefix ? g.prefix : needsProton(g, env) || g.source === 'steam' ? g.prefix ?? (await prefixRoot(ownPrefix(g))) : undefined; return root ? prefixEnv(env, root) : null },
       emulator(g) { const p = g.emu && emus.playerOf(g.emu); return p ? { id: p.app.def.id, at: p.app.config[0] ?? path.dirname(p.app.exe) } : undefined },
     },
-    medal: (g, t) => void tellMedal(g.customTitle || g.title, t), shared: LINUX ? sharedPrefixes : undefined, settings: () => stored.settings, saveSettings: saveStored, defaultFolder: gamesDir(),
+    medal: (g, t) => void tellMedal(g.customTitle || g.title, t, g.id), shared: LINUX ? sharedPrefixes : undefined, settings: () => stored.settings, saveSettings: saveStored, defaultFolder: gamesDir(),
     visible: () => !!win?.isVisible() && !win.isMinimized(), changed: push, rescan,
-    inFront: () => !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && (win.isFocused() || BrowserWindow.getFocusedWindow() === win) && runView?.phase !== 'running',
-    chat: (id) => { if (win && !win.isDestroyed()) win.webContents.send('chat', online.chats.view(id)); if (link?.heard) link.chat(linkChat(id)) },
+    inFront: () => !!over?.open || !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && (win.isFocused() || BrowserWindow.getFocusedWindow() === win) && runView?.phase !== 'running',
+    chat: (id) => { const v = online.chats.view(id); if (win && !win.isDestroyed()) win.webContents.send('chat', v); if (over?.open) over.send('chat', v); if (link?.heard) link.chat(linkChat(id)) },
     notify(f, text) {
       const near = !!win?.isFocused() && runView?.phase !== 'running'
       if (near) return toast('info', `${f.name}: ${text}`)
@@ -1763,18 +1831,20 @@ async function main() {
   })
   for (const m of METHODS) {
     ipcMain.handle(`api:${m}`, async (e, ...args) => {
-      if (e.senderFrame !== win?.webContents.mainFrame) return { error: 'Not allowed.' }
+      if (e.senderFrame !== win?.webContents.mainFrame && !(over?.alive && e.senderFrame === over.win!.webContents.mainFrame)) return { error: 'Not allowed.' }
       try { return { value: await (handlers[m] as (...a: unknown[]) => unknown)(...args) } } catch (x) { return { error: errorText(x) } }
     })
   }
   createWindow()
   watchPower()
+  makeOver()
   watchCombo()
   if (process.env.RGL_PADS !== 'window') {
+    const guide = new Guide(() => onGuide(true))
     pads = new Pads({
       koffi: toolFile('koffi', 'koffi.node'), sdl: process.env.RGL_SDL || toolFile('sdl', LINUX ? 'libSDL3.so.0' : 'SDL3.dll'), list: toolFile('sdl', 'controllers.txt'), home: device.handheld ? 'handheld' : device.name === 'Steam Deck' ? 'deck' : '',
-      changed: () => { for (const id of held.keys()) if (!pads!.list.some((p) => p.id === id)) held.delete(id); batteries.controllers(pads!.list); push() },
-      state: (s) => { held.set(s[0], s[1]); if (padFront && win && !win.isDestroyed()) win.webContents.send('pad', s) },
+      changed: () => { for (const id of held.keys()) if (!pads!.list.some((p) => p.id === id)) held.delete(id); guide.gone((id) => pads!.list.some((p) => p.id === id)); batteries.controllers(pads!.list); push() },
+      state: (s) => { held.set(s[0], s[1]); guide.see(s); if (!padFront) return; if (over?.open) over.send('pad', s); else if (win && !win.isDestroyed()) win.webContents.send('pad', s) },
       raw: (r) => { if (win && !win.isDestroyed()) win.webContents.send('pad-raw', r) },
     })
     pads.maps(stored.settings.padMaps ?? [])

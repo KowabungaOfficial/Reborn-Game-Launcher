@@ -4,7 +4,7 @@ import { eastFor, faceFor, useUsing, type Press } from '../gamepad'
 import { useUi } from '../lib'
 
 /** What can be drawn: every button that the launcher uses, and both sticks. */
-export type What = Press | 'l3' | 'ls' | 'rs' | 'dpad'
+export type What = Press | 'l3' | 'ls' | 'rs' | 'dpad' | 'guide'
 export interface Buttons { kind: PadKind; face: [Face, Face, Face, Face]; /** The right button says yes. */ east: boolean }
 
 /** The buttons of whatever is in use. Nothing for keyboard and mouse. */
@@ -46,6 +46,7 @@ export function buttonName(b: Buttons, p: What): string {
   const at = ['lb', 'rb', 'lt', 'rt'].indexOf(p)
   if (at >= 0) return SHOULDERS[b.kind][at]!
   if (p === 'back' || p === 'start') { const v = SMALL[b.kind][p === 'back' ? 0 : 1]; return WORDS[v] ?? v }
+  if (p === 'guide') return SHOULDERS[b.kind] === SONY && /^ps/.test(b.kind) ? 'the PS button' : { switch: 'the Home button', joycon: 'the Home button', deck: 'the Steam button', steam: 'the Steam button', xbox: 'the Xbox button', xbox360: 'the Guide button' }[b.kind as 'xbox'] ?? 'the button in the middle'
   return { l3: 'the left stick, pressed', r3: 'the right stick, pressed', ls: 'the left stick', rs: 'the right stick', dpad: 'the direction buttons', up: 'Up', down: 'Down', left: 'Left', right: 'Right' }[p as 'l3'] ?? ''
 }
 /** A button as it is printed on the controller. */
@@ -57,6 +58,7 @@ export function PadGlyph({ b, p }: { b: Buttons; p: What }) {
   if (p === 'back' || p === 'start') { const v = SMALL[b.kind][p === 'back' ? 0 : 1]; return <kbd className={SIGNS[v] ? 'pad small' : 'pad small word'} aria-label={name}>{SIGNS[v] ?? v}</kbd> }
   if (p === 'l3' || p === 'r3') return <kbd className="pad stick" aria-label={name}>{(p === 'l3' ? 'L' : 'R') + (SHOULDERS[b.kind] === SONY ? '3' : '')}</kbd>
   if (p === 'ls' || p === 'rs') return <kbd className="pad stick move" aria-label={name}>{p === 'ls' ? 'L' : 'R'}</kbd>
+  if (p === 'guide') return <kbd className="pad face guide" aria-label={name}><Sign><path d="M3.200 8 8 3.600 12.800 8M4.900 7v5.400h6.200V7" /></Sign></kbd>
   return <kbd className="pad plain" aria-label={name}>{SIGNS[p]}</kbd>
 }
 

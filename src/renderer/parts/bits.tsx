@@ -1,7 +1,7 @@
 import { DialogHints } from './glyphs'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { GameView, SaveBlock, SaveSummary } from '../../shared/types'
-import { useOutside, when } from '../lib'
+import { OVER, useOutside, when } from '../lib'
 import { Logo } from './logo'
 
 const PATHS = {
@@ -142,7 +142,7 @@ export function Dialog({ title, children, onClose, wide, quiet, actions }: { /**
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { const d = ref.current!; if (!d.open) { d.showModal(); (d.querySelector<HTMLElement>('[data-first]:not(:disabled)') ?? d).focus({ focusVisible: document.documentElement.hasAttribute('data-big') || undefined } as FocusOptions) } return () => d.close() }, [])
   // The window's own buttons sit above the page, so they are dimmed separately.
-  useEffect(() => { if (++dialogs === 1) void window.api.shade(true); return () => { if (--dialogs === 0) void window.api.shade(false) } }, [])
+  useEffect(() => { if (OVER) return; if (++dialogs === 1) void window.api.shade(true); return () => { if (--dialogs === 0) void window.api.shade(false) } }, [])
   return (
     <dialog ref={ref} tabIndex={-1} className={wide ? 'dialog wide' : 'dialog'} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose?.() }}>
       <header><h2>{title}</h2>{onClose && <button className="ghost square" aria-label="Close" onClick={onClose}><Icon name="close" /></button>}</header>

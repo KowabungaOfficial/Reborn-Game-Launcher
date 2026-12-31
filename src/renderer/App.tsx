@@ -1,8 +1,8 @@
-import { padMoved, setFront, setPads, setRules, setSwitching, typeInto, useGamepad, watchInput, type Press } from './gamepad'
+import { padMoved, pickPad, setFront, setPads, setRules, setSwitching, typeInto, useGamepad, watchInput, type Press } from './gamepad'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { setColors } from './colors'
 import type { AppState, ConflictInfo, Toast } from '../shared/types'
-import { ago, api, bytes, UiContext, useBrowse, useUi, when, type Route, type Ui } from './lib'
+import { ago, api, bytes, OVER, UiContext, useBrowse, useUi, when, type Route, type Ui } from './lib'
 import { Bar } from './parts/bar'
 import { Dialog } from './parts/bits'
 import { AddOne, FolderScan, PickExe } from './parts/adding'
@@ -19,6 +19,7 @@ import { Achievements } from './views/Achievements'
 import { Shops } from './views/Shops'
 import { InstallDialog, NeedHelper } from './parts/downloads'
 import { Big } from './views/Big'
+import { Over } from './views/Over'
 import { watchPads } from './pads'
 import { Chat } from './views/Chat'
 import { InviteCard } from './parts/chat'
@@ -58,7 +59,7 @@ export function App() {
   useEffect(() => setRules({ confirm: s?.settings.padConfirm ?? 'auto', look: look && look !== 'auto' && look !== 'keys' ? look : undefined }), [s?.settings.padConfirm, look])
   useEffect(() => { if (s) return watchInput({ always: s.device.gaming, first: s.device.gaming || !!s.device.handheld }) }, [!!s, s?.device.gaming, s?.device.handheld])
   useEffect(() => setSwitching(s?.platform === 'win32' && s.run?.phase === 'running'), [s?.platform, s?.run?.phase])
-  useEffect(() => { void api.state().then(setS); const a = api.onState((n) => setS((p) => (n.games && n.friends ? { ...n, games: n.games, friends: n.friends } : p && { ...n, games: n.games ?? p.games, friends: n.friends ?? p.friends }))), b = api.onToast(toast), c = api.onAsk((x) => { if (x.installers) setAdding({ what: 'installers' }); if (x.get) reach.current(x.get); if (x.play) start.current(x.play); if (x.chat) where.current({ page: 'chat', friend: x.chat }); if (x.heard) setHeard(x.heard); if (x.game) where.current({ page: 'game', id: x.game }) }); return () => { a(); b(); c() } }, [toast])
+  useEffect(() => { if (!OVER) void api.state().then(setS); const a = api.onState((n) => setS((p) => (n.games && n.friends ? { ...n, games: n.games, friends: n.friends } : p && { ...n, games: n.games ?? p.games, friends: n.friends ?? p.friends }))), b = api.onToast(toast), c = api.onAsk((x) => { if (x.over || (OVER && x.game)) where.current({ page: 'library' }); if (x.medals) where.current({ page: 'trophies', id: x.medals }); if (x.installers) setAdding({ what: 'installers' }); if (x.get) reach.current(x.get); if (x.play) start.current(x.play); if (x.chat) where.current({ page: 'chat', friend: x.chat }); if (x.pad) setTimeout(pickPad, 120); if (x.page) where.current(x.page as Route); if (x.heard) setHeard(x.heard); if (x.game) where.current({ page: 'game', id: x.game }) }); return () => { a(); b(); c() } }, [toast])
   useEffect(() => {
     if (!s) return
     const mq = matchMedia('(prefers-color-scheme: light)')
@@ -69,7 +70,7 @@ export function App() {
   }, [s?.settings.theme])
   useLayoutEffect(() => { if (s) setColors(s.settings.colors) }, [s?.settings.colors])
   // Fullscreen shows everything larger, so it can be read from a sofa.
-  const big = !!s?.fullscreen && s.setupDone, gaming = !!s?.device.gaming, held = !!s?.device.handheld && !!s.fullscreen
+  const big = OVER || (!!s?.fullscreen && s.setupDone), gaming = !!s?.device.gaming, held = !!s?.device.handheld && !!s.fullscreen
   useEffect(() => {
     const root = document.documentElement
     const set = () => { root.toggleAttribute('data-big', big); 
@@ -82,7 +83,7 @@ export function App() {
   const wantBatteries = !!s?.settings.batteries, full = useRef(true), sdl = useRef(true)
   sdl.current = s?.platform === 'linux' || !!s?.pads.version
   full.current = s?.settings.padFullReports ?? true
-  useEffect(() => { if (wantBatteries && s) return watchPads(() => sdl.current, () => full.current) }, [wantBatteries, s?.platform])
+  useEffect(() => { if (wantBatteries && s && !OVER) return watchPads(() => sdl.current, () => full.current) }, [wantBatteries, s?.platform])
   // A page starts at its top, unless one of its sections was asked for.
   useEffect(() => { if (route.page !== 'library' && !(route.page === 'settings' && route.section)) scroller.current?.scrollTo(0, 0) }, [route])
   // Nothing moves while another window, such as a game, is in front.
@@ -114,7 +115,7 @@ export function App() {
   useEffect(() => { const h = (e: Event) => toast({ id: Math.random(), kind: 'good', text: (e as CustomEvent<string>).detail }); addEventListener('say', h); return () => removeEventListener('say', h) }, [toast])
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if (e.key === 'F11') { e.preventDefault(); if (s?.setupDone) void api.fullscreen(!s.fullscreen).catch(fail); return }
+      if (e.key === 'F11') { e.preventDefault(); if (s?.setupDone && !OVER) void api.fullscreen(!s.fullscreen).catch(fail); return }
       if (document.querySelector('dialog[open]') || big) return
       if ((e.ctrlKey || e.metaKey) && e.key === 'f') { e.preventDefault(); setRoute({ page: 'library' }); search.current?.focus() }
       if (e.key === 'Escape' && route.page !== 'library' && !(e.target instanceof HTMLInputElement)) setRoute({ page: 'library' })
@@ -124,7 +125,7 @@ export function App() {
   }, [route, big, s?.setupDone, s?.fullscreen])
   // The installer list opens by itself while there is something in it to answer.
   const waiting = s?.install?.items.some((i) => i.status === 'pick')
-  useEffect(() => { if (waiting) setAdding((a) => a ?? { what: 'installers' }) }, [waiting])
+  useEffect(() => { if (waiting && !OVER) setAdding((a) => a ?? { what: 'installers' }) }, [waiting])
 
   const now = useRef(s)
   now.current = s
@@ -163,16 +164,16 @@ export function App() {
   if (!s || !ui) return null
 
   // Questions wait until nothing else is open and no game is running.
-  const free = !heard && !naming && !adding && !getting && !exeFor && !helperFor && !emuFor && !conflict && !s.run
+  const free = !OVER && !heard && !naming && !adding && !getting && !exeFor && !helperFor && !emuFor && !conflict && !s.run
   const offer = s.mods.find((m) => `${m.gameId} ${m.id}` === s.modAsk)
   return (
     <UiContext value={ui}>
-      {big ? <Big route={route} /> : <><Bar route={route} query={query} setQuery={setQuery} search={search} />
+      {OVER ? <Over route={route} /> : big ? <Big route={route} /> : <><Bar route={route} query={query} setQuery={setQuery} search={search} />
       <main ref={scroller} key={route.page} className={s.setupDone && (route.page === 'stores' || route.page === 'chat' || (route.page === 'library' && browse.view === 'details')) ? 'still' : undefined}>
         {!s.setupDone ? <Setup /> : route.page === 'library' ? <Library query={query} clear={() => setQuery('')} />
           : route.page === 'game' ? <GamePage id={route.id} key={route.id} /> : route.page === 'saves' ? <Saves /> : route.page === 'profile' ? <Profile /> : route.page === 'trophies' ? <Achievements id={route.id} /> : route.page === 'chat' ? <Chat friend={route.friend} /> : route.page === 'stores' ? <Shops store={route.store} url={route.url} key={`${route.store}${route.url}`} /> : <SettingsPage section={route.section} asked={route} />}
       </main></>}
-      <RunBar />
+      {!OVER && <RunBar />}
       {!big && <WindowHints route={route} press={press} />}
       {naming && <ProfileDialog onClose={() => setNaming(false)} />}
       {adding?.what === 'folder' && <FolderScan dir={adding.dir} onClose={() => setAdding(undefined)} />}
@@ -193,8 +194,8 @@ export function App() {
       {free && !s.update.asking && s.news && <NewsDialog />}
       {free && !s.update.asking && offer && <ModOffer key={s.modAsk} m={offer} />}
       {free && !s.update.asking && !offer && !s.chooser && !s.stage && <InviteCard big={big} />}
-      {s.chooser && <Chooser v={s.chooser} key={s.chooser.title + s.chooser.at} />}
-      {s.stage && <StageFrame {...s.stage} gaming={s.device.gaming} key={s.stage.depth} />}
+      {s.chooser && !OVER && <Chooser v={s.chooser} key={s.chooser.title + s.chooser.at} />}
+      {s.stage && !OVER && <StageFrame {...s.stage} gaming={s.device.gaming} key={s.stage.depth} />}
       <PadKeys />
       <div className="toasts" role="status">{toasts.map((t) => <div key={t.id} className={`toast ${t.kind}`}>{t.text}</div>)}</div>
     </UiContext>

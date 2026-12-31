@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { providerById } from '../../shared/providers'
 import type { Hears, TrophyPage, TrophyView } from '../../shared/types'
-import { ago, api, byText, fromName, useLoad, useUi } from '../lib'
+import { ago, api, byText, fromName, OVER, useLoad, useUi } from '../lib'
 import { Cover, Icon, Points, Select, Switch } from '../parts/bits'
 import { Logo } from '../parts/logo'
 import { PointsTotal } from './Profile'
@@ -65,7 +65,7 @@ function OneGame({ id, back, big }: { id: string; back(): void; big?: boolean })
         {list?.note && <p className="quiet-note">{list.note}</p>}
         {list?.hears && <p className="quiet-note hears">{HEARS[list.hears]} {list.hears === 'wait' ? null : <button className="link" onClick={() => void api.medalHear(id, list.hears === 'off').then(set, fail)}>{list.hears === 'on' ? 'Turn off for this game' : 'Turn on'}</button>}</p>}
         {error && <p className="quiet-note">{list ? `As of ${ago(list.at)}. ` : ''}{error}</p>}
-        <div className="actions"><button className="secondary" onClick={() => go({ page: 'game', id })}>Open the game</button>{(list?.source || list === null) && <button className="ghost" onClick={() => setChoose(true)}>{list ? 'Change the list' : 'Choose a list'}</button>}{list?.page && <button className="ghost" onClick={() => void api.openLink(list.page!)}>RetroAchievements</button>}</div></div></header>
+        <div className="actions">{!OVER && <button className="secondary" onClick={() => go({ page: 'game', id })}>Open the game</button>}{(list?.source || list === null) && <button className="ghost" onClick={() => setChoose(true)}>{list ? 'Change the list' : 'Choose a list'}</button>}{list?.page && <button className="ghost" onClick={() => void api.openLink(list.page!)}>RetroAchievements</button>}</div></div></header>
     {!!n && <><div className="medal-bar"><div className="segments" role="tablist" aria-label="Which achievements">{tab('all', 'All')}{tab('got', 'Unlocked')}{tab('open', 'Locked')}</div>{hidden && <button className="link" onClick={() => setBare(!bare)}>{bare ? 'Hide the hidden ones' : 'Show the hidden ones'}</button>}</div>
       {rows.length ? <ul className="trophy-list roomy">{rows.map((t) => <TrophyRow key={t.id} t={t} bare={bare} tick={hand ? tick(t.id) : undefined} />)}</ul> : <p className="quiet-note">{show === 'got' ? 'Nothing unlocked yet.' : 'You have all of them.'}</p>}</>}
     {choose && <ListChooser id={id} now={list?.source} onDone={set} onClose={() => setChoose(false)} />}
