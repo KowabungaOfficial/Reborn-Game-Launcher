@@ -2,7 +2,7 @@ import type { Api } from './types'
 
 export const METHODS = [
   'state', 'detectStores', 'chooseStores', 'finishSetup', 'dismissNewStores', 'rescan', 'pickFolder', 'pickExe', 'scanFolder', 'addFolderGames',
-  'forgetFolder', 'romFind', 'romAdd', 'romForget', 'setPlayer', 'addEmulator', 'removeEmulator', 'addGame', 'listExes', 'updateGame', 'setExe', 'setStart', 'setCover', 'removeGame', 'play', 'endSession', 'backup', 'backupAll', 'saves', 'locations',
+  'forgetFolder', 'romFind', 'romAdd', 'romForget', 'setPlayer', 'addEmulator', 'removeEmulator', 'addGame', 'listExes', 'updateGame', 'setExe', 'setStart', 'setCover', 'removeGame', 'play', 'endSession', 'backup', 'backupAll', 'copiesUsed', 'saves', 'locations',
   'addSavePath', 'removeSavePath', 'restore', 'conflict', 'resolve', 'openPath', 'openLink', 'setSettings', 'cloudConnect', 'cloudAnswer',
   'cloudCancel', 'cloudDisconnect', 'cloudGuessFolder',
   'protonVersions', 'protonDownload', 'protonRemove', 'setSteamTool',

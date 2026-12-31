@@ -38,6 +38,10 @@ Screenshots
     <td width="50%" valign="top"><a href="docs/screenshots/saves.jpg"><img src="docs/screenshots/saves.jpg" alt="The list of saves, each marked as safe in the cloud"></a><br>See if every save is safe, and go back to an older one.</td>
   </tr>
   <tr>
+    <td width="50%" valign="top"><a href="docs/screenshots/save-copies.jpg"><img src="docs/screenshots/save-copies.jpg" alt="The settings for save copies, with the number to keep and a switch for the cloud"></a><br>Keep as many copies of your saves as you like, on the PC and in the cloud.</td>
+    <td width="50%" valign="top"><a href="docs/screenshots/go-back.jpg"><img src="docs/screenshots/go-back.jpg" alt="The saves of a game with their dates and a button to go back to each"></a><br>If a save breaks, go back to an older one from the game's page.</td>
+  </tr>
+  <tr>
     <td width="50%" valign="top"><a href="docs/screenshots/download.jpg"><img src="docs/screenshots/download.jpg" alt="The download window of a game, with its size and folder"></a><br>Download games in the launcher, into the folder you want.</td>
     <td width="50%" valign="top"><a href="docs/screenshots/emulators.jpg"><img src="docs/screenshots/emulators.jpg" alt="The import window, with an emulator picked for each console"></a><br>Import emulator games in one step, sorted by console.</td>
   </tr>
@@ -478,10 +482,10 @@ Settings, Cloud saves has one dropdown:
 - **Games you start without the launcher,** such as from Steam or the desktop, are uploaded when they end too, while the launcher is open or in
   the tray. If it was closed, it catches up the next time you open it.
 - **Without internet** the save stays on this PC, and the launcher uploads it by itself as soon as it can.
-- **Without a cloud** nothing is uploaded. The launcher only keeps copies on this PC.
-- **History:** the last 15 saves of each game are kept, on this PC and in the cloud, and you can go back to any of them. Settings, Cloud backup
-  has 5 to 100. A new one is only made when something changed. Before you go back to an older save, the current one is kept as well (the last
-  five of those, on this PC).
+- **Copies on this PC:** the last 15 saves of each game are kept here, with or without a cloud. Settings, Save copies has any number from 1 to
+  500. A new one is made when you stop playing and the save has changed.
+- **A broken save:** open the game's page and press **Go back** next to an older one. The save you have now is kept first, so you can return to it.
+- **Copies in the cloud:** the cloud only has the newest save of each game. With **Keep the copies in the cloud too** it has as many as your PC.
 - **Between Windows and Linux:** a save from a Windows PC goes to the right place in a game's Proton prefix, and back.
 - **Steam Cloud:** games that have it are only backed up, so the two don't get in each other's way.
 - **Sync.com and Tresorit** don't let other apps sign in. The launcher uses the folder that their own app keeps in sync. The

@@ -19,7 +19,8 @@ export function GamePage({ id }: { id: string }) {
   const [pickExe, setPickExe] = useState(false)
   const [remove, setRemove] = useState(false)
   const stamp = `${g?.save.state}/${g?.save.blocks.map((b) => b.id + b.cloud).join()}`
-  const saves = useLoad(() => api.saves(id), [id, stamp])
+  const [wentBack, setWentBack] = useState(0)
+  const saves = useLoad(() => api.saves(id), [id, stamp, wentBack])
   const places = useLoad(() => api.locations(id), [id, stamp, s.saveData.ready, s.games.length])
   const [placeRev, setPlaceRev] = useState(0)
   const custom = useLoad(() => api.locations(id), [placeRev])
@@ -71,7 +72,7 @@ export function GamePage({ id }: { id: string }) {
         <header className="panel-head"><div><h2>Saves</h2><p className={line.tone}>{line.text}{g.save.lastSavedAt && ['synced', 'local'].includes(g.save.state) && !g.save.message ? `. Last change ${ago(g.save.lastSavedAt)}` : ''}</p></div>
           {g.save.state === 'conflict' ? <button className="primary" onClick={() => chooseSave(id)}>Choose a save</button> : <button className="secondary" disabled={g.save.state === 'working' || running || !where.length || !!g.noSaves} onClick={() => void api.backup(id).catch(fail)}>Back up now</button>}
         </header>
-        {!!g.save.blocks.length && <Blocks blocks={g.save.blocks} keep={s.settings.keep} />}
+        {!!g.save.blocks.length && <Blocks blocks={g.save.blocks} keep={s.settings.copies ? s.settings.keep : 1} />}
         {!!saves?.length && <SaveList saves={saves} onRestore={setRestore} disabled={running || g.save.state === 'working'} />}
         {g.sharedSave && <p className="quiet-note">{g.sharedSave} hold the saves of all its games. They are backed up together, and going back to an older save changes every game on them.</p>}
         {!saves?.length && <p className="quiet-note">{g.noSaves ?? (g.save.state === 'unknown-location' ? g.away ? 'Nobody has listed where this game keeps its saves yet.' : !s.settings.findSaves ? 'Nobody has listed where this game keeps its saves yet. Add the folder yourself below.' : g.saveLooked ? 'The launcher looked for its saves after you played, and isn’t sure yet. It looks again the next time, or you can add the folder yourself below.' : 'Nobody has listed where this game keeps its saves yet. The launcher looks for them after you play it.' : 'Your first save shows up here after you play, or when you press “Back up now”.')}</p>}
@@ -109,7 +110,7 @@ export function GamePage({ id }: { id: string }) {
       {uninstall && <Uninstall g={g} onClose={() => setUninstall(false)} />}
       {pickExe && <PickExe id={id} onClose={() => setPickExe(false)} />}
       {remove && <Dialog title={`Remove ${g.title}?`} onClose={() => setRemove(false)} actions={<button className="primary" onClick={() => void api.removeGame(id).then(() => go({ page: 'library' }), fail)}>Remove from library</button>}><p>It disappears from Reborn Game Launcher only. Nothing is uninstalled, and saves stay on this PC and in the cloud.</p></Dialog>}
-      {restore && <Dialog title="Go back to this save?" onClose={() => setRestore(undefined)} actions={<button className="primary" onClick={() => { const r = restore; setRestore(undefined); void api.restore(id, r.id).catch(fail) }}>Go back to this save</button>}>
+      {restore && <Dialog title="Go back to this save?" onClose={() => setRestore(undefined)} actions={<button className="primary" onClick={() => { const r = restore; setRestore(undefined); void api.restore(id, r.id).catch(fail).finally(() => setWentBack((n) => n + 1)) }}>Go back to this save</button>}>
         <p>{g.title} will continue from <b>{when(restore.savedAt)}</b>, saved on {restore.device}. Your current save is kept in the list first.{g.sharedSave ? ` This changes all games on ${g.sharedSave}.` : ''}</p>
       </Dialog>}
     </section>

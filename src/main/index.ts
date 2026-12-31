@@ -94,7 +94,7 @@ app.setAppUserModelId('io.github.kowabungaofficial.RebornGameLauncher')
 protocol.registerSchemesAsPrivileged([{ scheme: 'art', privileges: { standard: true, secure: true } }])
 
 const DEFAULTS: Settings = {
-  theme: 'dark', stores: null, askedStores: [], gameFolders: [], uploadAfterPlay: true, fetchBeforePlay: true, keep: 15,
+  theme: 'dark', stores: null, askedStores: [], gameFolders: [], uploadAfterPlay: true, fetchBeforePlay: true, copies: true, keep: 15, cloudCopies: false,
   includeConfig: false, minimizeOnPlay: true, closeToTray: false, openAtLogin: false, cloudFolder: 'Reborn Game Launcher', proton: 'latest:ge',
   updateNotices: true, modOffers: true, modsMuted: [], startFullscreen: false, playButtons: false, batteries: true, padFullReports: true,
   nameAsked: false, installDir: '', askInstall: true, autoUpdateGames: true, sharePlaying: true, chat: true, gamePass: false, riotLocal: false, medals: true, medalNotes: true, medalSound: true, medalPlace: 'bottom', findSaves: true, recomps: true,
@@ -434,8 +434,9 @@ async function emusWithSaves(games: (Game & { emu: EmuGame })[]): Promise<Game[]
   return out
 }
 
-async function backupAll(quiet: boolean, only: (g: Game) => boolean = () => true): Promise<number> {
-  if (bulk) return 0
+/** `here`: only copies on this PC. */
+async function backupAll(quiet: boolean, only: (g: Game) => boolean = () => true, here = false): Promise<{ made: number; uploaded: number }> {
+  if (bulk) return { made: 0, uploaded: 0 }
   const all = [...library.games.values()].filter((g) => !g.missing && wantsAuto(g) && g.id !== runView?.gameId && only(g))
   const games = [...all.filter((g) => !g.emu), ...(await emusWithSaves(all.filter(isEmu)))]
   let made = 0, failed = 0, conflicts = 0, uploaded = 0
@@ -445,7 +446,7 @@ async function backupAll(quiet: boolean, only: (g: Game) => boolean = () => true
       bulk = { ...bulk, label: g.customTitle || g.title }
       push()
       try {
-        const r = await engine.backup(engineGame(g), quiet ? 'changed' : 'manual', quiet)
+        const r = await engine.backup(engineGame(g), quiet ? 'changed' : 'manual', quiet, here)
         if (r.made) made++
         if (r.uploaded) uploaded++
         if (r.conflict) conflicts++
@@ -458,14 +459,17 @@ async function backupAll(quiet: boolean, only: (g: Game) => boolean = () => true
   push()
   if (conflicts) toast('info', conflicts === 1 ? 'One game has two different saves. Choose one on the Saves page.' : `${conflicts} games have two different saves. Choose on the Saves page.`)
   else if (!quiet) toast(failed ? 'bad' : 'good', failed ? `${failed} ${failed === 1 ? 'game' : 'games'} could not be backed up. See the Saves page.` : made ? `${made} new ${made === 1 ? 'save' : 'saves'} backed up.` : 'Everything is already backed up.')
-  return uploaded
+  return { made, uploaded }
 }
 
 // ---------------------------------------------------------------- playing
 
+/** When a game ends: with a cloud its save goes there, and copies stay on this PC. */
+const uploads = () => !!stored.cloud && stored.settings.uploadAfterPlay
+const afterPlay = () => uploads() || stored.settings.copies
 async function backupAfter(g: Game) {
   try {
-    const r = await engine.backup(engineGame(g), 'after-play')
+    const r = await engine.backup(engineGame(g), 'after-play', false, !uploads())
     if (r.uploaded) { stored.lastSync = Date.now(); await saveStored() }
     if (r.conflict) toast('info', `${g.title}: another PC has newer progress. Choose which save to keep.`)
     else if (r.made) toast('good', r.uploaded ? `${g.title}: save uploaded.` : `${g.title}: save backed up on this PC.`)
@@ -484,8 +488,8 @@ async function endedElsewhere(what: { game: Game } | { emulator: string }, began
     const app = emus.apps.find((a) => a.key === what.emulator)
     if (!app) return
     await emus.reread(app).catch(() => {})
-    const n = await backupAll(true, (g) => isEmu(g) && emus.playerOf(g.emu)?.app.key === app.key)
-    if (n) toast('good', `${app.def.name}: ${n === 1 ? 'one save' : `${n} saves`} uploaded.`)
+    const r = await backupAll(true, (g) => isEmu(g) && emus.playerOf(g.emu)?.app.key === app.key, !uploads()), n = r.uploaded || r.made
+    if (n) toast('good', `${app.def.name}: ${n === 1 ? 'one save' : `${n} saves`} ${r.uploaded ? 'uploaded' : 'backed up on this PC'}.`)
     return
   }
   const g = library.games.get(what.game.id)
@@ -698,7 +702,7 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
         await new Promise((r) => setTimeout(r, 1500)) // the last writes of a closing game
         await learnSaves(g, began).catch((e) => console.error('saves', errorText(e)))
       }
-      if (wantsAuto(g) && (stored.settings.uploadAfterPlay || cloud.status === 'off')) {
+      if (wantsAuto(g) && afterPlay()) {
         runView = { gameId: id, phase: 'saving', since: Date.now() }
         push()
         await new Promise((r) => setTimeout(r, 1500)) // the last writes of a closing game
@@ -864,6 +868,7 @@ const handlers: Handlers = {
     toast(r.conflict ? 'info' : 'good', r.conflict ? 'Another PC has newer progress. Choose which save to keep.' : r.uploaded ? 'Save uploaded.' : r.made ? 'Save backed up on this PC.' : 'Nothing changed since the last save.')
   },
   backupAll: async () => { await backupAll(false) },
+  copiesUsed: () => engine.used(),
   saves: (id) => engine.snapshots(engineGame(game(id))),
   locations: (id) => engine.locations(engineGame(game(id))),
   async addSavePath(id, kind) {
@@ -888,7 +893,9 @@ const handlers: Handlers = {
     if (runView?.gameId === id) throw new Error('Close the game first.')
     const g = game(id)
     if (needsProton(g, env) && !g.prefix && !g.inPrefix) { await makeSkeleton(ownPrefix(g)); g.prefix = await prefixRoot(ownPrefix(g)) }
-    return engine.restore(engineGame(g), snap)
+    const r = await engine.restore(engineGame(g), snap)
+    toast('good', `${g.customTitle || g.title} goes on from the save you picked.`)
+    return r
   },
   conflict: async (id): Promise<ConflictInfo | null> => { const g = game(id); const c = await engine.conflict(engineGame(g)); push(); return c && { ...c, gameId: id, title: g.customTitle || g.title } },
   async resolve(id, choice) { await engine.resolve(engineGame(game(id)), choice); stored.lastSync = Date.now(); await saveStored() },
@@ -897,14 +904,14 @@ const handlers: Handlers = {
   async setSettings(p) {
     const s = stored.settings
     const before = s.cloudFolder
-    for (const k of ['uploadAfterPlay', 'fetchBeforePlay', 'includeConfig', 'minimizeOnPlay', 'closeToTray', 'openAtLogin', 'updateNotices', 'updateAuto', 'modOffers', 'startFullscreen', 'playButtons', 'batteries', 'padFullReports', 'askInstall', 'autoUpdateGames', 'sharePlaying', 'gamePass', 'riotLocal', 'chat', 'medals', 'medalNotes', 'medalSound', 'findSaves', 'recomps', 'nameAsked', 'overGame'] as const) if (typeof p[k] === 'boolean') s[k] = p[k]
+    for (const k of ['copies', 'cloudCopies', 'uploadAfterPlay', 'fetchBeforePlay', 'includeConfig', 'minimizeOnPlay', 'closeToTray', 'openAtLogin', 'updateNotices', 'updateAuto', 'modOffers', 'startFullscreen', 'playButtons', 'batteries', 'padFullReports', 'askInstall', 'autoUpdateGames', 'sharePlaying', 'gamePass', 'riotLocal', 'chat', 'medals', 'medalNotes', 'medalSound', 'findSaves', 'recomps', 'nameAsked', 'overGame'] as const) if (typeof p[k] === 'boolean') s[k] = p[k]
     if (p.theme && ['system', 'dark', 'light'].includes(p.theme)) { s.theme = p.theme; nativeTheme.themeSource = p.theme; paintTitleBar() }
     if ('colors' in p) { s.colors = cleanColors(p.colors); paintTitleBar(); win?.setBackgroundColor(backColor()) }
     if (p.padConfirm && ['auto', 'south', 'east'].includes(p.padConfirm)) s.padConfirm = p.padConfirm
     if (p.medalPlace && CARD_PLACES.includes(p.medalPlace)) s.medalPlace = p.medalPlace
     if (p.padLook && /^[a-z0-9]{2,9}$/.test(p.padLook)) s.padLook = p.padLook
     if ('padFullReports' in p || 'overGame' in p) padsFor(padFront)
-    if (typeof p.keep === 'number') s.keep = Math.min(100, Math.max(1, Math.round(p.keep)))
+    if (typeof p.keep === 'number') s.keep = Math.min(500, Math.max(1, Math.round(p.keep) || 1))
     if (typeof p.proton === 'string') s.proton = p.proton
     if (typeof p.installDir === 'string' && (!p.installDir || path.isAbsolute(p.installDir))) s.installDir = p.installDir
     if ('profileFrom' in p) s.profileFrom = p.profileFrom
@@ -1561,12 +1568,12 @@ function watchPower() {
   }, 15_000).unref()
 }
 
-/** Only with a cloud: then the save of a game that ran without the launcher is uploaded when it ends. */
+/** Games that run without the launcher get their save copied or uploaded when they end, like all others. */
 function watchElsewhere() {
   try {
     const look = LINUX ? linuxLook() : windowsLook(toolFile('koffi', 'koffi.node'))
     new Elsewhere({ env, look, games: () => library.games.values(), emulators: () => emus.apps, own: () => runView?.gameId, ended: (w, began) => void endedElsewhere(w, began).catch((e) => console.error('elsewhere', errorText(e))) })
-      .start(() => !!stored.cloud && stored.settings.uploadAfterPlay && !quitting, Number(process.env.RGL_ELSEWHERE) || undefined)
+      .start(() => afterPlay() && !quitting, Number(process.env.RGL_ELSEWHERE) || undefined)
   } catch (e) { console.error('elsewhere', errorText(e)) }
 }
 
@@ -1586,6 +1593,8 @@ async function main() {
     // The entry that starts the launcher at sign-in still names the old program.
     if (LINUX) await fs.rm(path.join(realEnv(app.getPath('documents')).xdgConfig, 'autostart', 'savepoint.desktop'), { force: true })
   }
+  // Before there was a choice, the cloud had all copies. They aren't deleted without asking.
+  if (j?.cloud && j.settings && !('cloudCopies' in j.settings)) stored.settings.cloudCopies = true
   // The look from version 1.0.0 on is made for dark. Who picks another one afterwards keeps it.
   if ((j?.look ?? 0) < 2 && stored.settings.theme === 'system') stored.settings.theme = 'dark'
   stored.look = 2
@@ -1610,7 +1619,7 @@ async function main() {
   if (stored.settings.stores) stored.settings.stores = stored.settings.stores.filter((s) => library.stores.some((x) => x.id === s))
   db = new SaveDatabase(dataDir, path.join(__dirname, 'manifest-worker.cjs'), fetchNet, process.env.RGL_MANIFEST_URL)
   await db.load()
-  engine = new SaveEngine({ dir: dataDir, pcDir, env, device: stored.device, lookup: knownSaves, keep: () => stored.settings.keep, includeConfig: () => stored.settings.includeConfig, changed: push })
+  engine = new SaveEngine({ dir: dataDir, pcDir, env, device: stored.device, lookup: knownSaves, keep: () => (stored.settings.copies ? stored.settings.keep : 1), cloudCopies: () => stored.settings.copies && stored.settings.cloudCopies, includeConfig: () => stored.settings.includeConfig, changed: push })
   await engine.init()
   covers = new Covers(path.join(dataDir, 'covers'), fetchNet, (g) => db.find(engineGame(g))?.steam, async (g) => (g.source === 'gog' ? online.gog.art(g.sourceId) : { hero: g.heroUrl }), smallCover)
   ratings = new Ratings(path.join(dataDir, 'deck.json'), fetchNet)
@@ -1771,11 +1780,10 @@ async function main() {
   await updateSaveData()
   rate()
   if (protons && stored.settings.proton.startsWith('latest:') && protons.builds.some((b) => b.family === stored.settings.proton.slice(7))) void protons.updateLatest(stored.settings.proton.slice(7)).then((b) => b && push(), () => {})
-  if (stored.cloud) {
-    await connected
-    // Catches games that were played while the launcher was closed.
-    if (cloud.status === 'ready' && stored.settings.uploadAfterPlay) await backupAll(true)
-  }
+  // Catches games that were played while the launcher was closed.
+  await connected
+  if (uploads() && cloud.status === 'ready') await backupAll(true)
+  else if (stored.settings.copies) await backupAll(true, (g) => engine.summary(engineGame(g)).blocks.length > 0, true)
   watchElsewhere()
 }
 

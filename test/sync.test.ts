@@ -38,9 +38,9 @@ describe.each(['webdav', 's3', 'folder'] as const)('two PCs through %s', (kind) 
   const id = kind === 'folder' ? 'folder' : kind
   let folder = 0
   /** Two PCs signed in to the same, empty cloud folder. */
-  async function pair(o: { keep?: number } = {}) {
+  async function pair(o: { keep?: number; cloudCopies?: boolean } = {}, second = o) {
     const at = `Run${++folder}`
-    const make = async (name: string) => {
+    const make = async (name: string, o: { keep?: number; cloudCopies?: boolean }) => {
       const home = await tmp()
       const rc = new Rclone(BIN, path.join(home, 'rclone.conf'), 'key')
       daemons.push(rc)
@@ -51,7 +51,7 @@ describe.each(['webdav', 's3', 'folder'] as const)('two PCs through %s', (kind) 
       const file = path.join(home, 'Documents/My Games/Lantern Keep/slot1.sav')
       return { home, engine, file, g: game(path.join(home, 'game')), dir: path.dirname(file), cloud }
     }
-    return [await make('Desktop'), await make('Laptop')] as const
+    return [await make('Desktop', o), await make('Laptop', second)] as const
   }
   const t0 = Date.now() - 100 * HOUR
 
@@ -160,6 +160,51 @@ describe.each(['webdav', 's3', 'folder'] as const)('two PCs through %s', (kind) 
     expect((await a.cloud.list('', true)).length).toBe(6) // a zip and a json each
     const fresh = (await a.engine.snapshots(a.g))[0]!
     expect(fresh).toMatchObject({ current: true, cloud: true })
+  })
+
+  it('keeps copies on this PC and only the newest save in the cloud', async () => {
+    const [a, b] = await pair({ keep: 4, cloudCopies: false })
+    for (let i = 0; i < 6; i++) { await put(a.file, `v${i}`, t0 + i * HOUR); expect(await a.engine.backup(a.g, 'after-play')).toMatchObject({ made: true, uploaded: true, conflict: false }) }
+    expect(a.engine.summary(a.g)).toMatchObject({ state: 'synced' })
+    expect(a.engine.summary(a.g).blocks.map((x) => x.cloud)).toEqual([true, false, false, false])
+    expect((await a.cloud.list('', true)).length).toBe(2)
+    expect(await a.engine.backup(a.g, 'after-play')).toMatchObject({ made: false, uploaded: false }) // the older ones aren't sent again
+    expect((await a.cloud.list('', true)).length).toBe(2)
+    expect(await a.engine.used()).toMatchObject({ copies: 4 })
+    // The other PC still goes on from it, and its save comes back.
+    expect(await b.engine.prepare(b.g)).toMatchObject({ action: 'fetched', from: 'Desktop' }); expect(await read(b.file)).toBe('v5')
+    await put(b.file, 'v6', t0 + 6 * HOUR); await b.engine.backup(b.g, 'after-play')
+    expect(await a.engine.prepare(a.g)).toMatchObject({ action: 'fetched', from: 'Laptop' }); expect(await read(a.file)).toBe('v6')
+    // A broken save: back to an older copy, which the other PC gets as well.
+    await put(a.file, '', t0 + 7 * HOUR); await a.engine.backup(a.g, 'after-play')
+    const old = (await a.engine.snapshots(a.g)).find((x) => !x.current && x.size > 0 && !x.cloud)!
+    await a.engine.restore(a.g, old.id); const back = await read(a.file); expect(back).toMatch(/^v\d$/)
+    expect(await b.engine.prepare(b.g)).toMatchObject({ action: 'fetched' }); expect(await read(b.file)).toBe(back)
+  })
+
+  it('asks about two saves also when the cloud has no older ones', async () => {
+    const [a, b] = await pair({ cloudCopies: false })
+    await put(a.file, 'start', t0); await a.engine.backup(a.g, 'after-play'); await b.engine.prepare(b.g)
+    await put(b.file, 'laptop progress', t0 + HOUR)
+    await put(a.file, 'desktop progress', t0 + 2 * HOUR); await a.engine.backup(a.g, 'after-play')
+    expect(await b.engine.backup(b.g, 'after-play')).toMatchObject({ uploaded: true, conflict: true })
+    await a.engine.backup(a.g, 'after-play'); expect(await a.engine.prepare(a.g)).toEqual({ action: 'none' }); expect(await read(a.file)).toBe('desktop progress')
+    await b.engine.resolve(b.g, 'local'); expect(b.engine.summary(b.g).state).toBe('synced')
+    expect(await a.engine.prepare(a.g)).toMatchObject({ action: 'fetched', from: 'Laptop' }); expect(await read(a.file)).toBe('laptop progress')
+  })
+
+  it('leaves the copies of a PC alone that wants them in the cloud', async () => {
+    const [a, b] = await pair({ keep: 5 }, { keep: 5, cloudCopies: false })
+    for (let i = 0; i < 4; i++) { await put(a.file, `v${i}`, t0 + i * HOUR); await a.engine.backup(a.g, 'after-play') }
+    await b.engine.prepare(b.g)
+    for (let i = 4; i < 7; i++) { await put(b.file, `v${i}`, t0 + i * HOUR); await b.engine.backup(b.g, 'after-play') }
+    expect((await a.cloud.list('', true)).length).toBe(10) // four of one PC, the newest one of the other
+  })
+
+  it('can copy without uploading', async () => {
+    const [a] = await pair()
+    await put(a.file, 'one', t0); expect(await a.engine.backup(a.g, 'after-play', false, true)).toEqual({ made: true, uploaded: false, conflict: false })
+    expect(a.engine.summary(a.g).blocks).toMatchObject([{ cloud: false }]); expect(await a.cloud.list('', true).catch(() => [])).toEqual([])
   })
 })
 

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { providerById } from '../../shared/providers'
 import type { Settings } from '../../shared/types'
 import { ago, api, bytes, useUi } from '../lib'
-import { Dialog, Select, Switch } from '../parts/bits'
+import { Count, Dialog, Select, Switch } from '../parts/bits'
 import { OwnPlaces } from '../parts/ownstore'
 import { AccountSettings } from '../parts/accounts'
 import { ProfileForm } from '../parts/people'
@@ -60,7 +60,7 @@ export function SettingsPage({ section, asked }: { section?: string; asked?: obj
   const connected = (c.status === 'ready' || c.status === 'error') && !change
   const used = st.stores ?? []
   const deck = s.platform === 'linux' && s.device.steam !== undefined, deckName = s.device.name === 'Steam Deck' ? 'Steam Deck' : 'Gaming Mode', heldName = s.device.name === 'this handheld' ? 'Handheld' : s.device.name!
-  const sections = [['profile', 'Profile'], ['colors', 'Look and colors'], ['controllers', 'Controllers'], ['accounts', 'Accounts'], ['medals', 'Achievements'], ['cloud', 'Cloud backup'], ['games', 'Stores and folders'], ['downloads', 'Downloads'], ['launchers', 'Store launchers'], ['emulators', 'Emulators'], ['art', 'Artwork'], ['mods', 'Mods'], ...(s.proton ? [['proton', 'Proton']] : []), ...(deck ? [['deck', deckName]] : []), ...(s.device.handheld ? [['handheld', heldName]] : []), ['app', 'App']] as [string, string][]
+  const sections = [['profile', 'Profile'], ['colors', 'Look and colors'], ['controllers', 'Controllers'], ['accounts', 'Accounts'], ['medals', 'Achievements'], ['copies', 'Save copies'], ['cloud', 'Cloud backup'], ['games', 'Stores and folders'], ['downloads', 'Downloads'], ['launchers', 'Store launchers'], ['emulators', 'Emulators'], ['art', 'Artwork'], ['mods', 'Mods'], ...(s.proton ? [['proton', 'Proton']] : []), ...(deck ? [['deck', deckName]] : []), ...(s.device.handheld ? [['handheld', heldName]] : []), ['app', 'App']] as [string, string][]
   return (
     <section className="settings" ref={root}>
       <nav aria-label="Settings">{sections.map(([id, label]) => <a key={id} href={`#${id}`} aria-current={at === id || undefined} onClick={(e) => { e.preventDefault(); root.current?.querySelector(`#${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>{label}</a>)}</nav>
@@ -91,6 +91,20 @@ export function SettingsPage({ section, asked }: { section?: string; asked?: obj
           <AchievementSettings />
         </section>
 
+        <section id="copies" className="panel">
+          <h2>Save copies</h2>
+          <p className="help">When you stop playing and the save has changed, a copy of it stays on this PC. If a save ever breaks, open the game’s page and go back to an older one.</p>
+          <Switch label="Keep copies of my saves" on={st.copies} help={st.copies ? undefined : connected ? 'Only the newest save of each game is kept, for the cloud.' : 'No new copies are made.'} onChange={(v) => set({ copies: v })} />
+          {st.copies && <>
+            <div className="row"><div><b>How many of each game</b><p className="help">The last {st.keep} {st.keep === 1 ? 'save is' : 'saves are'} kept, and older ones are deleted.</p></div><Count label="How many saves of each game" value={st.keep} min={1} max={500} onChange={(keep) => set({ keep })} /></div>
+            {connected ? <Switch label="Keep the copies in the cloud too" on={st.cloudCopies} help={st.cloudCopies ? `The last ${st.keep} are in ${p?.name ?? 'the cloud'} as well. When you turn this off, older ones are deleted there after the next upload.` : 'Off: the cloud only has the newest save of each game.'} onChange={(v) => set({ cloudCopies: v })} />
+              : <div className="row"><div><b>Keep the copies in the cloud too</b><p className="help">They are only on this PC until you choose a cloud.</p></div><button className="secondary" onClick={() => root.current?.querySelector('#cloud')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Choose a cloud</button></div>}
+          </>}
+          <Switch label="Find saves by itself" on={st.findSaves} help="For games whose save folder nobody has listed. After you play one, the launcher looks for what it wrote, and remembers the place." onChange={(v) => set({ findSaves: v })} />
+          <Switch label="Include game settings" on={st.includeConfig} help="Graphics and control settings often differ between PCs, so this is off." onChange={(v) => set({ includeConfig: v })} />
+          <CopiesUsed />
+        </section>
+
         <section id="cloud" className="panel">
           <h2>Cloud backup</h2>
           <p className="help">For your saves, the hours you played, and the achievements that the launcher keeps itself.</p>
@@ -106,9 +120,6 @@ export function SettingsPage({ section, asked }: { section?: string; asked?: obj
             <Switch label="Upload saves after I play" on={st.uploadAfterPlay} help="Also for games that you start from Steam or the desktop, while the launcher is open or in the tray." onChange={(v) => set({ uploadAfterPlay: v })} />
             <Switch label="Get newer saves before I play" on={st.fetchBeforePlay} help="If both PCs have new progress, the launcher asks which one to use." onChange={(v) => set({ fetchBeforePlay: v })} />
           </>}
-          <Switch label="Find saves by itself" on={st.findSaves} help="For games whose save folder nobody has listed. After you play one, the launcher looks for what it wrote, and remembers the place." onChange={(v) => set({ findSaves: v })} />
-          <Switch label="Include game settings" on={st.includeConfig} help="Graphics and control settings often differ between PCs, so this is off." onChange={(v) => set({ includeConfig: v })} />
-          <div className="row"><div><b>Saves to keep per game</b><p className="help">Older ones are deleted, here and in the cloud.</p></div><Select label="Saves to keep per game" value={String(st.keep)} options={[...new Set([5, 10, 15, 30, 60, 100, st.keep])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: String(n) }))} onChange={(v) => set({ keep: Number(v) })} /></div>
           <FolderName value={st.cloudFolder} onSave={(cloudFolder) => set({ cloudFolder })} />
         </section>
 
@@ -212,4 +223,10 @@ function DefaultFolder() {
 function FolderName({ value, onSave }: { value: string; onSave(v: string): void }) {
   const [v, set] = useState(value)
   return <label className="field"><span>Folder in the cloud</span><input value={v} spellCheck={false} onChange={(e) => set(e.target.value)} onBlur={() => { if (v.trim() && v !== value) onSave(v.trim()); else set(value) }} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} /><small className="faint">Use the same name on every PC.</small></label>
+}
+
+function CopiesUsed() {
+  const { s, go } = useUi(), [used, setUsed] = useState<{ copies: number; bytes: number }>(), all = s.games.reduce((n, g) => n + g.save.blocks.length, 0)
+  useEffect(() => { void api.copiesUsed().then(setUsed, () => {}) }, [all])
+  return used?.copies ? <p className="quiet-note">{used.copies === 1 ? 'One copy uses' : `${used.copies.toLocaleString('en-US')} copies use`} {bytes(used.bytes)} on this PC. <button className="link" onClick={() => go({ page: 'saves' })}>See all saves</button></p> : null
 }

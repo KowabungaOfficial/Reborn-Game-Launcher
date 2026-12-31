@@ -411,7 +411,7 @@ main > section.setup { zoom: var(--zoom); }
 /* Logos of stores and clouds, beside their names. */
 .logo { display: grid; place-items: center; flex: none; width: 34px; height: 34px; color: var(--text); } .logo img, .logo > svg { display: block; width: 100%; height: 100%; object-fit: contain; } .logo > svg:not(.icon) { padding: 1px; } .logo .icon { color: var(--soft); padding: 3px; }
 .logo.small { width: 20px; height: 20px; } .logo.small .icon { padding: 0; } .logo[data-logo='gamejolt'] { color: #ccff00; } :root[data-theme='light'] .logo[data-logo='gamejolt'] { color: #16250a; } .tv .logo[data-logo='gamejolt'] { color: #ccff00; }
-.logo[data-logo='amazon'] svg { scale: 1.08; } .lines li > .logo { flex: none; }
+.row > .logo { margin-right: var(--s4); } .row > .logo + div { flex: 1; } .logo[data-logo='amazon'] svg { scale: 1.08; } .lines li > .logo { flex: none; }
 .select-button { gap: 10px; } .select-button > span:not(.logo) { flex: 1; } .option { gap: 11px; } .option > span:not(.logo) { flex: 1; } .shops > nav button, .big-shops > nav button { display: flex; align-items: center; gap: 11px; } .shops > nav button:not([aria-current]):not(:hover) .logo { opacity: .86; } .big-shops .logo.small { width: 1.5em; height: 1.5em; }
 .logo-row { display: flex; flex-wrap: wrap; gap: 10px 20px; } .logo-row li { display: flex; align-items: center; gap: 9px; color: var(--faint); } .logo-row li:not([data-on]) .logo { opacity: .5; } .logo-row li[data-on] { color: var(--text); } .medal-games small .logo { display: inline-grid; width: 15px; height: 15px; margin-right: 6px; vertical-align: -3px; }
 .checks label > .logo + span { flex: 1; }
@@ -423,3 +423,7 @@ main > section.setup { zoom: var(--zoom); }
 .medals-sum { display: flex; align-items: center; gap: var(--s5); flex: none; } .medal-strip .points { margin-left: auto; align-self: center; font-size: 14px; } .medal-strip button > span:nth-child(2) { min-width: 0; }
 .medal-games button { grid-template-columns: 38px minmax(120px, 1.5fr) minmax(80px, 1fr) 84px 128px; } .medal-games .points { justify-content: flex-end; font-size: 14px; }
 .trophy-list li { grid-template-columns: 46px minmax(0, 1fr) auto 52px; } .trophy-list .points { justify-content: flex-end; font-size: 14px; } .trophy-list li.locked .points { color: var(--faint); } .with-icon .points, .panel-head p .points { margin-left: 10px; } .panel-head p .points { vertical-align: -4px; } .medals-game .points { justify-self: start; }
+
+/* A number with a button on each side */
+.number { display: flex; align-items: center; flex: none; height: 38px; padding: 0 3px; border-radius: 19px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line); } .number:focus-within { box-shadow: inset 0 0 0 1px var(--blue); }
+.number button { width: 32px; height: 32px; border-radius: 50%; color: var(--blue-text); font-size: 19px; line-height: 1; } .number button:hover:enabled { background: var(--hover); } .number button:disabled { opacity: .35; } .number input { width: 46px; height: 32px; padding: 0; border: 0; background: none; box-shadow: none; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; } .number input:focus { outline: none; box-shadow: none; }

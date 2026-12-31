@@ -31,9 +31,9 @@ export const HERO: ManifestGame = {
 }
 
 let n = 0
-export async function pc(name: string, home: string, env: Env, o: { keep?: number; entry?: ManifestGame | null } = {}) {
+export async function pc(name: string, home: string, env: Env, o: { keep?: number; cloudCopies?: boolean; entry?: ManifestGame | null } = {}) {
   const dir = path.join(home, '.reborn-game-launcher')
-  const engine = new SaveEngine({ dir, env, device: { id: `dev${++n}`, name }, lookup: () => (o.entry === undefined ? HERO : o.entry), keep: () => o.keep ?? 15, includeConfig: () => false, changed() {} })
+  const engine = new SaveEngine({ dir, env, device: { id: `dev${++n}`, name }, lookup: () => (o.entry === undefined ? HERO : o.entry), keep: () => o.keep ?? 15, cloudCopies: () => o.cloudCopies ?? true, includeConfig: () => false, changed() {} })
   await engine.init()
   return engine
 }

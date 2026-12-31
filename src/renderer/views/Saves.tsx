@@ -27,7 +27,7 @@ export function Saves() {
         return (
           <li key={g.id}>
             <button className="save-open" onClick={() => go({ page: 'game', id: g.id })}><Cover g={g} small /><span><b>{g.sharedSave ?? g.title}</b><small className={l.tone}>{l.text}</small></span></button>
-            <Blocks blocks={g.save.blocks} keep={s.settings.keep} />
+            <Blocks blocks={g.save.blocks} keep={s.settings.copies ? s.settings.keep : 1} />
             {g.save.state === 'conflict' ? <button className="primary" onClick={() => chooseSave(g.id)}>Choose</button> : <span className="faint">{g.save.lastSavedAt ? ago(g.save.lastSavedAt) : ''}</span>}
           </li>
         )

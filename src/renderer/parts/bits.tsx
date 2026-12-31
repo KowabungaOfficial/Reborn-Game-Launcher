@@ -228,6 +228,31 @@ export function Cover({ g, small }: { g: Pick<GameView, 'title' | 'cover' | 'sys
   return <div className={small ? 'cover small' : 'cover'}>{g.cover && bad !== g.cover ? <img src={g.cover} alt="" loading="lazy" draggable={false} onError={() => setBad(g.cover)} /> : <Sprite title={g.title} />}</div>
 }
 
+/** A number to type, with a button on each side for controllers and quick changes. */
+export function Count({ value, min, max, label, onChange }: { value: number; min: number; max: number; label: string; onChange(n: number): void }) {
+  const [v, setV] = useState(String(value)), now = useRef(value), wait = useRef<ReturnType<typeof setTimeout>>(undefined), send = useRef(onChange)
+  send.current = onChange
+  // Quick presses are counted here, and only the last number is passed on.
+  useEffect(() => { if (!wait.current) { now.current = value; setV(String(value)) } }, [value])
+  const pass = () => { if (!wait.current) return; clearTimeout(wait.current); wait.current = undefined; send.current(now.current) }
+  useEffect(() => pass, [])
+  const say = (n: number) => {
+    const x = Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : now.current
+    setV(String(x))
+    if (x === now.current) return
+    now.current = x
+    clearTimeout(wait.current)
+    wait.current = setTimeout(pass, 400)
+  }
+  return (
+    <div className="number" role="group" aria-label={label}>
+      <button type="button" aria-label="Fewer" disabled={Number(v) <= min} onClick={() => say(now.current - 1)}>−</button>
+      <input inputMode="numeric" aria-label={label} value={v} onChange={(e) => setV(e.target.value.replace(/\D/g, '').slice(0, 4))} onFocus={(e) => e.target.select()} onBlur={() => say(v ? Number(v) : NaN)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); say(now.current + (e.key === 'ArrowUp' ? 1 : -1)) } }} />
+      <button type="button" aria-label="More" disabled={Number(v) >= max} onClick={() => say(now.current + 1)}>+</button>
+    </div>
+  )
+}
+
 /** One block per stored save, newest first. Solid: in the cloud. Outline: only on this PC. */
 export function Blocks({ blocks, keep, onPick }: { blocks: SaveBlock[]; keep: number; onPick?(id: string): void }) {
   const total = Math.min(Math.max(keep, blocks.length), 30)

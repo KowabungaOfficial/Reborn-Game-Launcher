@@ -25,7 +25,10 @@ export interface EngineOptions {
   pcDir?: string
   device: { id: string; name: string }
   lookup(g: EngineGame): ManifestGame | null
+  /** How many saves of each game stay on this PC. */
   keep(): number
+  /** Do as many stay in the cloud? Otherwise it only has this PC's newest one, for the other PCs. */
+  cloudCopies?(): boolean
   includeConfig(): boolean
   changed(): void
 }
@@ -199,8 +202,8 @@ export class SaveEngine {
     return meta
   }
 
-  /** Saves a copy if anything changed, then uploads it. `listed`: the cloud's list was read a moment ago. */
-  backup(g: EngineGame, reason: SnapshotReason, listed = false): Promise<{ made: boolean; uploaded: boolean; conflict: boolean }> {
+  /** Saves a copy if anything changed, then uploads it. `listed`: the cloud's list was read a moment ago. `here`: only a copy on this PC. */
+  backup(g: EngineGame, reason: SnapshotReason, listed = false, here = false): Promise<{ made: boolean; uploaded: boolean; conflict: boolean }> {
     return this.lock(() => this.working(g, async () => {
       const cur = await this.current(g)
       try {
@@ -209,7 +212,7 @@ export class SaveEngine {
         await this.capture(g, cur, reason)
         const made = this.slugMap(slugOf(g)).size > before
         await this.pruneLocal(slugOf(g))
-        const r = this.cloud && !(listed && this.isSettled(g, cur)) ? await this.push(g, cur) : { uploaded: false, conflict: !!this.sync[g.id]?.conflict && !!this.cloud }
+        const r = this.cloud && !here && !(listed && this.isSettled(g, cur)) ? await this.push(g, cur) : { uploaded: false, conflict: !!this.sync[g.id]?.conflict && !!this.cloud }
         return { made, ...r }
       } finally { await cur.cleanup() }
     }))
@@ -218,7 +221,20 @@ export class SaveEngine {
   /** Nothing changed since this PC and the cloud last agreed, and nothing waits to be sent. */
   private isSettled(g: EngineGame, cur: Current) {
     const st = this.sync[g.id], slug = slugOf(g), remote = this.remote.get(slug)
-    return !st?.conflict && (st?.hash ?? null) === cur.hash && ![...(this.known.get(slug)?.values() ?? [])].some((k) => k.local && !remote?.has(k.meta.id) && k.meta.reason !== 'before-restore')
+    return !st?.conflict && (st?.hash ?? null) === cur.hash && !this.unsent(slug).some((k) => !remote?.has(k.meta.id))
+  }
+
+  /** What belongs in the cloud. The save that the other PCs go on from always does. */
+  private stays(slug: string): Set<string> {
+    const remote = this.remote.get(slug), all = [...(this.known.get(slug)?.values() ?? [])].filter((k) => (k.local || remote?.has(k.meta.id)) && k.meta.reason !== 'before-restore').sort(newestFirst)
+    const head = all.find((k) => !k.meta.diverged)
+    return new Set([...all.slice(0, this.few ? 1 : this.o.keep()), ...(head ? [head] : [])].map((k) => k.meta.id))
+  }
+  private get few() { return this.o.cloudCopies?.() === false }
+  /** Saves on this PC that should be in the cloud and aren't, newest first. `hash`: this one in any case. */
+  private unsent(slug: string, hash?: string | null): Known[] {
+    const remote = this.remote.get(slug), stays = this.stays(slug)
+    return [...(this.known.get(slug)?.values() ?? [])].filter((k) => k.local && !remote?.has(k.meta.id) && k.meta.reason !== 'before-restore' && (stays.has(k.meta.id) || (!!hash && k.meta.hash === hash))).sort(newestFirst)
   }
 
   // ------------------------------------------------------------ cloud
@@ -280,10 +296,9 @@ export class SaveEngine {
     await this.refresh(slug)
     const st = this.sync[g.id] ?? {}
     const head = this.head(slug)
-    const map = this.slugMap(slug)
     const remote = this.remote.get(slug) ?? new Set<string>()
     await this.dropTwins(slug, remote)
-    const pending = [...map.values()].filter((k) => k.local && !remote.has(k.meta.id) && k.meta.reason !== 'before-restore').sort(newestFirst).slice(0, this.o.keep())
+    const pending = this.unsent(slug, cur.hash)
     const newer = !g.backupOnly && head && head.id !== st.head && head.hash !== cur.hash
     if (newer && cur.hash === (st.hash ?? null)) return { uploaded: false, conflict: false } // nothing new here; the next play fetches it
     if (newer) {
@@ -545,9 +560,10 @@ export class SaveEngine {
   }
 
   private async pruneCloud(slug: string) {
-    const ids = this.remote.get(slug)
-    if (!ids || ids.size <= this.o.keep()) return
-    const old = [...this.slugMap(slug).values()].filter((k) => ids.has(k.meta.id)).sort(newestFirst).slice(this.o.keep())
+    const ids = this.remote.get(slug), stays = this.stays(slug)
+    if (!ids) return
+    // Another PC may want to keep more in the cloud than this one, so its saves are left alone then.
+    const old = [...this.slugMap(slug).values()].filter((k) => ids.has(k.meta.id) && !stays.has(k.meta.id) && (!this.few || k.meta.device.id === this.o.device.id))
     for (const k of old) {
       await this.cloud!.remove(`${slug}/${k.meta.id}.json`)
       await this.cloud!.remove(`${slug}/${k.meta.id}.zip`)
@@ -558,6 +574,12 @@ export class SaveEngine {
   }
 
   // ------------------------------------------------------------ for the interface
+
+  /** How much room the copies on this PC take. */
+  async used(): Promise<{ copies: number; bytes: number }> {
+    const sizes = await Promise.all([...this.known].flatMap(([slug, m]) => [...m.values()].filter((k) => k.local).map((k) => fs.stat(this.file(slug, k.meta.id, 'zip')).then((s) => s.size, () => 0))))
+    return { copies: sizes.length, bytes: sizes.reduce((n, x) => n + x, 0) }
+  }
 
   summary(g: EngineGame): SaveSummary {
     const slug = slugOf(g)

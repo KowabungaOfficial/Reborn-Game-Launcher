@@ -322,7 +322,11 @@ export interface Settings {
   ownStore?: { name?: string; places: { id: string; path: string; user?: string }[] }
   uploadAfterPlay: boolean
   fetchBeforePlay: boolean
+  /** Keep copies of the last saves on this PC, and how many of each game. */
+  copies: boolean
   keep: number
+  /** Keep as many in the cloud. Otherwise it only has the newest one. */
+  cloudCopies: boolean
   includeConfig: boolean
   minimizeOnPlay: boolean
   closeToTray: boolean
@@ -778,6 +782,7 @@ export interface Api {
   endSession(): Promise<void>
   backup(id: string): Promise<void>
   backupAll(): Promise<void>
+  copiesUsed(): Promise<{ copies: number; bytes: number }>
   saves(id: string): Promise<SnapshotView[]>
   locations(id: string): Promise<SaveLocation[]>
   addSavePath(id: string, kind: 'folder' | 'file'): Promise<void>
