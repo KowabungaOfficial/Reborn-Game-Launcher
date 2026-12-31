@@ -63,7 +63,7 @@ function OneGame({ id, back, big }: { id: string; back(): void; big?: boolean })
         {!!n && <progress max={n} value={got.length} aria-label={`${got.length} of ${n} unlocked`} />}
         {!!n && <Points n={sumOf(got)} of={sumOf(items)} />}
         {list?.note && <p className="quiet-note">{list.note}</p>}
-        {list?.hears && <p className="quiet-note hears">{HEARS[list.hears]} {list.hears === 'wait' ? null : <button className="link" onClick={() => void api.medalHear(id, list.hears === 'off').then(set, fail)}>{list.hears === 'on' ? 'Turn off for this game' : 'Turn on'}</button>}</p>}
+        {list?.hears && <p className="quiet-note hears">{list.hears.by === 'gog' ? GOG[list.hears.now !== 'on' ? list.hears.now === 'off' ? 'off' : 'setup' : list.from === 'gog' ? 'theirs' : 'mine'] : HEARS[list.hears.now]} {list.hears.now === 'setup' ? <button className="link" onClick={() => void api.galaxySetup(id).then(set, fail)}>Set it up</button> : list.hears.now === 'wait' ? null : <button className="link" onClick={() => void api.medalHear(id, list.hears!.now === 'off').then(set, fail)}>{list.hears.now === 'on' ? 'Turn off for this game' : 'Turn on'}</button>}</p>}
         {error && <p className="quiet-note">{list ? `As of ${ago(list.at)}. ` : ''}{error}</p>}
         <div className="actions">{!OVER && <button className="secondary" onClick={() => go({ page: 'game', id })}>Open the game</button>}{(list?.source || list === null) && <button className="ghost" onClick={() => setChoose(true)}>{list ? 'Change the list' : 'Choose a list'}</button>}{list?.page && <button className="ghost" onClick={() => void api.openLink(list.page!)}>RetroAchievements</button>}</div></div></header>
     {!!n && <><div className="medal-bar"><div className="segments" role="tablist" aria-label="Which achievements">{tab('all', 'All')}{tab('got', 'Unlocked')}{tab('open', 'Locked')}</div>{hidden && <button className="link" onClick={() => setBare(!bare)}>{bare ? 'Hide the hidden ones' : 'Show the hidden ones'}</button>}</div>
@@ -73,7 +73,14 @@ function OneGame({ id, back, big }: { id: string; back(): void; big?: boolean })
   </section>
 }
 
-const HEARS: Record<Hears, string> = {
+const GOG = {
+  off: 'This game asks GOG Galaxy for its achievements, but the launcher doesn’t answer.',
+  theirs: 'What you unlock counts at GOG, also while GOG Galaxy isn’t running.',
+  mine: 'This game asks GOG Galaxy for its achievements. While Galaxy isn’t running, the launcher answers. If it is from your GOG account, sign in to GOG, and they count there too.',
+  setup: 'This game asks GOG Galaxy for its achievements, and the launcher answers while Galaxy isn’t running. Some games only ask when Windows knows a service with Galaxy’s name. The launcher can add a small one, and Windows asks for your permission once.',
+}
+const HEARS: Record<Hears['now'], string> = {
+  setup: '',
   on: 'This game asks Steam for its achievements, and the launcher answers.',
   wait: 'This game asks Steam for its achievements. Play it for a few minutes with Steam closed. From then on the launcher answers, and they unlock by themselves.',
   off: 'This game asks Steam for its achievements, but the launcher doesn’t answer.',

@@ -22,6 +22,10 @@ Screenshots
     <td width="50%" valign="top"><a href="docs/screenshots/achievement-popup.jpg"><img src="docs/screenshots/achievement-popup.jpg" alt="An unlocked achievement with its points, shown over a running game"></a><br>Unlock an achievement, and it shows up over the game with its points.</td>
   </tr>
   <tr>
+    <td width="50%" valign="top"><a href="docs/screenshots/over-game.jpg"><img src="docs/screenshots/over-game.jpg" alt="The launcher over a running game, with the game's achievements"></a><br>The launcher over a running game, with one press of the Guide button.</td>
+    <td width="50%" valign="top"><a href="docs/screenshots/over-game-chat.jpg"><img src="docs/screenshots/over-game-chat.jpg" alt="Messages over a running game"></a><br>Answer a friend without leaving the game.</td>
+  </tr>
+  <tr>
     <td width="50%" valign="top"><a href="docs/screenshots/all-achievements.jpg"><img src="docs/screenshots/all-achievements.jpg" alt="The page with the achievements of all games and the Achievement Points"></a><br>All achievements and Achievement Points on one page, also of games without a store.</td>
     <td width="50%" valign="top"><a href="docs/screenshots/accounts.jpg"><img src="docs/screenshots/accounts.jpg" alt="The list of stores in the settings, each with its logo and a button to sign in"></a><br>Sign in to your stores to see every game you own.</td>
   </tr>
@@ -214,13 +218,19 @@ that isn't a store.
 - **Achievement Points:** every achievement gives you points, and all of them add up next to your name. A game is worth 1,000 points, and rare
   achievements are worth more. Xbox and Epic games use the points they have there. Points never go down, also when you remove a game.
 - **The pop-up:** when you unlock something, it is shown over the game, with its points and a sound. In Settings, Achievements you pick where on
-  the screen, or turn it off. Games in an old exclusive fullscreen cover it; borderless windows and today's fullscreen don't. In the Steam
-  Deck's Gaming Mode, the plugin for Decky shows it as one of Steam's notices.
+  the screen, or turn it off. Click it, or press the button in the middle of your controller while it shows, and the game's achievements open
+  over the game. Games in an old exclusive fullscreen cover it; borderless windows and today's fullscreen don't. In the Steam Deck's Gaming
+  Mode, the plugin for Decky shows it as one of Steam's notices.
 - **When it shows:** Steam games within seconds, other stores and RetroAchievements within a minute or two, since the launcher has to ask them.
   The stores' own notices still show up too.
 
-- **Stores:** they come from your accounts. GOG games only unlock achievements while GOG Galaxy is running, because GOG's part inside the game
-  only talks to Galaxy. World of Warcraft's belong to a character: choose it in the settings.
+- **Stores:** they come from your accounts. World of Warcraft's belong to a character: choose it in the settings.
+- **GOG without GOG Galaxy:** GOG's part inside a game only talks to Galaxy. While Galaxy isn't running, the launcher answers there, also for
+  games from offline installers. Sign in to GOG, and they count at GOG like always, also when you played without a connection. Without an
+  account, or for a game that isn't in it, the launcher keeps them itself. Then the names come from Steam's list, and a game that uses other
+  names won't unlock anything. Some games only look for Galaxy when Windows knows its service: the game's achievements page then has a
+  **Set it up** button, and Windows asks for your permission once. In Proton this happens by itself. GOG's own library for this (28 MB) is
+  downloaded from GOG when you start the first such game.
 - **RetroAchievements:** connect it with your user name and the web API key from
   [your settings there](https://retroachievements.org/settings). ROMs are recognised by their content, the same way emulators do
   it, also inside zip and 7z files. Compressed discs (CHD, RVZ, CSO) are recognised by their name. To unlock achievements,
@@ -230,8 +240,16 @@ that isn't a store.
   launcher what you unlock while you play, and so do games made with ReXGlue. It stays in the launcher: the online profiles and
   leaderboards of Recomp Achievements aren't part of it. On Linux this works for games made for Linux.
 - **All other games,** from discs, installers, folders or stores without achievements: the launcher looks at Steam for a list with the same name.
-  Most of these games can't report what you unlock, so you tick achievements off yourself. **Change the list** picks another one, by name, by a
-  link from Steam or RetroAchievements, or from a JSON file.
+  **Change the list** picks another one, by name, by a link from Steam or RetroAchievements, or from a JSON file. Many of these games still have
+  Steam's library inside and unlock by themselves, see below. In all others you tick achievements off yourself.
+- **Games without a store that ask Steam:** the launcher can answer them, so their achievements unlock on their own and stay in the launcher.
+  - It is for games that already run without Steam. Play such a game once for a few minutes with Steam closed, and it is on from then on.
+  - It doesn't make a game run that needs Steam. Whoever asks if you own a game, an add-on or a license gets a no, and programs with Steam's
+    lock around them are left alone. So are games that come with a stand-in for Steam's library of their own.
+  - Nothing in the game's folder is changed. If the game is in your Steam account and Steam is running, Steam counts them as always.
+  - After the first time, the launcher asks if your save was there, because a few games look for it in another folder when Steam seems to be
+    there. One click turns it off for that game, and the save is back.
+  - It works for Windows games, on Windows and in Proton. Achievements that Steam itself derives from a game's statistics can't unlock.
 - **Backup:** what the launcher keeps itself is only in the launcher. With a cloud it is backed up like your hours, and put together from all
   your PCs.
 
@@ -364,6 +382,16 @@ they change to the keyboard. For example:
 | Next letter | LT, RT | L2, R2 | Page up, Page down |
 | Back, menu | B | Circle | Esc |
 
+**Over a game:** press the button in the middle of the controller (Guide, PS or Home), hold LB, RB and View for half a second, or press Shift
+and F8. The launcher opens over the running game with its achievements, your friends, messages and downloads, and the same button brings the
+game back. From there you can also open the launcher itself or close the game. Pause the game first: it keeps running, and it may still react
+to the controller. The switch for this is in Settings, Controllers.
+
+- On Windows, the Game Bar opens with the same button. There is a switch for that right below. If Steam is running, Steam reacts to the button too.
+- On Linux desktops with Wayland there is no key for it, because Wayland keeps such keys from programs. The controller works.
+- Games in an old exclusive fullscreen may minimize themselves. Set them to a borderless window.
+- In the Steam Deck's Gaming Mode the button belongs to Steam. There the plugin for Decky has the launcher in Steam's own menu.
+
 The lists are also in the dropdown next to the sorting: go up from the top row to reach it. The menu has everything else: friends, messages,
 stores, downloads, adding games, saves and settings.
 
@@ -443,8 +471,7 @@ the name their maker gave them. On these, the launcher:
 - shows **Valve's ratings** for the Steam Deck, because they also tell if a game suits a small screen and a controller.
 - offers an **SD card** and other drives when you download a game.
 - can **turn off or restart** the handheld from its menu.
-- opens **over a game** when you hold LB, RB and View for half a second, for example to answer a message. The same buttons bring you back. Pause
-  the game first, since it may still react to the controller. The switch for this is in Settings, Controllers, and works on every Windows PC.
+- opens **over a game** when you hold LB, RB and View for half a second, or with the button in the middle where a handheld has one.
 
 Settings has a page with the handheld's name. **Open the launcher when Windows starts** there makes it the first thing you see.
 
@@ -628,6 +655,10 @@ protocol files](https://github.com/SteamDatabase/Protobufs), [fnbr.js](https://g
 [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) (GPL 2). How handhelds name themselves was looked up in
 [InputPlumber](https://github.com/ShadowBlip/InputPlumber) (GPL 3). Ratings come from [ProtonDB](https://www.protondb.com), artwork from
 the places listed under [Artwork](#artwork).
+
+How GOG's library talks to Galaxy was learned from [Comet](https://github.com/imLinguin/comet) (Apache 2.0). The part that answers games which ask
+Steam is the launcher's own, in [`native/steam`](native/steam). The order of the functions in it comes from Valve's headers in
+[Steamworks.NET](https://github.com/rlabrecque/Steamworks.NET) (MIT).
 
 How recompiled games report achievements follows the documentation of [Recomp Achievements](https://github.com/elripalda/RecompAchievements). How
 emulators keep theirs was looked up in [RPCS3](https://github.com/RPCS3/rpcs3) (GPL 2), [shadPS4](https://github.com/shadps4-emu/shadPS4) (GPL 2) and

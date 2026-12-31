@@ -12,6 +12,8 @@ import type { Fetch } from '../saves/manifest'
 import { searchSteam } from '../steamweb'
 import { openChannel, type Channel } from './channel'
 import { readCaught, SteamEars, type EarsHost, type Ended, type Open } from './ears'
+import { GalaxyEars, type GalaxyEarsHost, type GalaxyOpen } from './galaxyears'
+import type { GalaxyMedal } from './galaxy'
 import { readGpd, readList, readPlayStation, readPs3Unlocks, readRex, readRexNames, readStandIn, type Medal, type Unlocks } from './read'
 
 /** Where they lie in the cloud. No game's save folder starts with a line. */
@@ -46,6 +48,12 @@ export interface MedalHost {
   retro: { on(): boolean; page(id: number): string; title(id: number): Promise<{ title: string; system?: string } | null>; trophies(id: number): Promise<Trophy[]> }
   /** For games that ask Steam for their achievements, and have no store. */
   ears: Omit<EarsHost, 'dir' | 'env'>
+  /** For games that ask GOG Galaxy for them. */
+  galaxy: Pick<GalaxyEarsHost, 'files' | 'token' | 'minutes'>
+  /** Where a game runs in Proton. */
+  prefix(g: Game): Promise<string | undefined>
+  /** A game of the person's GOG account: its list, and what is new in it. */
+  atGog(g: Game, items: Trophy[], id: string): void
   /** Something was unlocked in a running game. */
   unlocked(g: Game, t: Trophy, l: MedalList): void
 }
@@ -68,8 +76,16 @@ export class Medals {
   error?: string
   synced?: number
   readonly ears: SteamEars
+  readonly galaxy: GalaxyEars
 
-  constructor(private h: MedalHost) { this.mine = { v: 1, device: h.device, games: {} }; this.ears = new SteamEars({ ...h.ears, dir: path.join(h.dir, 'steam'), env: h.env }) }
+  constructor(private h: MedalHost) { this.mine = { v: 1, device: h.device, games: {} }; this.ears = new SteamEars({ ...h.ears, dir: path.join(h.dir, 'steam'), env: h.env })
+    this.galaxy = new GalaxyEars({
+      ...h.galaxy, dir: path.join(h.dir, 'gog'), env: h.env, fetch: h.fetch, on: h.ears.on, player: h.ears.player,
+      names: async (g) => { const l = await this.find(g); return l?.source.kind === 'steam' || l?.source.kind === 'game' ? l.items.map((t) => ({ ...t, at: t.done ? t.at ?? 1000 : undefined })) : [] },
+      mine: (g, key, at) => this.reported(g, key, at),
+      theirs: (g, all, key) => h.atGog(g, atGog(all), key),
+    })
+  }
   private file(id: string) { return path.join(this.h.dir, `${id}.json`) }
   private get lookedFile() { return path.join(this.h.dir, 'lists', 'found.json') }
 
@@ -81,6 +97,7 @@ export class Medals {
     }
     this.looked = (await readJson(this.lookedFile)) ?? {}
     await this.ears.init()
+    await this.galaxy.init()
   }
   private save() { return writeAtomic(this.file(this.h.device.id), JSON.stringify(this.mine)) }
   private get all() { return [this.mine, ...this.others.values()] }
@@ -146,8 +163,30 @@ export class Medals {
 
   /** The game's achievements with what is unlocked. Null: there are none. */
   async of(g: Game): Promise<MedalList | null> {
-    const l = await this.find(g), state = l?.source.kind === 'steam' ? await this.ears.state(g).catch(() => undefined) : undefined
-    return l && state ? { ...l, hears: state } : l
+    const l = await this.find(g)
+    return l && { ...l, hears: await this.hears(g) }
+  }
+  /** Who answers when the game asks for its achievements. */
+  async hears(g: Game): Promise<Hears | undefined> {
+    const gog = await this.galaxy.state(g).catch(() => undefined)
+    if (gog) return { by: 'gog', now: gog }
+    const steam = await this.ears.state(g).catch(() => undefined)
+    return steam && { by: 'steam', now: steam }
+  }
+  /** The list of a game of the person's GOG account, as the game itself got it. */
+  async atGog(g: Game): Promise<Trophy[]> {
+    const info = (await list(g.installDir)).map((x) => x.name).find((n) => /^goggame-\d+\.info$/i.test(n)), client = info && (await readJson<{ clientId?: string }>(path.join(g.installDir, info)))?.clientId
+    return client ? atGog(await this.galaxy.theirs(String(client))) : []
+  }
+  /** The game named an achievement, by the name that its makers use. */
+  private async reported(g: Game, name: string, at: number) {
+    const l = await this.find(g), plain = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, ''), same = l?.items.find((t) => t.id === name) ?? l?.items.find((t) => plain(t.id) === plain(name)), key = (l && this.keyOf(g, l.source)) || 'game', id = same?.id ?? name
+    if (key === 'game' && !this.own(g, 'game')?.some((m) => m.id === id)) (this.row(g).lists ??= {}).game = [...(this.own(g, 'game') ?? []), { id, name: spoken(id) }]
+    if (!this.note(g, key, id, at, 'game')) return
+    await this.save()
+    const now = await this.of(g), t = now?.items.find((x) => x.id === id)
+    if (now && t) this.h.unlocked(g, t, now)
+    this.soon()
   }
   private async find(g: Game): Promise<MedalList | null> {
     if (g.emu) { const e = await this.emulator(g).catch(() => null); if (e) return e }
@@ -363,17 +402,19 @@ export class Medals {
     }
     await this.fromFiles(g).catch(() => {}) // what was there before isn't news
     const open = await this.listen(g).catch((e): Open | null => { console.error('ears', e instanceof Error ? e.message : e); return null }), alone = !(await this.steamHas(g).catch(() => true))
+    const gog = await this.galaxy.open(g, await this.h.prefix(g).catch(() => undefined)).catch((e): GalaxyOpen | null => { console.error('galaxy', e instanceof Error ? e.message : e); return null })
     let files: Found[] = [...(open ? [{ app: open.app, file: path.join(open.dir, 'unlocked.txt'), kind: 'heard' as const }] : []), ...(await this.sources(g).catch(() => [])).filter((x) => !open || x.kind !== 'heard')], over = false, round = 0
     const look = async () => { if (++round % 40 === 0 && !open) files = await this.sources(g).catch(() => files); for (const x of await this.fromFiles(g, files)) await tell(x.key, x.id) }
     const timer = setInterval(() => { if (!over) later(look) }, 1500)
     timer.unref?.()
     return {
-      env: { ...(channel ? { RL_SESSION: channel.address } : {}), ...open?.env }, starter: open?.starter,
+      env: { ...(channel ? { RL_SESSION: channel.address } : {}), ...open?.env, ...gog?.env }, starter: open?.starter ?? (gog?.starter && (await this.ears.piece(gog.starter))),
       stop: async (minutes) => {
         over = true; clearInterval(timer)
         later(async () => { if (!open) files = await this.sources(g).catch(() => files); await look() })
         await busy; await channel?.close()
-        return this.ears.ended(g, open, minutes, alone && !(await this.steamHas(g).catch(() => true)))
+        const quit = await gog?.stop(minutes)
+        return quit ?? this.ears.ended(g, open, minutes, alone && !(await this.steamHas(g).catch(() => true)))
       },
     }
   }
@@ -439,6 +480,8 @@ export class Medals {
 export interface Watch { env: Record<string, string>; /** Goes in front of the game in Proton. */ starter?: string; stop(minutes: number): Promise<Ended> }
 /** "ACH_WIN_ONE_GAME" as words, when nobody knows its real name. */
 const spoken = (id: string) => id.replace(/^(ach(ievement)?s?|trophy)[_\-. ]+/i, '').replace(/[_\-.]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim().toLowerCase().replace(/^./, (c) => c.toUpperCase()) || id
+
+const atGog = (all: GalaxyMedal[]): Trophy[] => all.map((m) => ({ id: m.key, name: m.name || spoken(m.key), about: m.about || undefined, icon: m.icon || undefined, gray: m.gray || undefined, done: !!m.at, at: m.at, hidden: !m.visible && !m.at, rarity: m.rarity || undefined }))
 
 const sameGame = (a: string | undefined, b: string) => !!a && (normTitle(a) === normTitle(b) || loose(a) === loose(b))
 

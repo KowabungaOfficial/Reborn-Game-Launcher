@@ -463,8 +463,11 @@ export type TrophyFrom = AccountId | 'own'
 export interface TrophyList { from: TrophyFrom; at: number; items: TrophyView[]; note?: string; page?: string; source?: MedalSource; hears?: Hears }
 /** What the main process wants the page to open. */
 export interface Ask { get?: string; installers?: boolean; chat?: string; play?: string; game?: string; /** The achievements of this game. */ medals?: string; /** The launcher listened to this game for the first time. */ heard?: string; /** Over a game: from the beginning. */ over?: boolean; /** It was a button on a controller. */ pad?: boolean; /** A place in the launcher, as the page names it. */ page?: unknown }
-/** A game without a store that asks Steam for its achievements. wait: it has to run once without Steam first. */
-export type Hears = 'on' | 'wait' | 'off'
+/**
+ * A game that asks Steam or GOG Galaxy for its achievements, and the launcher answers. wait: it has to run once without Steam first.
+ * setup: Windows has to know Galaxy's service for some games.
+ */
+export interface Hears { by: 'steam' | 'gog'; now: 'on' | 'wait' | 'off' | 'setup' }
 /** Where the list of a game comes from that has none at its store. `hand`: can be ticked off by hand. `auto`: the game or its emulator says what is unlocked. */
 export interface MedalSource { kind: 'steam' | 'retro' | 'file' | 'game' | 'emulator'; name: string; hand: boolean; picked: boolean; auto?: boolean }
 export interface MedalChoice { kind: 'steam' | 'retro' | 'game'; id: string; title: string; note: string }
@@ -929,6 +932,8 @@ export interface Api {
   medalTry(): Promise<void>
   /** Whether the launcher answers this game when it asks Steam for its achievements. */
   medalHear(id: string, on: boolean): Promise<TrophyList | null>
+  /** Windows: puts the small service for GOG games in place. */
+  galaxySetup(id: string): Promise<TrophyList | null>
   profile(): Promise<ProfileView>
   /** An empty name goes back to the usual one. */
   setProfile(p: { name?: string; picture?: AccountId | 'none' }): Promise<void>

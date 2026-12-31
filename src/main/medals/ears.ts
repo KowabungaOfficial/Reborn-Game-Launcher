@@ -43,7 +43,7 @@ const BIG = /^(\.|node_modules$|content$|data$|paks?$|movies?$|videos?$|sound|au
 const line = (...x: (string | number)[]) => x.map((v) => String(v).replace(/[\t\r\n]+/g, ' ').slice(0, 1000)).join('\t')
 
 /** All folders of a game, the upper ones first. Unreal puts Steam's library six folders down. */
-async function folders(root: string, depth = 7, most = 1500): Promise<string[]> {
+export async function folders(root: string, depth = 7, most = 1500): Promise<string[]> {
   const out = [root]
   for (let i = 0, end = 1, d = 0; d < depth && i < out.length; d++, end = out.length) for (; i < end; i++) for (const x of await list(out[i]!)) if (out.length < most && x.isDirectory() && !BIG.test(x.name)) out.push(path.join(out[i]!, x.name))
   return out
@@ -161,6 +161,8 @@ export class SteamEars {
     await this.save()
     return first ? 'first' : undefined
   }
+  /** One of the pieces, for games that need nothing else from here. */
+  async piece(name: string) { const to = path.join(this.h.dir, 'files', name), now = await fs.readFile(path.join(this.h.files, name)); if (!(await fs.readFile(to).catch(() => null))?.equals(now)) await writeAtomic(to, now); return to }
   /** Small files that the game gave to Steam's cloud. */
   async keeps(g: Game): Promise<string | undefined> { const d = path.join(this.dirOf(g), 'remote'); return (await list(d)).length ? d : undefined }
 }

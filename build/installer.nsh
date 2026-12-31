@@ -29,3 +29,12 @@
     ${EndIf}
   ${EndIf}
 !macroend
+
+; The small service for GOG games goes too. It stands in a folder of the administrators, so Windows asks. An update leaves it alone.
+!macro customUnInstall
+  ${ifNot} ${isUpdated}
+    ${if} ${FileExists} "$PROGRAMFILES64\Reborn Game Launcher Service\rgl-galaxy.exe"
+      ExecShellWait "runas" "$PROGRAMFILES64\Reborn Game Launcher Service\rgl-galaxy.exe" "remove" SW_HIDE
+    ${endIf}
+  ${endIf}
+!macroend

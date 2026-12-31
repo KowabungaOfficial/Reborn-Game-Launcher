@@ -58,6 +58,16 @@ export class Gog {
     try { return await go(await this.session()) } catch (e) { if (e instanceof HttpError && e.status === 401) return go(await this.session(true)); throw e }
   }
 
+  /** The person's key for one game, as GOG Galaxy gets it for the game's own part. "no": the game isn't theirs. */
+  async forGame(client: string, secret: string): Promise<{ access: string; refresh: string; user: string } | 'no' | null> {
+    if (!this.saved) return null
+    const s = await this.session()
+    try {
+      const t = await this.web.json<Token>(`https://auth.gog.com/token?${form({ client_id: client, client_secret: secret, grant_type: 'refresh_token', without_new_session: '1', refresh_token: s.refresh_token })}`)
+      return { access: t.access_token, refresh: t.refresh_token, user: s.user_id }
+    } catch (e) { if (e instanceof HttpError && [400, 401, 403].includes(e.status)) return 'no'; throw e }
+  }
+
   private get authFile() { return path.join(this.dir, 'auth.json') }
   private async gogdl<T>(fn: (auth: string[]) => Promise<T>): Promise<T> {
     await this.session()

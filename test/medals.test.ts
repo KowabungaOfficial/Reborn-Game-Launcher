@@ -4,6 +4,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Medals, type MedalHost } from '../src/main/medals'
 import { locked, steamLanguage } from '../src/main/medals/ears'
+import { put as put_, unpack } from '../src/main/medals/galaxy'
 import { fromWine } from '../src/main/parts'
 import { openChannel } from '../src/main/medals/channel'
 import { readGpd, readList, readPlayStation, readPs3Unlocks, readRex, readRexNames, readStandIn } from '../src/main/medals/read'
@@ -92,7 +93,7 @@ async function maker(o: Partial<MedalHost> & { home?: string; id?: string } = {}
     return new Response('', { status: 404 })
   }
   const env = o.env ?? fakeEnv(home)
-  const m = new Medals({ dir: path.join(home, `medals-${o.id ?? 'one'}`), device: { id: o.id ?? 'one', name: 'PC' }, fetch, env, changed() {}, wanted: () => true, recomps: () => true, steam: () => undefined, ears: { files: path.join(__dirname, '../native/steam/bin'), koffi: '', on: () => true, steam: async () => false, owned: () => false, player: () => 'Kowa', language: () => 'german' }, windows: async () => env, emulator: () => undefined, retro: { on: () => false, page: String, title: async () => null, trophies: async () => [] }, unlocked: (_g: Game, t: Trophy) => { told.push(t.name) }, ...o })
+  const m = new Medals({ dir: path.join(home, `medals-${o.id ?? 'one'}`), device: { id: o.id ?? 'one', name: 'PC' }, fetch, env, changed() {}, wanted: () => true, recomps: () => true, steam: () => undefined, galaxy: { files: path.join(__dirname, '../native/galaxy/bin'), minutes: () => 0, token: async () => null }, prefix: async () => undefined, atGog() {}, ears: { files: path.join(__dirname, '../native/steam/bin'), koffi: '', on: () => true, steam: async () => false, owned: () => false, player: () => 'Kowa', language: () => 'german' }, windows: async () => env, emulator: () => undefined, retro: { on: () => false, page: String, title: async () => null, trophies: async () => [] }, unlocked: (_g: Game, t: Trophy) => { told.push(t.name) }, ...o })
   await m.init()
   return { m, home, asked, told, env }
 }
@@ -147,7 +148,7 @@ describe('achievements that the launcher keeps', () => {
     let steam = false, mine = false
     const { m } = await maker({ home, unlocked: (_g, t) => void told.push(t.name), ears: { files: path.join(__dirname, '../native/steam/bin'), koffi: '', on: () => true, steam: async () => steam, owned: () => mine, player: () => 'Kowa', language: () => 'german' } })
     await put(exe, 'MZ'); await put(path.join(dir, 'Bin', 'steam_appid.txt'), '620'); await put(dll, 'x SteamClientDll x')
-    const g = game('Aperture', { installDir: dir, launch: { kind: 'exe', exe } }), hears = async () => (await m.of(g))?.hears
+    const g = game('Aperture', { installDir: dir, launch: { kind: 'exe', exe } }), hears = async () => (await m.of(g))?.hears?.now
     expect(await hears()).toBe('wait')
     // With Steam open nobody knows who answered it, unless the game isn't one of the person's own there.
     steam = mine = true; let w = await m.watch(g); expect(w.starter).toBeUndefined(); expect(await w.stop(30)).toBeUndefined(); expect(await hears()).toBe('wait')
@@ -172,6 +173,31 @@ describe('achievements that the launcher keeps', () => {
     await fs.writeFile(path.join(home, 'B2.exe'), lock); none.push(await make('F', { 'steam_api.dll': real })); await fs.copyFile(path.join(home, 'lock.exe'), path.join(home, 'F', 'x.exe'))
     for (const x of none) expect([x.title, await m.ears.asks(x)]).toEqual([x.title, null])
     expect(['de-AT', 'pt-BR', 'pt-PT', 'zh-TW', 'zh-CN', 'en-US', 'xx'].map(steamLanguage)).toEqual(['german', 'brazilian', 'portuguese', 'tchinese', 'schinese', 'english', 'english'])
+  })
+  it('answers a GOG game in Galaxy’s place, with and without an account', async () => {
+    const home = await tmp(), told: string[] = [], theirs: [string, string[]][] = [], posts: [string, any][] = [], dir = path.join(home, 'Game'), exe = path.join(dir, 'x.exe'), port = 20000 + Math.floor(Math.random() * 20000)
+    process.env.RGL_GALAXY_PORT = String(port)
+    let account = false, up = true
+    const fetch: any = async (url: string, init: any = {}) => {
+      if (url.includes('GetGameAchievements')) return Response.json({ response: { achievements: STEAM[new URL(url).searchParams.get('appid')!] } })
+      if (url.includes('gameplay.gog.com')) { if (!up) throw new Error('offline'); if (init.method === 'POST') { posts.push([url.split('/').slice(-2).join('/'), JSON.parse(init.body)]); return new Response('') } return Response.json(url.endsWith('stats') ? { items: [{ stat_id: '61', stat_key: 'kills', type: 'int', value: 3, increment_only: false }] } : { achievements_mode: 'all_visible', items: [{ achievement_id: '50000000000000011', achievement_key: 'K1', name: 'Reach the mill ', description: 'x', visible: true, date_unlocked: null }, { achievement_id: '50000000000000012', achievement_key: 'K2', name: 'Hidden', visible: false, date_unlocked: '2026-12-01T10:00:00+0000' }] }) }
+      return new Response('', { status: 404 })
+    }
+    const { m } = await maker({ home, fetch, steam: () => '620', unlocked: (_g, t) => void told.push(t.name), atGog: (_g, items, id) => void theirs.push([id, items.filter((t) => t.done).map((t) => t.id)]), galaxy: { files: path.join(__dirname, '../native/galaxy/bin'), minutes: () => 7, token: async () => (account ? { access: 'A', refresh: 'R', user: '123' } : null) } })
+    await put(exe, 'MZ'); await put(path.join(dir, 'Galaxy64.dll'), 'x'); await put(path.join(dir, 'goggame-9.info'), '{"clientId":"500100001"}')
+    const g = game('Aperture', { installDir: dir, launch: { kind: 'exe', exe } }); expect((await m.of(g))!.hears).toEqual({ by: 'gog', now: 'on' })
+    const talk = async (...ask: [number, Buffer][]) => { const s = net.connect(port, '127.0.0.1'), out: [number, Map<number, any[]>][] = []; let b = Buffer.alloc(0); s.on('data', (d) => { b = Buffer.concat([b, d as Buffer]); while (b.length > 2 && b.length >= 2 + b.readUInt16BE(0)) { const n = b.readUInt16BE(0), h = unpack(b.subarray(2, 2 + n)), z = Number(h.get(3)?.[0] ?? 0); if (b.length < 2 + n + z) break; out.push([Number(h.get(2)![0]), unpack(b.subarray(2 + n, 2 + n + z))]); b = b.subarray(2 + n + z) } }); ask.forEach(([t, x], i) => { const head = Buffer.concat([put_.num(1, 1), put_.num(2, t), put_.num(3, x.length), put_.num(4, i + 1)]), l = Buffer.alloc(2); l.writeUInt16BE(head.length); s.write(Buffer.concat([l, head, x])) }); await soon(() => out.filter((x) => x[0] !== 58).length === ask.length, 'the answers'); s.destroy(); return out }
+    const hello: [number, Buffer] = [3, Buffer.concat([put_.text(1, '500100001'), put_.text(2, 'secret')])]
+    // Without an account: the names from the launcher's list, kept by the launcher.
+    let w = await m.watch(g); expect(w.env.RGL_GALAXY).toMatch(/^Z:.*rgl-galaxy\.exe$/); expect(path.basename(w.starter!)).toBe('rgl-start.exe')
+    let r = await talk(hello, [23, Buffer.alloc(0)], [43, Buffer.alloc(0)]); expect(r.map((x) => x[0])).toEqual([58, 4, 24, 44]); expect(r[1]![1].has(1)).toBe(false); expect(r[1]![1].get(4)!.toString()).toBe('Kowa'); expect(Number(r[3]![1].get(1)![0])).toBe(7)
+    const all = r[2]![1].get(1)!.map((x: Buffer) => unpack(x)); expect(all.map((x) => x.get(2)!.toString())).toEqual(['A1', 'A2'])
+    await talk(hello, [25, Buffer.concat([put_.long(1, all[0]!.get(1)![0] as bigint), put_.word(2, WHEN / 1000)])]); await soon(() => told.length, 'the pop-up'); expect(told).toEqual(['Wake up']); await w.stop(5); expect((await m.of(g))!.items.filter((t) => t.done).map((t) => [t.id, t.at])).toEqual([['A1', WHEN]])
+    // With one: GOG's own list, and GOG hears of it. Without a connection it is told the next time.
+    account = true; w = await m.watch(g); r = await talk(hello, [15, Buffer.alloc(0)], [23, Buffer.alloc(0)]); expect(r[1]![1].get(1)!.toString()).toBe('R'); expect(r[1]![1].get(3)![0]).toBe((2n << 56n) | 123n); expect(r[2]![1].get(1)!.length).toBe(1); expect(unpack(r[3]![1].get(1)![1]).get(8)![0]).toBe(BigInt(Date.UTC(2026, 11, 1, 10) / 1000))
+    up = false; await talk(hello, [25, Buffer.concat([put_.long(1, '50000000000000011'), put_.word(2, WHEN / 1000)])]); await soon(() => theirs.length, 'the list'); expect(theirs).toEqual([['K1', ['K1', 'K2']]]); await w.stop(5); expect(posts).toEqual([])
+    up = true; w = await m.watch(g); await talk(hello, [17, Buffer.concat([put_.long(1, 61n), put_.num(2, 1), put_.num(4, 9)])]); await w.stop(5); expect(posts).toEqual([['achievements/50000000000000011', { date_unlocked: new Date(WHEN).toISOString().replace('.000Z', '+0000') }], ['stats/61', { value: 9 }]]); expect((await m.atGog(g)).map((t) => [t.name, t.done])).toEqual([['Reach the mill', true], ['Hidden', true]])
+    delete process.env.RGL_GALAXY_PORT
   })
   it('reads the trophies of an emulator', async () => {
     const home = await tmp(), at = path.join(home, 'rpcs3'), set = path.join(at, 'dev_hdd0/home/00000001/trophy/NPWR00001_00'), emu = { id: 'rpcs3', at }, { m } = await maker({ home, emulator: () => emu })

@@ -73,6 +73,10 @@
           "to": "tools/steam"
         },
         {
+          "from": "native/galaxy/bin",
+          "to": "tools/galaxy"
+        },
+        {
           "from": "build/licenses/rcheevos.txt",
           "to": "tools/rcheevos/License.txt"
         }
@@ -103,6 +107,10 @@
         {
           "from": "native/steam/bin",
           "to": "tools/steam"
+        },
+        {
+          "from": "native/galaxy/bin",
+          "to": "tools/galaxy"
         },
         {
           "from": "build/licenses/rcheevos.txt",

@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import type { AccountId, AccountView, FriendView, Game, InstallPlan, LaunchSpec, MeView, ProfileView, Settings, StoreId, TrophyFrom, TrophyList, TrophyPage } from '../../shared/types'
+import type { AccountId, AccountView, FriendView, Game, InstallPlan, LaunchSpec, MeView, ProfileView, Settings, StoreId, TrophyFrom, Hears, TrophyList, TrophyPage } from '../../shared/types'
 import { errorText, normTitle } from '../../shared/util'
 import type { SevenZip } from '../archives'
 import type { Env } from '../env'
@@ -89,7 +89,7 @@ export interface OnlineHost {
   /** Linux: installs what a game needs and doesn't have yet. */
   parts?(g: Game, note: (s: string) => void): Promise<void>
   /** Achievements that the launcher keeps itself. */
-  medals: Pick<MedalHost, 'steam' | 'windows' | 'emulator' | 'ears'>
+  medals: Pick<MedalHost, 'steam' | 'windows' | 'emulator' | 'ears' | 'prefix'> & { galaxy: string }
   /** Something was unlocked in the running game. */
   medal(g: Game, t: Trophy): void
   /** Puts a setup program on the launcher's list of installers. */
@@ -187,6 +187,8 @@ export class Online {
     this.trophies = new Trophies(path.join(h.dir, 'trophies'))
     this.medals = new Medals({
       ...h.medals, dir: path.join(h.dir, 'medals'), device: h.device, fetch: f, env: h.env, changed: h.changed, wanted: () => h.settings().medals, recomps: () => h.settings().recomps,
+      galaxy: { files: h.medals.galaxy, minutes: (g) => this.minutes(g).minutes, token: (client, secret) => this.gog.forGame(client, secret) },
+      atGog: (g, items, id) => void this.took(g, { from: 'gog', items }, [id]).catch(() => {}),
       retro: { on: () => this.has('retro'), page: (id) => this.retro.page(id), title: (id) => this.retro.about(id), trophies: (id) => this.retro.trophies(id) },
       unlocked: (g, t, l) => void this.took(g, this.asOwn(g, l), [t.id]),
     })
@@ -442,6 +444,9 @@ export class Online {
     const r = await this.storeTrophies(g)
     // Xbox and Epic give points themselves.
     if (r?.items.length) return { ...r, real: r.from === 'xbox' || r.from === 'epic' }
+    // A copy from GOG that isn't in the library as one, but counts there.
+    const there = g.emu || g.missing || !this.has('gog') ? [] : await this.medals.atGog(g).catch(() => [])
+    if (there.length) return { from: 'gog', items: there, hears: await this.medals.hears(g).catch(() => undefined) }
     const own = await this.medals.of(g)
     return own ? this.asOwn(g, own) : r
   }
@@ -449,12 +454,12 @@ export class Online {
     const s = this.storeOf(g), k = l.source, store = s && TROPHY_SHOPS.includes(s.id) && !this.has(s.id) && !['battlenet', 'riot'].includes(s.id) ? this.shop(s.id).name : undefined
     const note = k.kind === 'retro' ? undefined : k.kind === 'emulator' ? `Read from ${k.name}, which keeps them on this PC.` : [
       store ? `Sign in to ${store} to see what you unlocked there.` : k.kind === 'steam' ? `The list comes from Steam${normTitle(k.name) === normTitle(g.customTitle || g.title) ? '' : `, for “${k.name}”`}.` : undefined,
-      k.kind === 'game' ? 'The game itself reports what you unlock.' : k.auto || l.hears === 'on' ? 'The game reports what you unlock. You can also tick them off yourself.' : l.hears ? 'You can tick them off yourself.' : 'This game doesn’t report what you unlock, so tick them off yourself.', `What you unlock is only kept in this launcher${this.medals.clouded ? ' and backed up to your cloud' : ''}.`,
+      k.kind === 'game' ? 'The game itself reports what you unlock.' : k.auto || l.hears?.now === 'on' ? 'The game reports what you unlock. You can also tick them off yourself.' : l.hears ? 'You can tick them off yourself.' : 'This game doesn’t report what you unlock, so tick them off yourself.', `What you unlock is only kept in this launcher${this.medals.clouded ? ' and backed up to your cloud' : ''}.`,
     ].filter(Boolean).join(' ')
     // Games of the Xbox 360 bring their points along, also as recompiled ones.
     return { from: k.kind === 'retro' ? 'retro' : 'own', items: l.items, note, page: l.page, source: k, hears: l.hears, real: (k.kind === 'emulator' && k.name === 'Xenia') || (k.kind === 'game' && l.items.every((t) => t.points !== undefined)) || undefined }
   }
-  private async storeTrophies(g: Game): Promise<{ from: AccountId; items: Trophy[]; note?: string; page?: string } | null> {
+  private async storeTrophies(g: Game): Promise<{ from: AccountId; items: Trophy[]; note?: string; page?: string; hears?: Hears } | null> {
     if (g.emu) {
       if (!this.has('retro') || !this.retro.covers(g.emu)) return null
       const m = await this.retro.match({ ...g.emu, title: g.customTitle || g.title })
@@ -468,7 +473,10 @@ export class Online {
     }
     if (s.id === 'riot') { const items = this.h.settings().riotLocal ? await this.riot.trophies(s.ref) : null; return items && { from: 'riot', items, ...this.about(g) } }
     if (s.id === 'rockstar') { const items = await this.onRockstar(() => this.rockstar.trophies(s.ref)); return items?.length ? { from: 'rockstar', items } : null }
-    return { from: s.id, items: await this.shop(s.id as TrophyShop).trophies(s.ref), ...this.about(g) }
+    let items = await this.shop(s.id as TrophyShop).trophies(s.ref)
+    if (s.id === 'gog' && !items.length && !g.missing) items = await this.medals.atGog(g).catch(() => [])
+    const hears = s.id === 'gog' && !g.missing ? await this.medals.hears(g).catch(() => undefined) : undefined
+    return { from: s.id, items, ...this.about(g), ...(hears ? { hears, note: undefined } : {}) }
   }
   /** What one should know about a game's achievements. */
   private about(g: Game): { note?: string; page?: string } {
@@ -485,7 +493,7 @@ export class Online {
     const g = this.games.get(id)
     if (!g) return null
     const kept = await this.trophies.list(id)
-    if (kept?.from !== 'own' && !this.medals.picked(g) && (!fresh || (kept && Date.now() - kept.at < 5 * 60_000))) return kept && { ...kept, ...this.about(g) }
+    if (kept?.from !== 'own' && !this.medals.picked(g) && (!fresh || (kept && Date.now() - kept.at < 5 * 60_000))) return kept && { ...kept, ...this.about(g), ...(kept.from === 'gog' ? await this.medals.hears(g).then((hears) => (hears ? { hears, note: undefined } : {}), () => ({})) : {}) }
     if (!fresh) return kept
     return this.keep(g)
   }
@@ -515,7 +523,8 @@ export class Online {
     return l
   }
   async pickMedals(id: string, choice?: { kind: 'steam' | 'retro' | 'game' | 'none'; id: string; title?: string }) { const g = this.games.get(id); if (!g) return null; await this.medals.pick(g, choice); return this.keep(g) }
-  async hear(id: string, on: boolean) { const g = this.games.get(id); if (!g) return null; await this.medals.ears.set(g, on); return this.keep(g) }
+  async hear(id: string, on: boolean) { const g = this.games.get(id); if (!g) return null; if ((await this.medals.hears(g))?.by === 'gog') await this.medals.galaxy.set(g, on); else await this.medals.ears.set(g, on); return this.keep(g) }
+  async galaxySetup(id: string) { const g = this.games.get(id); if (!g) return null; if (!(await this.medals.galaxy.setUp())) throw new Error('Windows didn’t put it in place.'); return this.keep(g) }
   async medalFile(id: string, file: string) { const g = this.games.get(id); if (!g) return null; await this.medals.pickFile(g, file); return this.keep(g) }
 
   private looking = false

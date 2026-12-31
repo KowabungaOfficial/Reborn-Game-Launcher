@@ -3,6 +3,7 @@
  * For games in Proton: writes down where the client is, in the game's own prefix, and starts the game. Proton writes its own
  * client there at every start, so this has to come after it. RGL_STEAM_FILES: the folder of the two libraries.
  * RGL_STEAM_APP: the game's number at Steam. Proton puts another one into the usual variables.
+ * RGL_GALAXY: puts that program's service into the prefix first, for games that ask GOG Galaxy.
  * On Windows the launcher does the same by itself. */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -21,6 +22,12 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE before, PWSTR line, int show) {
   }
   n = GetEnvironmentVariableW(L"RGL_STEAM_APP", files, 700);
   if (n && n < 700) { SetEnvironmentVariableW(L"SteamAppId", files); SetEnvironmentVariableW(L"SteamGameId", files); }
+  n = GetEnvironmentVariableW(L"RGL_GALAXY", files, 690);
+  if (n && n < 690) {
+    wchar_t c[720]; STARTUPINFOW q = { .cb = sizeof q };
+    _snwprintf(c, 719, L"\"%ls\" install", files); c[719] = 0;
+    if (CreateProcessW(NULL, c, NULL, NULL, FALSE, 0, NULL, NULL, &q, &p)) { WaitForSingleObject(p.hProcess, 15000); CloseHandle(p.hThread); CloseHandle(p.hProcess); }
+  }
   while (*line == ' ') line++;
   s.dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES; s.wShowWindow = SW_SHOWNORMAL;
   s.hStdInput = GetStdHandle(STD_INPUT_HANDLE); s.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE); s.hStdError = GetStdHandle(STD_ERROR_HANDLE);

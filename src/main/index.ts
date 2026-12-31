@@ -1264,6 +1264,7 @@ const handlers: Handlers = {
   async medalTry() { const r = online.trophies.recent[0]; await tellMedal(r ? library.games.get(r.game)?.title ?? '' : 'Reborn Game Launcher', r?.points ? r : { name: 'Hello there', points: 25 }, r?.game) },
   medalTick: (id, medal, on) => online.tick(id, String(medal), !!on),
   medalHear: (id, on) => online.hear(id, !!on),
+  galaxySetup: (id) => online.galaxySetup(id),
   medalLists: (id, words) => online.medals.choices(game(id), words ? String(words).slice(0, 300) : undefined),
   medalPick: (id, c) => online.pickMedals(id, c === undefined ? undefined : c === null ? { kind: 'none', id: '' } : { kind: c.kind, id: String(c.id), title: String(c.title) }),
   async medalFile(id) {
@@ -1774,7 +1775,7 @@ async function main() {
         files: DEV ? path.join(app.getAppPath(), 'native/steam/bin') : path.join(process.resourcesPath, 'tools', 'steam'), koffi: toolFile('koffi', 'koffi.node'), on: () => stored.settings.hear, steam: steamOn,
         owned: (id) => [...library.games.values()].some((g) => g.source === 'steam' && g.steamAppId === id), player: () => stored.settings.profileName?.trim() || 'Player', language: () => steamLanguage(app.getPreferredSystemLanguages()[0] ?? app.getLocale()),
       },
-      steam: steamIdOf,
+      steam: steamIdOf, galaxy: DEV ? path.join(app.getAppPath(), 'native/galaxy/bin') : path.join(process.resourcesPath, 'tools', 'galaxy'), async prefix(g) { return LINUX ? (g.inPrefix ? g.prefix : g.prefix ?? (await prefixRoot(ownPrefix(g)))) : undefined },
       async windows(g) { if (!LINUX) return env; const root = g.inPrefix ? g.prefix : needsProton(g, env) || g.source === 'steam' ? g.prefix ?? (await prefixRoot(ownPrefix(g))) : undefined; return root ? prefixEnv(env, root) : null },
       emulator(g) { const p = g.emu && emus.playerOf(g.emu); return p ? { id: p.app.def.id, at: p.app.config[0] ?? path.dirname(p.app.exe) } : undefined },
     },
