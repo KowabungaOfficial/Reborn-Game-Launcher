@@ -22,12 +22,32 @@ export function cardBounds(area: Rectangle, place: CardLook['place']): Rectangle
 
 export const together = (all: Card[]): Card => ({ name: all.every((c) => c.game === all[0]!.game) ? all[0]!.game : 'In several games', game: all[0]!.game, count: all.reduce((n, c) => n + (c.count ?? 1), 0), points: all.reduce((n, c) => n + (c.points ?? 0), 0) || undefined, sound: all[0]!.sound })
 
+interface X11 { XOpenDisplay(name: null): unknown; XDefaultScreen(d: unknown): number; XInternAtom(d: unknown, name: string, only: number): number | bigint; XGetSelectionOwner(d: unknown, atom: number | bigint): number | bigint; XCloseDisplay(d: unknown): number }
+let x11: X11 | undefined
+/** X11: is anybody drawing see-through windows right now? Some desktops stop doing that while a game fills the screen, and then what should be see-through is black. */
+export function seeThrough(koffiFile: string): boolean {
+  try {
+    if (!x11) {
+      const lib = require(koffiFile).load('libX11.so.6')
+      x11 = { XOpenDisplay: lib.func('void *XOpenDisplay(const char *name)'), XDefaultScreen: lib.func('int XDefaultScreen(void *d)'), XInternAtom: lib.func('unsigned long XInternAtom(void *d, const char *name, int only)'), XGetSelectionOwner: lib.func('unsigned long XGetSelectionOwner(void *d, unsigned long atom)'), XCloseDisplay: lib.func('int XCloseDisplay(void *d)') }
+    }
+    const d = x11.XOpenDisplay(null)
+    if (!d) return true
+    const owner = Number(x11.XGetSelectionOwner(d, x11.XInternAtom(d, `_NET_WM_CM_S${x11.XDefaultScreen(d)}`, 0)))
+    x11.XCloseDisplay(d)
+    return owner !== 0
+  } catch { return true }
+}
+
+/** A shape with round ends, line by line. */
+export const pill = (r: Rectangle): Rectangle[] => Array.from({ length: r.height }, (_, i) => { const h = r.height / 2, cut = Math.round(h - Math.sqrt(Math.max(0, h * h - (h - i - 0.5) ** 2))); return { x: r.x + cut, y: r.y + i, width: r.width - 2 * cut, height: 1 } })
+
 /** Shows unlocked achievements one after the other in a window over everything, that never takes the keyboard or the mouse. */
 export class CardWindow {
   private queue: { card: Card; look: CardLook }[] = []
   private going = false
-  /** `on`: the screen that the game is on. `gamescope`: Steam's session, which has a place of its own for such windows. */
-  constructor(private o: { on?(): Rectangle | undefined; gamescope?: boolean } = {}) {}
+  /** `on`: the screen that the game is on. `gamescope`: Steam's session, which has a place of its own for such windows. `solid`: nothing can be see-through right now. */
+  constructor(private o: { on?(): Rectangle | undefined; gamescope?: boolean; solid?(): boolean } = {}) {}
 
   show(card: Card, look: CardLook) { if (this.queue.length < 20) this.queue.push({ card, look }); if (!this.going) void this.run() }
   get busy() { return this.going }
@@ -37,16 +57,29 @@ export class CardWindow {
     let win: BrowserWindow | undefined, made = ''
     try {
       for (let x = this.queue.shift(); x; x = this.queue.shift()) {
-        const area = this.o.on?.() ?? screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds, look = JSON.stringify([x.look, area])
-        if (look !== made) { win?.destroy(); win = await this.open(area, x.look); made = look }
+        const area = this.o.on?.() ?? screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds, solid = !this.o.gamescope && !!this.o.solid?.(), look = JSON.stringify([x.look, area, solid])
+        if (look !== made) { win?.destroy(); win = await this.open(area, x.look, solid); made = look }
         // Many in a row would take a minute: they come as one.
         if (this.queue.length > 1) x = { ...x, card: together([x.card, ...this.queue.splice(0).map((q) => q.card)]) }
+        if (solid) { // the window gets the shape of the card
+          const r: Rectangle = await win!.webContents.executeJavaScript(`fit(${JSON.stringify(x.card)})`), z = cardBounds(area, x.look.place).zoom
+          win!.setShape(pill({ x: Math.round(r.x * z), y: Math.round(r.y * z), width: Math.round(r.width * z), height: Math.round(r.height * z) }))
+          this.front(win!, area, x.look)
+        }
         await Promise.race([win!.webContents.executeJavaScript(`show(${JSON.stringify(x.card)})`), new Promise((r) => setTimeout(r, 12_000))])
+        if (solid) win!.hide()
       }
     } catch { this.queue.length = 0 } finally { win?.destroy(); this.going = false }
   }
 
-  private async open(area: Rectangle, look: CardLook): Promise<BrowserWindow> {
+  private front(win: BrowserWindow, area: Rectangle, look: CardLook) {
+    const { zoom: _zoom, ...b } = cardBounds(area, look.place)
+    win.showInactive()
+    if (!this.o.gamescope) win.setBounds(b) // some window managers move new windows
+    win.moveTop()
+  }
+
+  private async open(area: Rectangle, look: CardLook, solid: boolean): Promise<BrowserWindow> {
     const linux = process.platform === 'linux', full = !!this.o.gamescope, { zoom, ...b } = cardBounds(area, look.place)
     const win = new BrowserWindow({
       ...(full ? area : b), show: false, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
@@ -56,12 +89,10 @@ export class CardWindow {
     win.setAlwaysOnTop(true, 'screen-saver')
     win.setIgnoreMouseEvents(true)
     if (process.platform !== 'win32') win.setVisibleOnAllWorkspaces(true)
-    await win.loadFile(path.join(__dirname, '..', 'renderer', 'card.html'), { query: { look: JSON.stringify(look), ...(full ? { full: '1' } : {}) } })
+    await win.loadFile(path.join(__dirname, '..', 'renderer', 'card.html'), { query: { look: JSON.stringify(look), ...(full ? { full: '1' } : {}), ...(solid ? { solid: '1' } : {}) } })
     win.webContents.setZoomFactor(full ? Math.max(1, Math.min(area.width / 1280, area.height / 800)) : zoom)
     if (full) await new Promise<void>((ok) => execFile('xprop', ['-id', String(win.getNativeWindowHandle().readUInt32LE(0)), '-f', 'GAMESCOPE_EXTERNAL_OVERLAY', '32c', '-set', 'GAMESCOPE_EXTERNAL_OVERLAY', '1'], () => ok()))
-    win.showInactive()
-    if (!full) win.setBounds(b) // some window managers move new windows
-    win.moveTop()
+    if (!solid) this.front(win, area, look)
     return win
   }
 }

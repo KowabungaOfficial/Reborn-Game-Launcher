@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path'
 import { Trophies } from '../src/main/online/trophies'
 import { award } from '../src/shared/points'
-import { cardBounds, together } from '../src/main/cards'
+import { cardBounds, pill, together } from '../src/main/cards'
 
 const sum = (r: Record<string, number>) => Object.values(r).reduce((n, x) => n + x, 0)
 const list = (n: number, f: (i: number) => object = () => ({})) => Array.from({ length: n }, (_, i) => ({ id: `a${i}`, ...f(i) }))
@@ -53,4 +53,7 @@ it('gives lists of older versions their points', async () => {
   const b = new Trophies(dir); await b.init(); expect(b.score).toBe(0)
   await b.upgrade((id) => `k-${id}`); expect(b.score).toBe(570); expect(b.counts['steam:1']).toMatchObject({ points: 500, max: 1000, key: 'k-steam:1', unlocked: 1 })
   await b.upgrade(() => 'other'); expect(b.counts['steam:1']!.key).toBe('k-steam:1')
+})
+it('a card without see-through windows has round ends', () => {
+  const r = pill({ x: 10, y: 5, width: 200, height: 40 }); expect(r).toHaveLength(40); expect(r[20]).toEqual({ x: 10, y: 25, width: 200, height: 1 }); expect(r[0]!.x).toBeGreaterThan(20); expect(r[0]!.width).toBe(200 - 2 * (r[0]!.x - 10)); expect(r[39]!.width).toBe(r[0]!.width)
 })

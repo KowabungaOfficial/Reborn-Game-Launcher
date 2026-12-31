@@ -36,9 +36,11 @@ function count(to: number) {
   requestAnimationFrame(step)
 }
 
-/** Shows one, and is done when it is gone again. */
-async function show(x: Card): Promise<void> {
-  const card = $('.card'), body = $('.body'), orb = $('.orb'), coin = $('.coin'), img = $<HTMLImageElement>('.coin img'), rare = x.rarity !== undefined && x.rarity < 10
+const q = new URLSearchParams(location.search), solid = q.has('solid'), isRare = (x: Card) => x.rarity !== undefined && x.rarity < 10
+
+/** Fills it in. */
+async function fill(x: Card): Promise<void> {
+  const card = $('.card'), img = $<HTMLImageElement>('.coin img'), rare = isRare(x)
   card.classList.toggle('rare', rare)
   $('.words small').textContent = x.count ? `${x.count} achievements unlocked` : rare ? `Rare achievement, ${x.rarity! < 1 ? 'under 1' : Math.round(x.rarity!)}% have it` : 'Achievement unlocked'
   $('.words b').textContent = x.name
@@ -49,25 +51,41 @@ async function show(x: Card): Promise<void> {
   await document.fonts.ready
   card.hidden = false
   $('.sum em').style.minWidth = `${$('.sum em').offsetWidth}px` // the points count up without moving anything
+}
+
+/** Where nothing can be see-through, the window is cut to the card. This is its place. */
+async function fit(x: Card) { await fill(x); $('.body').style.clipPath = 'none'; for (const w of [$('.words'), $('.worth')]) w.style.opacity = '0'; const r = $('.body').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height } }
+
+/** Shows one, and is done when it is gone again. */
+async function show(x: Card): Promise<void> {
+  await fill(x)
+  $('.words').style.opacity = ''
+  const card = $('.card'), body = $('.body'), orb = $('.orb'), coin = $('.coin'), rare = isRare(x)
   const shut = 'inset(0 calc(50% - 38px) round 38px)', open = 'inset(0 0 round 38px)', mid = `${(card.offsetWidth - 76) / 2}px 0`, calm = matchMedia('(prefers-reduced-motion: reduce)').matches
   const go = (el: Element, frames: Keyframe[], o: KeyframeAnimationOptions) => el.animate(frames, { fill: 'both', easing: SOFT, ...o })
   if (x.sound) try { chime(rare) } catch { /* no sound on this PC */ }
   const words = [$('.words small'), $('.words b'), $('.worth')]
-  if (!calm) for (const w of words) w.style.opacity = '0'
+  for (const w of words) w.style.opacity = calm ? '' : '0'
   if (calm) {
     body.style.clipPath = open
     if (x.icon) coin.style.transform = 'rotateY(180deg)'
     const all = [body, orb].map((e) => go(e, [{ opacity: 0 }, { opacity: 1, offset: 0.05 }, { opacity: 1, offset: 0.94 }, { opacity: 0 }], { duration: OPEN }))
     await all[0]!.finished
   } else {
-    go(orb, [{ opacity: 0, translate: mid, scale: 0.2 }, { opacity: 1, translate: mid, scale: 1 }], { duration: 520, easing: SPRING })
-    go(body, [{ opacity: 0 }, { opacity: 1 }], { duration: 180, delay: 260 })
-    go($('.halo'), [{ opacity: 0, scale: 0.4 }, { opacity: 0.9, scale: 1.7, offset: 0.3 }, { opacity: 0, scale: 2.1 }], { duration: 1100, delay: 120, fill: 'none' })
-    document.querySelectorAll('.ring').forEach((r, i) => go(r, [{ opacity: 0.9, scale: 0.9 }, { opacity: 0, scale: 1.72 }], { duration: 720, delay: 230 + i * 170, fill: 'none' }))
-    await wait(560)
-    const wide = { duration: 640, easing: 'cubic-bezier(.3, 1.180, .4, 1)' }
-    go(body, [{ clipPath: shut }, { clipPath: open }], wide)
-    go(orb, [{ translate: mid, scale: 1 }, { translate: '0 0', scale: 1 }], wide)
+    if (solid) {
+      body.style.clipPath = open
+      go(orb, [{ opacity: 0, scale: 0.2 }, { opacity: 1, scale: 1 }], { duration: 520, easing: SPRING })
+      await wait(260)
+    } else {
+      go(orb, [{ opacity: 0, translate: mid, scale: 0.2 }, { opacity: 1, translate: mid, scale: 1 }], { duration: 520, easing: SPRING })
+      go(body, [{ opacity: 0 }, { opacity: 1 }], { duration: 180, delay: 260 })
+      go($('.halo'), [{ opacity: 0, scale: 0.4 }, { opacity: 0.9, scale: 1.7, offset: 0.3 }, { opacity: 0, scale: 2.1 }], { duration: 1100, delay: 120, fill: 'none' })
+      document.querySelectorAll('.ring').forEach((r, i) => go(r, [{ opacity: 0.9, scale: 0.9 }, { opacity: 0, scale: 1.72 }], { duration: 720, delay: 230 + i * 170, fill: 'none' }))
+      await wait(560)
+      const wide = { duration: 640, easing: 'cubic-bezier(.3, 1.180, .4, 1)' }
+      go(body, [{ clipPath: shut }, { clipPath: open }], wide)
+      go(orb, [{ translate: mid, scale: 1 }, { translate: '0 0', scale: 1 }], wide)
+    }
     words.forEach((w, i) => go(w, [{ opacity: 0, translate: '0 12px' }, { opacity: 1, translate: '0 0' }], { duration: 420, delay: 240 + i * 90 }))
     if (x.points) { $('.sum em').textContent = '0'; setTimeout(() => count(x.points!), 460) }
     if (x.icon) go(coin, [{ transform: 'rotateY(0)' }, { transform: 'rotateY(180deg)' }], { duration: 780, delay: 620, easing: 'cubic-bezier(.4, 0, .2, 1)' })
@@ -76,12 +94,14 @@ async function show(x: Card): Promise<void> {
     if (rare) go($('.sheen'), [{ translate: '-120%' }, { translate: '120%' }], { duration: 1100, delay: 2700, easing: 'ease-in-out' })
     await wait(OPEN - 1000)
     words.forEach((w) => go(w, [{ opacity: 1 }, { opacity: 0 }], { duration: 180 }))
-    await wait(110)
-    const back = { duration: 420, easing: 'cubic-bezier(.5, 0, .2, 1)' }
-    go(body, [{ clipPath: open }, { clipPath: shut }], back)
-    await go(orb, [{ translate: '0 0' }, { translate: mid }], back).finished
-    go(body, [{ opacity: 1 }, { opacity: 0 }], { duration: 160 })
-    await go(orb, [{ opacity: 1, translate: mid, scale: 1 }, { opacity: 0, translate: mid, scale: 0.3 }], { duration: 260, easing: IN }).finished
+    await wait(solid ? 200 : 110)
+    if (!solid) {
+      const back = { duration: 420, easing: 'cubic-bezier(.5, 0, .2, 1)' }
+      go(body, [{ clipPath: open }, { clipPath: shut }], back)
+      await go(orb, [{ translate: '0 0' }, { translate: mid }], back).finished
+      go(body, [{ opacity: 1 }, { opacity: 0 }], { duration: 160 })
+      await go(orb, [{ opacity: 1, translate: mid, scale: 1 }, { opacity: 0, translate: mid, scale: 0.3 }], { duration: 260, easing: IN }).finished
+    }
   }
   card.hidden = true
   for (const a of document.getAnimations()) a.cancel()
@@ -89,9 +109,9 @@ async function show(x: Card): Promise<void> {
   body.style.clipPath = coin.style.transform = $('.sum em').style.minWidth = ''
 }
 
-const q = new URLSearchParams(location.search), look: Partial<CardLook> = JSON.parse(q.get('look') ?? '{}')
+const look: Partial<CardLook> = JSON.parse(q.get('look') ?? '{}')
 document.documentElement.dataset.theme = 'dark' // it lies over a game, so it is dark in both looks
 const own = cleanColors(look.colors)
 setColors(look.theme === 'light' ? { dark: { main: own?.light?.main } } : { dark: own?.dark })
 if (q.has('full')) $('.stage').dataset.full = look.place ?? 'bottom'
-Object.assign(window, { show })
+Object.assign(window, { show, fit })

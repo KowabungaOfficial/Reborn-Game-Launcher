@@ -48,7 +48,7 @@ import { Pads } from './pads'
 import type { RegTree } from './reg'
 import { BTN, mapGuid, type PadMode } from '../shared/pad'
 import { DeckLink, linkDir, type LinkHost } from './link'
-import { CardHelper, CardWindow } from './cards'
+import { CardHelper, CardWindow, seeThrough } from './cards'
 import { CARD_PLACES, type Card } from '../shared/card'
 import { Combo, handheldOf, openDesk, readPc, windowsDrives, type Desk } from './handheld'
 import { decky, launchTools, PLUGIN_ZIP } from './tools'
@@ -511,7 +511,7 @@ async function tellMedal(game: string, t: Pick<TrophyView, 'name' | 'about' | 'i
   // Steam's session and X11 let a window lie over the game. On Wayland only a second process can do that, through X11.
   const wayland = LINUX && !device.gaming && !!process.env.WAYLAND_DISPLAY && app.commandLine.getSwitchValue('ozone-platform') !== 'x11'
   if (wayland && !process.env.DISPLAY) { if (Notification.isSupported()) new Notification({ title: `${t.name}${t.points ? `, ${t.points} points` : ''}`, body: t.about || game, icon: picture && !picture.isEmpty() ? picture : iconPath() }).show(); return }
-  cards ??= wayland ? new CardHelper() : new CardWindow({ gamescope: device.gaming, on: () => { const r = desk?.rect(); return r && screen.getDisplayMatching(screen.screenToDipRect(null, r)).bounds } })
+  cards ??= wayland ? new CardHelper() : new CardWindow({ gamescope: device.gaming, solid: () => LINUX && !seeThrough(toolFile('koffi', 'koffi.node')), on: () => { const r = desk?.rect(); return r && screen.getDisplayMatching(screen.screenToDipRect(null, r)).bounds } })
   cards.show(card, { theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light', colors: stored.settings.colors, place: stored.settings.medalPlace })
 }
 

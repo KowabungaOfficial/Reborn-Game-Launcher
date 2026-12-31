@@ -48,9 +48,9 @@ function PictureDialog({ name, onClose }: { name: string; onClose(): void }) {
   const set = (picture: AccountId | 'none') => void api.setProfile({ picture }).then(onClose, fail)
   return <Dialog title="Your picture" onClose={onClose} actions={<button className="primary" autoFocus data-first="" onClick={() => void api.pickPicture().then((ok) => { if (ok) onClose() }, fail)}><Icon name="folder" />Choose a picture</button>}>
     <div className="faces">
-      {chosen === 'own' && <span className="face" aria-current="true"><Avatar name={name} src={me.avatar} size="big" /><small>Yours</small></span>}
-      {faces.map((a) => <button key={a.id} className="face" aria-pressed={chosen === a.id} aria-label={`The picture from ${a.name}`} onClick={() => set(a.id)}><Avatar name={a.user!} src={a.avatar} size="big" /><small>{SERVICE[a.id]}</small></button>)}
-      <button className="face" aria-pressed={chosen === 'none' || (!me.avatar && !faces.length)} aria-label="No picture, only letters" onClick={() => set('none')}><Avatar name={name} size="big" /><small>Letters</small></button>
+      {chosen === 'own' && <span className="face-pick" aria-current="true"><Avatar name={name} src={me.avatar} size="big" /><small>Yours</small></span>}
+      {faces.map((a) => <button key={a.id} className="face-pick" aria-pressed={chosen === a.id} aria-label={`The picture from ${a.name}`} onClick={() => set(a.id)}><Avatar name={a.user!} src={a.avatar} size="big" /><small>{SERVICE[a.id]}</small></button>)}
+      <button className="face-pick" aria-pressed={chosen === 'none' || (!me.avatar && !faces.length)} aria-label="No picture, only letters" onClick={() => set('none')}><Avatar name={name} size="big" /><small>Letters</small></button>
     </div>
   </Dialog>
 }
