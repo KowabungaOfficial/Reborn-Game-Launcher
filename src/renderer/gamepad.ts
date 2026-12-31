@@ -44,7 +44,11 @@ export function setPads(from: typeof source, list: PadInfo[]) {
   for (const id of known.keys()) if (!list.some((p) => p.id === id && p.known)) known.delete(id)
   for (const info of list) if (info.known) { const k = known.get(info.id); if (k) k.info = info; else known.set(info.id, { info, s: early.get(info.id) ?? [info.id, 0, 0, 0, 0, 0, 0, 0], tap: 0, mask: 0, at: -1 }) }
   // The one in the hand was unplugged.
-  if (using.by === 'pad' && native && !known.has(using.pad.id)) use(always ? { by: 'pad', pad: [...known.values()][0]?.info ?? using.pad } : { by: 'keys' })
+  if (using.by === 'pad' && native && !known.has(using.pad.id)) {
+    // Or SDL started anew, and it has another number now.
+    const was = using.pad, all = [...known.values()].map((k) => k.info), same = all.find((p) => p.guid === was.guid) ?? (always || performance.now() < wanted ? all[0] : undefined)
+    use(same || always ? { by: 'pad', pad: same ?? was } : { by: 'keys' })
+  }
   else if (using.by !== 'pad' && native && known.size && performance.now() < wanted) use({ by: 'pad', pad: [...known.values()][0]!.info })
   else if (using.by === 'pad' && native) { const now = known.get(using.pad.id)!.info; if (now !== using.pad) use({ by: 'pad', pad: now }) }
 }
@@ -109,9 +113,9 @@ export function watchInput(o: { /** There is nothing but a controller, as in Gam
   addEventListener('keydown', key, true); addEventListener('pointermove', mouse, true); addEventListener('pointerdown', mouse, true); addEventListener('wheel', mouse, { capture: true, passive: true })
   return () => { off(); removeEventListener('keydown', key, true); removeEventListener('pointermove', mouse, true); removeEventListener('pointerdown', mouse, true); removeEventListener('wheel', mouse, true) }
 }
-/** A button on a controller opened this page, before the page could see it. */
 /** Until then the next controller that shows up counts as the one in the hand: SDL starts anew when the launcher comes over a game. */
 let wanted = 0
+/** A button on a controller opened this page, before the page could see it. */
 export function pickPad() { const p = live()[0]; wanted = performance.now() + 3000; if (p) use({ by: 'pad', pad: p.info }) }
 const padWatchers = new Set<() => void>()
 const watch = (f: () => void) => { padWatchers.add(f); return () => { padWatchers.delete(f) } }
