@@ -20,6 +20,8 @@ export function cardBounds(area: Rectangle, place: CardLook['place']): Rectangle
   }
 }
 
+export const together = (all: Card[]): Card => ({ name: all.every((c) => c.game === all[0]!.game) ? all[0]!.game : 'In several games', game: all[0]!.game, count: all.reduce((n, c) => n + (c.count ?? 1), 0), points: all.reduce((n, c) => n + (c.points ?? 0), 0) || undefined, sound: all[0]!.sound })
+
 /** Shows unlocked achievements one after the other in a window over everything, that never takes the keyboard or the mouse. */
 export class CardWindow {
   private queue: { card: Card; look: CardLook }[] = []
@@ -37,6 +39,8 @@ export class CardWindow {
       for (let x = this.queue.shift(); x; x = this.queue.shift()) {
         const area = this.o.on?.() ?? screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds, look = JSON.stringify([x.look, area])
         if (look !== made) { win?.destroy(); win = await this.open(area, x.look); made = look }
+        // Many in a row would take a minute: they come as one.
+        if (this.queue.length > 1) x = { ...x, card: together([x.card, ...this.queue.splice(0).map((q) => q.card)]) }
         await Promise.race([win!.webContents.executeJavaScript(`show(${JSON.stringify(x.card)})`), new Promise((r) => setTimeout(r, 12_000))])
       }
     } catch { this.queue.length = 0 } finally { win?.destroy(); this.going = false }

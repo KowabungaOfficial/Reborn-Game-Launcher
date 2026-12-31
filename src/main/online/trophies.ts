@@ -52,9 +52,9 @@ export class Trophies {
   }
 
   /** From services that tell the numbers of many games at once. */
-  count(game: string, unlocked: number, total: number, from: TrophyFrom, key?: string) { const c = this.counts[game]; this.counts[game] = { unlocked, total, at: c?.at ?? 0, from, last: c?.last, points: c?.points, max: c?.max, key: key ?? c?.key } }
+  count(game: string, unlocked: number, total: number, from: TrophyFrom, key?: string) { const c = this.counts[game]; this.counts[game] = { unlocked, total, at: c?.at ?? 0, from, last: c?.last, ...(c?.from === from ? { points: c.points, max: c.max } : {}), key: key ?? c?.key } }
   /** The numbers say more than the list that is kept here, or there is none yet. */
-  async behind(game: string): Promise<boolean> { const c = this.counts[game], k = await this.list(game); return !!c && (!k || k.items.filter((t) => t.done).length !== c.unlocked) }
+  async behind(game: string): Promise<boolean> { const c = this.counts[game], k = await this.list(game); return !!c && (!k || k.from !== c.from || k.items.filter((t) => t.done).length !== c.unlocked) }
 
   /** After signing out. */
   async drop(games: string[]) {

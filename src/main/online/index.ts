@@ -281,7 +281,7 @@ export class Online {
     this.h.changed()
     this.asked.delete('rockstar')
     void this.pollFriends()
-    void this.loadTrophies(['rockstar'])
+    void this.loadTrophies(['rockstar'], true)
   }
   async signOutRockstar() { await this.rockstar.signOutWeb(); await this.h.forget(ROCKSTAR_PARTITION); this.friendsBy.delete('rockstar'); this.friends = this.friends.filter((f) => f.from !== 'rockstar'); this.mixFriends() }
 
@@ -311,7 +311,7 @@ export class Online {
     const n = await this.loadOwned(id)
     if (id === 'rockstar' && !n) { this.h.toast('info', 'Sign in to the Rockstar Games Launcher once. Your games show up here afterwards.'); this.waitForRockstar(); return }
     if (n !== null) this.h.toast('good', `${n} ${n === 1 ? 'game' : 'games'} from ${this.shop(id).name} ${n === 1 ? 'is' : 'are'} in your library.`)
-    void this.loadTrophies([id])
+    void this.loadTrophies([id], true)
     void this.hours.sync()
   }
 
@@ -583,7 +583,8 @@ export class Online {
     return last
   }
 
-  private async loadTrophies(ids: ShopId[]) {
+  /** `anew`: right after signing in. Then the store's own lists take the place of those that the launcher found. */
+  private async loadTrophies(ids: ShopId[], anew = false) {
     if (ids.includes('steam') && this.accounts.steam.status === 'on') await this.guard('steam', async () => {
       const played = [...this.games.values()].filter((g) => g.source === 'steam' && (g.owned || !g.missing) && (g.playedMinutes || !g.missing))
       const m = await this.steam.progress(played.map((g) => g.sourceId))
@@ -597,7 +598,8 @@ export class Online {
     for (const g of all.slice(0, 40)) {
       if (this.stopped) return
       const kept = await this.trophies.list(g.id)
-      if (kept && kept.at > Math.max(when(g), Date.now() - 7 * 24 * HOUR)) continue
+      const own = kept?.from === 'own' && (anew || this.trophies.counts[g.id]?.from !== 'own')
+      if (kept && !own && kept.at > Math.max(when(g), Date.now() - 7 * 24 * HOUR)) continue
       await this.quietly(g)
     }
     void this.fill(all.slice(40))

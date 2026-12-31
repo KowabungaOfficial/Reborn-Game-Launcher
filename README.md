@@ -19,7 +19,11 @@ Screenshots
 <table>
   <tr>
     <td width="50%" valign="top"><a href="docs/screenshots/own-store.jpg"><img src="docs/screenshots/own-store.jpg" alt="A store made from the person's own folders, with a download button under each game"></a><br>Your own store, made from folders with installers, archives and disc images.</td>
-    <td width="50%" valign="top"><a href="docs/screenshots/all-achievements.jpg"><img src="docs/screenshots/all-achievements.jpg" alt="The page with the achievements of all games"></a><br>All achievements on one page, also of games without a store.</td>
+    <td width="50%" valign="top"><a href="docs/screenshots/achievement-popup.jpg"><img src="docs/screenshots/achievement-popup.jpg" alt="An unlocked achievement with its points, shown over a running game"></a><br>Unlock an achievement, and it shows up over the game with its points.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="docs/screenshots/all-achievements.jpg"><img src="docs/screenshots/all-achievements.jpg" alt="The page with the achievements of all games and the Achievement Points"></a><br>All achievements and Achievement Points on one page, also of games without a store.</td>
+    <td width="50%" valign="top"><a href="docs/screenshots/accounts.jpg"><img src="docs/screenshots/accounts.jpg" alt="The list of stores in the settings, each with its logo and a button to sign in"></a><br>Sign in to your stores to see every game you own.</td>
   </tr>
   <tr>
     <td width="50%" valign="top"><a href="docs/screenshots/chat.jpg"><img src="docs/screenshots/chat.jpg" alt="A chat with a friend, with an invite to a game and a Join button"></a><br>Chat with friends from your stores in one place, and join their game from an invite.</td>
@@ -200,8 +204,16 @@ Achievements
 -------
 
 **The cup in the bar** opens all achievements on one page: those of your stores, your emulators, recompiled games, and those that the launcher
-keeps itself. A game's page shows the latest ones too, with the date and how many players have each. After you played, new ones are announced.
-Settings, Achievements has everything that isn't a store.
+keeps itself. A game's page shows the latest ones too, with the date and how many players have each. Settings, Achievements has everything
+that isn't a store.
+
+- **Achievement Points:** every achievement gives you points, and all of them add up next to your name. A game is worth 1,000 points, and rare
+  achievements are worth more. Xbox and Epic games use the points they have there. Points never go down, also when you remove a game.
+- **The pop-up:** when you unlock something, it is shown over the game, with its points and a sound. In Settings, Achievements you pick where on
+  the screen, or turn it off. Games in an old exclusive fullscreen cover it; borderless windows and today's fullscreen don't. In the Steam
+  Deck's Gaming Mode, the plugin for Decky shows it as one of Steam's notices.
+- **When it shows:** Steam games within seconds, other stores and RetroAchievements within a minute or two, since the launcher has to ask them.
+  The stores' own notices still show up too.
 
 - **Stores:** they come from your accounts. GOG games only unlock achievements while GOG Galaxy is running, because GOG's part inside the game
   only talks to Galaxy. World of Warcraft's belong to a character: choose it in the settings.
@@ -240,15 +252,14 @@ The pages run apart from the launcher, like in a browser of their own, and can't
 The stores' own launchers
 -------
 
-Most games don't need them. If you want one anyway, Settings, Store launchers gets it for you.
+Games from Epic, GOG, Amazon, ZOOM Platform, itch.io and Game Jolt don't need one. For the other stores, Settings, Store launchers gets it for
+you.
 
-- **Windows:** Steam, Epic Games Launcher, GOG Galaxy, EA app, Ubisoft Connect, Battle.net, Rockstar Games Launcher, Amazon Games, Xbox
-  app, itch and Game Jolt. Each comes from the store's own address, and the launcher checks its signature. The Riot Client comes with
-  the first of Riot's games.
-- **Linux, made for it:** the launcher recognises your distribution and shows one command to copy into a terminal, for Steam and itch.
-  Steam comes from your distribution where it has it, itch from Flathub.
-- **Linux, made for Windows:** Epic Games Launcher, GOG Galaxy, EA app, Ubisoft Connect, Battle.net, Rockstar Games Launcher and Amazon Games
-  are installed with Proton, each in a prefix of its own. Games that you install in them show up in your library.
+- **Windows:** Steam, EA app, Ubisoft Connect, Battle.net, Rockstar Games Launcher and Xbox app. Each comes from the store's own address, and
+  the launcher checks its signature. The Riot Client comes with the first of Riot's games.
+- **Linux, made for it:** for Steam, the launcher recognises your distribution and shows one command to copy into a terminal.
+- **Linux, made for Windows:** EA app, Ubisoft Connect, Battle.net and Rockstar Games Launcher are installed with Proton, each in a prefix of its
+  own. Games that you install in them show up in your library.
 
 
 Finding games
@@ -305,7 +316,7 @@ The library
 - **Games that aren't installed** are dimmed. The filter can show only installed games, or only the others.
 - **The bell** shows what waits for you: a new version, two different saves, new stores, mod updates.
 - **Your name and picture:** you start as "Player". The **Change name** button next to it is there once, and later both are in Settings,
-  Profile. The picture can be a file of yours or the one from an account. The name of the PC, which tells your saves apart, is there too.
+  Profile. Click the circle next to the name to change the picture: a file of yours, or the one from an account. The name of the PC, which tells your saves apart, is there too.
 - **Colors:** Settings, Look and colors has ten sets, or pick your own for buttons, background, the light behind it and text. The dark and
   the light look each have their own. Whatever you pick, the launcher keeps text readable.
 
@@ -473,8 +484,10 @@ Settings, Cloud saves has one dropdown:
   is a field for it) or the Google Drive app's folder.
 
 Where a game keeps its saves comes from [PCGamingWiki](https://www.pcgamingwiki.com) through the
-[Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest). For a game that isn't listed, add the folder on the
-game's page.
+[Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest). For a game that isn't listed, the
+launcher looks by itself: after you played it, it checks what was written in the folders that games use, and links the save folder it finds.
+It looks once per game, and your other PCs learn the place from the cloud. If it isn't sure yet, it looks again after the next time you play.
+You can also add a folder yourself on the game's page, or take off one that is wrong.
 
 
 Proton (Linux)
@@ -610,6 +623,9 @@ How recompiled games report achievements follows the documentation of [Recomp Ac
 emulators keep theirs was looked up in [RPCS3](https://github.com/RPCS3/rpcs3) (GPL 2), [shadPS4](https://github.com/shadps4-emu/shadPS4) (GPL 2) and
 [Xenia Canary](https://github.com/xenia-canary/xenia-canary) (BSD), and the fixes for games on Linux come from
 [umu](https://github.com/Open-Wine-Components/umu-protonfixes).
+
+Logos are used to name the services that the launcher works with. Where they come from is written down
+[next to them](src/renderer/logos/README.md).
 
 Reborn Game Launcher isn't made, endorsed or supported by Valve, Epic Games, GOG, EA, Ubisoft, Blizzard, Microsoft, Rockstar Games, Riot Games,
 Amazon, ZOOM Platform, Game Jolt, itch.io, Humble Bundle, RetroAchievements, Recomp Achievements, or the places that artwork comes from.

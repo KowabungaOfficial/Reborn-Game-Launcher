@@ -40,7 +40,7 @@ function count(to: number) {
 async function show(x: Card): Promise<void> {
   const card = $('.card'), body = $('.body'), orb = $('.orb'), coin = $('.coin'), img = $<HTMLImageElement>('.coin img'), rare = x.rarity !== undefined && x.rarity < 10
   card.classList.toggle('rare', rare)
-  $('.words small').textContent = rare ? `Rare achievement, ${x.rarity! < 1 ? 'under 1' : Math.round(x.rarity!)}% have it` : 'Achievement unlocked'
+  $('.words small').textContent = x.count ? `${x.count} achievements unlocked` : rare ? `Rare achievement, ${x.rarity! < 1 ? 'under 1' : Math.round(x.rarity!)}% have it` : 'Achievement unlocked'
   $('.words b').textContent = x.name
   $('.worth').hidden = !x.points
   $('.sum em').textContent = String(x.points ?? 0)

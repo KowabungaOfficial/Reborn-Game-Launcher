@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { award } from '../src/shared/points'
-import { cardBounds } from '../src/main/cards'
+import { cardBounds, together } from '../src/main/cards'
 
 const sum = (r: Record<string, number>) => Object.values(r).reduce((n, x) => n + x, 0)
 const list = (n: number, f: (i: number) => object = () => ({})) => Array.from({ length: n }, (_, i) => ({ id: `a${i}`, ...f(i) }))
@@ -39,4 +39,8 @@ describe('the pop-up', () => {
     const t = cardBounds(uhd, 'top-right')
     expect(t.zoom).toBe(2); expect(t.x + t.width).toBeLessThanOrEqual(1920 + 3840); expect(t.x).toBeGreaterThan(1920 + 1920); expect(t.y).toBeLessThan(100)
   })
+})
+it('several at once come as one', () => {
+  expect(together([{ name: 'A', game: 'Sky', points: 10, sound: true }, { name: 'B', game: 'Sky', points: 25, sound: true }])).toEqual({ name: 'Sky', game: 'Sky', count: 2, points: 35, sound: true })
+  expect(together([{ name: 'A', game: 'Sky', points: 10, sound: false }, { name: 'B', game: 'Sea', sound: false }, { name: 'C', game: 'Sea', count: 4, sound: false }])).toMatchObject({ name: 'In several games', count: 6, points: 10 })
 })
