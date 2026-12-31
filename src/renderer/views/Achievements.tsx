@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useEffect, useState } from 'react'
 import { providerById } from '../../shared/providers'
 import type { Hears, TrophyPage, TrophyView } from '../../shared/types'
 import { ago, api, byText, fromName, OVER, useLoad, useUi } from '../lib'
@@ -90,6 +90,13 @@ const PLACES: Record<CardPlace, string> = { bottom: 'Bottom, in the middle', top
 /** Names with their logos, side by side. */
 const Row = ({ of }: { of: [id: string, name: string, on?: boolean][] }) => <ul className="logo-row">{of.map(([id, name, on]) => <li key={id} data-on={on || undefined}><Logo id={id} small />{name}</li>)}</ul>
 
+/** Windows: the small service that GOG games look for, once somebody has set it up. */
+function GalaxyService() {
+  const { fail } = useUi(), [there, set] = useState(false)
+  useEffect(() => { void api.galaxyService().then(set, () => {}) }, [])
+  return there ? <p className="quiet-note">Windows has the launcher’s small service for GOG games. <button className="link" onClick={() => void api.galaxyService(true).then(set, fail)}>Remove it</button></p> : null
+}
+
 /** In the settings: the points, the pop-up, and every place that achievements come from. */
 export function AchievementSettings() {
   const { s, go, fail } = useUi(), st = s.settings, set = (p: Partial<typeof st>) => void api.setSettings(p).catch(fail)
@@ -114,6 +121,7 @@ export function AchievementSettings() {
     <h3>All other games</h3>
     <Switch label="Look for achievements of games that have none" on={st.medals} help="For games from discs, installers, folders and stores without achievements. The launcher finds their list at Steam, and keeps what you unlock here and in your cloud backup." onChange={(v) => set({ medals: v })} />
     <Switch label="Answer games that ask for Steam or GOG Galaxy" on={st.hear} help="Many games without a store still have their achievements inside, and only need somebody to tell. The launcher listens, so they unlock by themselves. It’s for games that already run without Steam. It never changes their files, and it doesn’t make a game run that needs Steam." onChange={(v) => set({ hear: v })} />
+    <GalaxyService />
     <WowCharacter />
   </>
 }

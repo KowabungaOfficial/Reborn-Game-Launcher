@@ -229,7 +229,7 @@ that isn't a store.
   games from offline installers. Sign in to GOG, and they count at GOG like always, also when you played without a connection. Without an
   account, or for a game that isn't in it, the launcher keeps them itself. Then the names come from Steam's list, and a game that uses other
   names won't unlock anything. Some games only look for Galaxy when Windows knows its service: the game's achievements page then has a
-  **Set it up** button, and Windows asks for your permission once. In Proton this happens by itself. GOG's own library for this (28 MB) is
+  **Set it up** button, and Windows asks for your permission once. Settings, Achievements takes it away again. In Proton this happens by itself. GOG's own library for this (28 MB) is
   downloaded from GOG when you start the first such game.
 - **RetroAchievements:** connect it with your user name and the web API key from
   [your settings there](https://retroachievements.org/settings). ROMs are recognised by their content, the same way emulators do

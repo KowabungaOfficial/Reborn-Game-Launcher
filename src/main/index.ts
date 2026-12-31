@@ -1267,6 +1267,7 @@ const handlers: Handlers = {
   medalTick: (id, medal, on) => online.tick(id, String(medal), !!on),
   medalHear: (id, on) => online.hear(id, !!on),
   galaxySetup: (id) => online.galaxySetup(id),
+  galaxyService: (remove) => online.medals.galaxy.service(remove),
   medalLists: (id, words) => online.medals.choices(game(id), words ? String(words).slice(0, 300) : undefined),
   medalPick: (id, c) => online.pickMedals(id, c === undefined ? undefined : c === null ? { kind: 'none', id: '' } : { kind: c.kind, id: String(c.id), title: String(c.title) }),
   async medalFile(id) {

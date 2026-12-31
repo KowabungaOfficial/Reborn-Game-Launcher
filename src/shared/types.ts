@@ -934,6 +934,8 @@ export interface Api {
   medalHear(id: string, on: boolean): Promise<TrophyList | null>
   /** Windows: puts the small service for GOG games in place. */
   galaxySetup(id: string): Promise<TrophyList | null>
+  /** Windows: is the small service for GOG games there? `remove` takes it away. */
+  galaxyService(remove?: boolean): Promise<boolean>
   profile(): Promise<ProfileView>
   /** An empty name goes back to the usual one. */
   setProfile(p: { name?: string; picture?: AccountId | 'none' }): Promise<void>

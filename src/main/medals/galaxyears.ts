@@ -7,6 +7,7 @@ import type { Env } from '../env'
 import { exists, isFile, readJson, writeAtomic, list } from '../fsx'
 import { hourKey } from '../online/hours'
 import { toWine } from '../parts'
+import type { RegTree } from '../reg'
 import type { Fetch } from '../saves/manifest'
 import { folders } from './ears'
 import { GalaxyLine, type GalaxyData, type GalaxyMedal, type GalaxyStat } from './galaxy'
@@ -35,6 +36,7 @@ interface Kept { user?: string; mode: string; medals: GalaxyMedal[]; stats: Gala
 export interface GalaxyOpen { env: Record<string, string>; starter?: string; /** "quit": the game didn't get along with it. */ stop(minutes: number): Promise<'quit' | undefined> }
 interface Row { off?: 'person' | 'quit'; /** It ran well once. */ fine?: boolean }
 
+const SERVICE = 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\GalaxyCommunication'
 const OTHERS = new Set<string>(['steam', 'epic', 'ea', 'origin', 'ubisoft', 'battlenet', 'xbox', 'rockstar', 'riot', 'gamejolt', 'emulator'])
 const PEERS = 'https://cfg.gog.com/desktop-galaxy-peer/7/master/files-windows.json', PLAY = 'https://gameplay.gog.com/clients'
 /** For somebody without an account. The same everywhere, since some games name their save folder after it. */
@@ -83,7 +85,13 @@ export class GalaxyEars {
     if (this.rows[hourKey(g)]?.off) return 'off'
     return this.linux || (await this.known()) ? 'on' : 'setup'
   }
-  private async known() { return !!Object.keys(await this.h.env.reg('HKLM\\SYSTEM\\CurrentControlSet\\Services\\GalaxyCommunication').catch(() => ({}))).length }
+  private async known() { return !!Object.keys(await this.h.env.reg(SERVICE).catch(() => ({}))).length }
+  /** Is it the launcher's own? GOG Galaxy's has the same name. */
+  async service(remove = false) {
+    const mine = async () => !this.linux && /rgl-galaxy/i.test(String(Object.values(await this.h.env.reg(SERVICE).catch(() => ({}) as RegTree))[0]?.values.imagepath ?? ''))
+    if (remove && (await mine())) await this.setUp(false)
+    return mine()
+  }
   /** Windows: puts the small service in place, or takes it away. Windows asks first. */
   async setUp(put = true): Promise<boolean> {
     if (this.linux) return true

@@ -152,6 +152,9 @@ export class Updater {
       const pack = path.join(inside, '$PLUGINSDIR', 'app-64.7z')
       if (!(await there(pack))) throw new Error('The download doesn’t hold a version for this PC.')
       await this.o.seven.unpack(pack, fresh, '', this.progress('unpacking', 0.1, 0.75), signal)
+      // The uninstaller stands next to it, and has to know what this version put on the PC. A portable version has none.
+      const gone = 'Uninstall Reborn Game Launcher.exe', next = path.join(inside, '$R0', gone)
+      if ((await there(next)) && (await there(path.join(appDir, gone)))) await raw.copyFile(next, path.join(fresh, gone))
       await raw.rm(inside, { recursive: true, force: true })
     } else {
       this.set({ status: 'unpacking', share: undefined })
