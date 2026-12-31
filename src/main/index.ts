@@ -1449,7 +1449,7 @@ async function main() {
   await fs.rm(path.join(dataDir, 'tmp'), { recursive: true, force: true }).catch(() => {})
   const j: Partial<Stored> = { ...(await readJson<Partial<Stored>>(path.join(dataDir, 'settings.json'))), ...(portable && (await readJson<Partial<Stored>>(path.join(pcDir, 'pc.json')))) }
   stored = {
-    settings: { ...DEFAULTS, ...j?.settings }, setupDone: j?.setupDone ?? false, cloud: j?.cloud ?? null, lastSync: j?.lastSync, window: j?.window, cloudName: j?.cloudName,
+    settings: { ...DEFAULTS, ...j?.settings }, setupDone: j?.setupDone ?? false, cloud: j?.cloud ?? null, lastSync: j?.lastSync, window: j?.window, cloudName: j?.cloudName, news: Array.isArray(j?.news?.changes) ? j.news : undefined,
     device: j?.device ?? { id: randomBytes(3).toString('hex'), name: usualDevice() },
   }
   if (tookOver) {
