@@ -298,7 +298,7 @@ kbd.small { width: 2.1em; height: 1.5em; border-radius: .75em; } kbd.small.word 
 @media (max-width: 1380px) { .tools .gap { width: 8px; } .me { padding-right: 8px; } }
 @media (max-width: 1160px) { .me { padding: 0 9px 0 4px; } .me-text b, .me-text small { display: none; } }
 @media (max-width: 1080px) { .bar { gap: var(--s2); } .tool { width: 32px; height: 32px; } .bar .batteries { gap: 8px; } .bar .batteries li:nth-child(n + 4) { display: none; } }
-@media (max-width: 960px) { main > section.settings { grid-template-columns: 1fr; } .settings nav { display: none; } .save-rows li { grid-template-columns: 1fr auto; } .save-rows .blocks { display: none; } .rows-head, .row-open { grid-template-columns: minmax(180px, 2fr) 1fr 1fr; } .rows-head > :nth-child(2), .row-open > :nth-child(2), .rows-head > :nth-child(5), .row-open > :nth-child(5), .rows-head > :nth-child(6), .row-open > :nth-child(6) { display: none; } main > section.split { grid-template-columns: 230px minmax(0, 1fr); } }
+@media (max-width: 960px) { main > section.settings { grid-template-columns: 1fr; } .settings nav { position: static; } .settings nav a { display: none; } .save-rows li { grid-template-columns: 1fr auto; } .save-rows .blocks { display: none; } .rows-head, .row-open { grid-template-columns: minmax(180px, 2fr) 1fr 1fr; } .rows-head > :nth-child(2), .row-open > :nth-child(2), .rows-head > :nth-child(5), .row-open > :nth-child(5), .rows-head > :nth-child(6), .row-open > :nth-child(6) { display: none; } main > section.split { grid-template-columns: 230px minmax(0, 1fr); } }
 @media (max-width: 760px) { .mod-facts { grid-template-columns: 1fr; } }
 :root[data-away] .frame::before { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } progress:indeterminate { animation: slide 3s linear infinite !important; } }
@@ -445,3 +445,6 @@ main > section.setup { zoom: var(--zoom); }
 .over-people { position: static; width: auto; max-width: calc(62 * var(--u)); margin: 0 auto; padding: calc(2 * var(--u)) calc(1.6 * var(--u)); background: none; box-shadow: none; animation: none; }
 kbd.pad.guide svg { width: 1.15em; height: 1.15em; }
 .over .medals-game .actions > .ghost:first-child { margin-left: calc(-1 * var(--s4)); }
+
+/* searching the settings */
+[data-miss] { display: none !important; } ::highlight(found) { background: rgb(from var(--blue) r g b / .38); color: var(--text); } .settings nav .search { flex: none; margin: 0 0 var(--s2); } .settings .nothing { display: grid; justify-items: start; gap: var(--s3); padding: var(--s4) 0; color: var(--soft); }

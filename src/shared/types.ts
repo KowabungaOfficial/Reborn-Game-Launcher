@@ -122,6 +122,8 @@ export interface Game extends FoundGame {
   winePrefix?: string
   /** Proton choice for this game (Linux). Unset means the default. */
   proton?: string
+  /** Linux: not through umu, whatever the settings say. */
+  noUmu?: boolean
   /** Prerequisites to have in the prefix (Linux). Unset means: the ones that came with the game. */
   parts?: string[]
   /** What the game's own files ask Windows for, and what they looked like then. */
@@ -204,6 +206,7 @@ export interface GameView {
   /** How a Windows game gets to run on Linux: with a Proton chosen here, or one chosen in Steam. */
   runner?: 'proton' | 'steam'
   proton?: string
+  noUmu?: boolean
   steamTool?: string
   saveAuto: boolean
   savePull: boolean
@@ -328,15 +331,14 @@ export interface Settings {
   /** Keep copies of the last saves on this PC, and how many of each game. */
   copies: boolean
   keep: number
-  /** Keep as many in the cloud. Otherwise it only has the newest one. */
-  cloudCopies: boolean
-  includeConfig: boolean
   minimizeOnPlay: boolean
   closeToTray: boolean
   openAtLogin: boolean
   cloudFolder: string
   /** A build's id, or "latest:<family>" for the newest release of a family. */
   proton: string
+  /** Linux: start Windows games through umu, which brings Steam's runtime and the ready-made fixes. Otherwise Proton is started directly. */
+  umu: boolean
   /** Look for new versions of Reborn Game Launcher. */
   updateNotices: boolean
   /** Install them without asking. Unset: ask, the way the Reborn mods do. */
@@ -783,7 +785,7 @@ export interface Api {
   removeEmulator(key: string): Promise<void>
   addGame(title: string, exe: string): Promise<string>
   listExes(gameId: string): Promise<FolderCandidate['exes']>
-  updateGame(id: string, patch: Partial<Pick<Game, 'customTitle' | 'favorite' | 'hidden' | 'launchOptions' | 'winePrefix' | 'proton' | 'saveAuto' | 'savePull'>>): Promise<void>
+  updateGame(id: string, patch: Partial<Pick<Game, 'customTitle' | 'favorite' | 'hidden' | 'launchOptions' | 'winePrefix' | 'proton' | 'noUmu' | 'saveAuto' | 'savePull'>>): Promise<void>
   setExe(id: string, exe: string): Promise<void>
   /** Play starts another entry of the game's start menu. */
   setStart(id: string, n: number): Promise<void>

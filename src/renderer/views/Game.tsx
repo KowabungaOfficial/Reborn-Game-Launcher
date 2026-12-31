@@ -188,6 +188,7 @@ function ProtonPanel({ id }: { id: string }) {
       <h2>Proton</h2>
       <p>The version of Proton that runs this Windows game.</p>
       <ProtonSelect allowDefault value={g.proton} onChange={(v) => void api.updateGame(id, { proton: v ?? '' }).catch(fail)} />
+      {s.settings.umu && <Switch label="Start with umu" on={!g.noUmu} help="Turn it off if the game doesn’t start or misbehaves with umu’s fixes. Proton is started directly then." onChange={(v) => void api.updateGame(id, { noUmu: !v }).catch(fail)} />}
       <h3>Prerequisites</h3>
       <p className="help">The launcher looks into the game’s files for the runtimes it needs, and installs those that are missing. When you switch to another Proton version, it checks them again for {name(g.proton ?? s.settings.proton)} before the game starts.</p>
       {!!on.length && <ul className="checks compact">{on.map(line)}</ul>}

@@ -97,8 +97,8 @@ app.setAppUserModelId('io.github.kowabungaofficial.RebornGameLauncher')
 protocol.registerSchemesAsPrivileged([{ scheme: 'art', privileges: { standard: true, secure: true } }])
 
 const DEFAULTS: Settings = {
-  theme: 'dark', stores: null, askedStores: [], gameFolders: [], uploadAfterPlay: true, fetchBeforePlay: true, copies: true, keep: 15, cloudCopies: false,
-  includeConfig: false, minimizeOnPlay: true, closeToTray: false, openAtLogin: false, cloudFolder: 'Reborn Game Launcher', proton: 'latest:ge',
+  theme: 'dark', stores: null, askedStores: [], gameFolders: [], uploadAfterPlay: true, fetchBeforePlay: true, copies: true, keep: 5,
+  minimizeOnPlay: true, closeToTray: false, openAtLogin: false, cloudFolder: 'Reborn Game Launcher', proton: 'latest:ge', umu: true,
   updateNotices: true, modOffers: true, modsMuted: [], startFullscreen: false, playButtons: false, batteries: true, padFullReports: true,
   nameAsked: false, installDir: '', askInstall: true, autoUpdateGames: true, sharePlaying: true, chat: true, gamePass: false, riotLocal: false, medals: true, hear: true, medalNotes: true, medalSound: true, medalPlace: 'bottom', findSaves: true, recomps: true,
 }
@@ -280,7 +280,7 @@ function gameView(g: Game): GameView {
     lastPlayed: Math.max(g.lastPlayed ?? 0, g.trackedLast ?? 0, time.last ?? 0) || undefined, addedAt: g.addedAt, favorite: !!g.favorite, hidden: !!g.hidden, missing: !!g.missing && !away,
     away, canInstall: away && !g.needs, needs: g.needs, opensIn: away ? ({ ea: 'the EA app', ubisoft: 'Ubisoft Connect', battlenet: 'Battle.net', xbox: 'the Xbox app', rockstar: 'the Rockstar Games Launcher' } as Record<string, string>)[g.source] : undefined, own: !!g.own && !g.missing, outdated: !!g.newer && !g.missing, uninstalls: !g.missing && (!!g.own || g.source === 'steam' || (g.source === 'rockstar' && !!g.ids?.length) || (!LINUX && ['xbox', 'battlenet', 'riot'].includes(g.source))), trophies: web && { unlocked: web.unlocked, total: web.total, points: web.points, max: web.max },
     needsExe: !g.launch && !g.emu && !g.missing, system: g.emu?.system, rom: g.emu?.rom, player: g.emu?.player, noSaves: emu?.none, saveLooked: !!g.saveLooked || undefined, sharedSave: g.savePaths?.length ? undefined : emu?.shared, directExe: g.launch?.kind === 'exe' && !/galaxyclient|battle\.net\.exe/i.test(g.launch.exe) ? g.launch.exe : undefined, starts: g.own?.starts?.map((x) => x.name), start: g.own?.starts && Math.max(-1, g.own.starts.findIndex((x) => g.launch?.kind === 'exe' && g.launch.exe === x.exe && (g.launch.args ?? '') === (x.args ?? ''))), launchOptions: g.launchOptions ?? '', winePrefix: g.winePrefix,
-    runner: needsProton(g, env) ? 'proton' : steamWindows ? 'steam' : undefined, proton: g.proton, steamTool: steamTools.get(g.id),
+    runner: needsProton(g, env) ? 'proton' : steamWindows ? 'steam' : undefined, proton: g.proton, noUmu: g.noUmu, steamTool: steamTools.get(g.id),
     saveAuto: wantsAuto(g), savePull: wantsPull(g), steamCloud: steamCloud(g), deck: (LINUX || device.handheld) && !g.emu ? ratings.of(g.steamAppId ?? db.find(engineGame(g))?.steam) : undefined, inSteam: inSteam.games.has(g.id) || undefined, cover: g.emu || away ? `art://cover/${encodeURIComponent(g.id)}?v=${g.cover ?? 0}` : art('cover'), hero: art('hero'), save: engine.summary(engineGame(g)), shelf: online.shelf(g),
   }
 }
@@ -683,7 +683,7 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
       const failed = g.inPrefix || g.emu ? [] : await ensureParts(g, build, note)
       for (const f of failed) toast('bad', f)
       const fixes = g.emu ? undefined : await fixesFor(g)
-      command = await protons!.command(build, g.inPrefix ? g.prefix! : ownPrefix(g), { steamId: g.emu ? undefined : g.steamAppId ?? db.find(engineGame(g))?.steam, umu: await umuIds.of(fixes), store: fixes?.store, along: g.inPrefix || path.basename(ownPrefix(g)).startsWith('store-') })
+      command = await protons!.command(build, g.inPrefix ? g.prefix! : ownPrefix(g), { steamId: g.emu ? undefined : g.steamAppId ?? db.find(engineGame(g))?.steam, umu: await umuIds.of(fixes), store: fixes?.store, along: g.inPrefix || path.basename(ownPrefix(g)).startsWith('store-'), direct: g.noUmu })
     }
     // What the mod's page on GitHub asks for on Linux. The person's own launch options stay, and only lists of libraries are put together.
     const own = windows ? mods.linux(g.id) : undefined, theirs = parseLaunchOptions(g.launchOptions ?? '').env, dlls = own?.env.WINEDLLOVERRIDES
@@ -862,7 +862,7 @@ const handlers: Handlers = {
   async updateGame(id, p) {
     const g = game(id)
     for (const k of ['customTitle', 'launchOptions', 'winePrefix', 'proton'] as const) if (k in p) g[k] = p[k] ? String(p[k]) : undefined
-    for (const k of ['favorite', 'hidden', 'saveAuto', 'savePull'] as const) if (k in p) g[k] = !!p[k]
+    for (const k of ['favorite', 'hidden', 'saveAuto', 'savePull', 'noUmu'] as const) if (k in p) g[k] = !!p[k]
     if ('winePrefix' in p) await refreshLinux()
     // The new name may be the one that box art is filed under.
     if ('customTitle' in p && g.emu && !g.customCover) { await covers.forget(id); boxArt.forget(id); g.cover = Date.now() }
@@ -967,7 +967,7 @@ const handlers: Handlers = {
   async setSettings(p) {
     const s = stored.settings
     const before = s.cloudFolder
-    for (const k of ['copies', 'cloudCopies', 'uploadAfterPlay', 'fetchBeforePlay', 'includeConfig', 'minimizeOnPlay', 'closeToTray', 'openAtLogin', 'updateNotices', 'updateAuto', 'modOffers', 'startFullscreen', 'playButtons', 'batteries', 'padFullReports', 'askInstall', 'autoUpdateGames', 'sharePlaying', 'gamePass', 'riotLocal', 'chat', 'medals', 'medalNotes', 'medalSound', 'findSaves', 'recomps', 'nameAsked', 'overGame', 'hear'] as const) if (typeof p[k] === 'boolean') s[k] = p[k]
+    for (const k of ['copies', 'uploadAfterPlay', 'fetchBeforePlay', 'umu', 'minimizeOnPlay', 'closeToTray', 'openAtLogin', 'updateNotices', 'updateAuto', 'modOffers', 'startFullscreen', 'playButtons', 'batteries', 'padFullReports', 'askInstall', 'autoUpdateGames', 'sharePlaying', 'gamePass', 'riotLocal', 'chat', 'medals', 'medalNotes', 'medalSound', 'findSaves', 'recomps', 'nameAsked', 'overGame', 'hear'] as const) if (typeof p[k] === 'boolean') s[k] = p[k]
     if (p.theme && ['system', 'dark', 'light'].includes(p.theme)) { s.theme = p.theme; nativeTheme.themeSource = p.theme; paintTitleBar() }
     if ('colors' in p) { s.colors = cleanColors(p.colors); paintTitleBar(); win?.setBackgroundColor(backColor()) }
     if (p.padConfirm && ['auto', 'south', 'east'].includes(p.padConfirm)) s.padConfirm = p.padConfirm
@@ -1714,11 +1714,12 @@ async function main() {
     // The entry that starts the launcher at sign-in still names the old program.
     if (LINUX) await fs.rm(path.join(realEnv(app.getPath('documents')).xdgConfig, 'autostart', 'savepoint.desktop'), { force: true })
   }
-  // Before there was a choice, the cloud had all copies. They aren't deleted without asking.
-  if (j?.cloud && j.settings && !('cloudCopies' in j.settings)) stored.settings.cloudCopies = true
+  // Up to version 1.1.0 it was 15 for everybody who hadn't chosen a number. These two aren't settings any more.
+  if ((j?.look ?? 0) < 3 && stored.settings.keep === 15) stored.settings.keep = DEFAULTS.keep
+  for (const k of ['cloudCopies', 'includeConfig']) delete (stored.settings as unknown as Record<string, unknown>)[k]
   // The look from version 1.0.0 on is made for dark. Who picks another one afterwards keeps it.
   if ((j?.look ?? 0) < 2 && stored.settings.theme === 'system') stored.settings.theme = 'dark'
-  stored.look = 2
+  stored.look = 3
   nativeTheme.themeSource = stored.settings.theme
   batteries = new Batteries({
     linux: LINUX, koffi: toolFile('koffi', 'koffi.node'), helper: process.env.RGL_BATTERIES ?? path.join(DEV ? path.join(app.getAppPath(), 'native/batteries/bin', process.platform) : path.join(process.resourcesPath, 'tools', 'batteries'), LINUX ? 'rgl-batteries' : 'rgl-batteries.exe'),
@@ -1743,7 +1744,7 @@ async function main() {
   if (stored.settings.stores) stored.settings.stores = stored.settings.stores.filter((s) => library.stores.some((x) => x.id === s))
   db = new SaveDatabase(dataDir, path.join(__dirname, 'manifest-worker.cjs'), fetchNet, process.env.RGL_MANIFEST_URL)
   await db.load()
-  engine = new SaveEngine({ dir: dataDir, pcDir, env, device: stored.device, lookup: knownSaves, keep: () => (stored.settings.copies ? stored.settings.keep : 1), cloudCopies: () => stored.settings.copies && stored.settings.cloudCopies, includeConfig: () => stored.settings.includeConfig, changed: push })
+  engine = new SaveEngine({ dir: dataDir, pcDir, env, device: stored.device, lookup: knownSaves, keep: () => (stored.settings.copies ? stored.settings.keep : 1), cloudCopies: () => stored.settings.copies, includeConfig: () => false, changed: push })
   await engine.init()
   covers = new Covers(path.join(dataDir, 'covers'), fetchNet, (g) => db.find(engineGame(g))?.steam, async (g) => (g.source === 'gog' ? online.gog.art(g.sourceId) : { hero: g.heroUrl }), smallCover)
   ratings = new Ratings(path.join(dataDir, 'deck.json'), fetchNet)
@@ -1768,7 +1769,7 @@ async function main() {
   if (LINUX) {
     const steam = async () => { const root = await steamRoot(env); return { root, libraries: root ? await steamLibraries(root) : [] } }
     umuIds = new UmuIds(dataDir, fetchNet)
-    protons = new Protons(dataDir, env, fetchNet, steam, (n, s) => { if (s === null) delete downloads[n]; else downloads[n] = s; if (runView && s !== null) runView = { ...runView, note: `Downloading ${n}: ${Math.round(s * 100)}%` }; push() })
+    protons = new Protons(dataDir, env, fetchNet, steam, (n, s) => { if (s === null) delete downloads[n]; else downloads[n] = s; if (runView && s !== null) runView = { ...runView, note: `Downloading ${n}: ${Math.round(s * 100)}%` }; push() }, () => stored.settings.umu)
     await protons.init()
     partInstaller = new PartInstaller(dataDir, protons, fetchNet)
   }

@@ -63,7 +63,7 @@ export class Protons {
   private cacheFile: string
   private own: string
 
-  constructor(private dir: string, private env: Env, private fetch: Fetch, private steam: () => Promise<{ root: string | null; libraries: string[] }>, private progress: Progress) {
+  constructor(private dir: string, private env: Env, private fetch: Fetch, private steam: () => Promise<{ root: string | null; libraries: string[] }>, private progress: Progress, private useUmu: () => boolean = () => true) {
     this.own = path.join(dir, 'proton')
     this.cacheFile = path.join(dir, 'proton-releases.json')
   }
@@ -274,7 +274,7 @@ export class Protons {
   }
 
   /** The command line and environment that start a Windows program with this build. */
-  async command(b: ProtonBuild, prefix: string, o: { steamId?: string; /** The game's entry in umu's list of fixes. */ umu?: string; store?: string; /** Other programs may be running in there already: don't wait until they end. */ along?: boolean }): Promise<{ cmd: string[]; env: Record<string, string>; via: 'umu' | 'proton' | 'wine' }> {
+  async command(b: ProtonBuild, prefix: string, o: { steamId?: string; /** The game's entry in umu's list of fixes. */ umu?: string; store?: string; /** Other programs may be running in there already: don't wait until they end. */ along?: boolean; /** Without umu, for this game. */ direct?: boolean }): Promise<{ cmd: string[]; env: Record<string, string>; via: 'umu' | 'proton' | 'wine' }> {
     if (b.id === 'wine') {
       const root = await prefixRoot(prefix)
       return { cmd: [b.path], env: { WINEPREFIX: root ?? prefix, WINEDEBUG: '-all' }, via: 'wine' }
@@ -282,7 +282,7 @@ export class Protons {
     await fs.mkdir(prefix, { recursive: true })
     // Steam keeps the real prefix one level down, in "pfx".
     const data = path.basename(prefix) === 'pfx' ? path.dirname(prefix) : prefix
-    const umu = await this.umu()
+    const umu = o.direct || !this.useUmu() ? null : await this.umu()
     if (umu) {
       return { cmd: [umu], env: { WINEPREFIX: data, PROTONPATH: b.path, GAMEID: o.umu ? o.umu : o.steamId ? `umu-${o.steamId}` : 'umu-default', ...(o.store ? { STORE: o.store } : {}), ...(o.along ? { PROTON_VERB: 'run' } : {}) }, via: 'umu' }
     }

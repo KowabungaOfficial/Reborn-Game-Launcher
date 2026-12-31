@@ -117,7 +117,7 @@ export function App() {
     const h = (e: KeyboardEvent) => {
       if (e.key === 'F11') { e.preventDefault(); if (s?.setupDone && !OVER) void api.fullscreen(!s.fullscreen).catch(fail); return }
       if (document.querySelector('dialog[open]') || big) return
-      if ((e.ctrlKey || e.metaKey) && e.key === 'f') { e.preventDefault(); setRoute({ page: 'library' }); search.current?.focus() }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'f') { e.preventDefault(); const own = document.querySelector<HTMLInputElement>('.settings nav .search input'); if (own) return own.focus(); setRoute({ page: 'library' }); search.current?.focus() }
       if (e.key === 'Escape' && route.page !== 'library' && !(e.target instanceof HTMLInputElement)) setRoute({ page: 'library' })
     }
     addEventListener('keydown', h)

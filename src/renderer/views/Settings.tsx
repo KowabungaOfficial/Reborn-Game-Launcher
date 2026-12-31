@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from 'react'
 import { providerById } from '../../shared/providers'
 import type { Settings } from '../../shared/types'
 import { ago, api, bytes, useUi } from '../lib'
-import { Count, Dialog, Select, Switch } from '../parts/bits'
+import { useSearch } from '../search'
+import { Count, Dialog, Icon, Select, Switch } from '../parts/bits'
 import { OwnPlaces } from '../parts/ownstore'
 import { AccountSettings } from '../parts/accounts'
 import { ProfileForm } from '../parts/people'
@@ -26,7 +27,7 @@ export function SettingsPage({ section, asked }: { section?: string; asked?: obj
   const [stores, setStores] = useState(false)
   const [change, setChange] = useState(false)
   const [off, setOff] = useState(false)
-  const root = useRef<HTMLElement>(null)
+  const root = useRef<HTMLElement>(null), box = useRef<HTMLInputElement>(null), { words, look, hits } = useSearch(root)
   // Lists above the section can still load and push it down, so it is held in place until the person scrolls.
   useEffect(() => {
     const to = section && root.current?.querySelector(`#${section}`)
@@ -63,8 +64,11 @@ export function SettingsPage({ section, asked }: { section?: string; asked?: obj
   const sections = [['profile', 'Profile'], ['colors', 'Look and colors'], ['controllers', 'Controllers'], ['accounts', 'Accounts'], ['medals', 'Achievements'], ['copies', 'Save copies'], ['cloud', 'Cloud backup'], ['games', 'Stores and folders'], ['downloads', 'Downloads'], ['launchers', 'Store launchers'], ['emulators', 'Emulators'], ['art', 'Artwork'], ['mods', 'Mods'], ...(s.proton ? [['proton', 'Proton']] : []), ...(deck ? [['deck', deckName]] : []), ...(s.device.handheld ? [['handheld', heldName]] : []), ['app', 'App']] as [string, string][]
   return (
     <section className="settings" ref={root}>
-      <nav aria-label="Settings">{sections.map(([id, label]) => <a key={id} href={`#${id}`} aria-current={at === id || undefined} onClick={(e) => { e.preventDefault(); root.current?.querySelector(`#${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>{label}</a>)}</nav>
+      <nav aria-label="Settings">
+        <label className="search"><Icon name="search" /><input ref={box} type="search" placeholder="Search settings" aria-label="Search settings" value={words} onChange={(e) => look(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && words) { e.preventDefault(); e.stopPropagation(); look('') } }} /></label>
+        {sections.map(([id, label]) => <a key={id} href={`#${id}`} aria-current={at === id || undefined} onClick={(e) => { e.preventDefault(); root.current?.querySelector(`#${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>{label}</a>)}</nav>
       <div className="settings-body">
+        {hits === 0 && <div className="nothing"><p>No setting has “{words.trim()}” in it.</p><button className="secondary" onClick={() => { look(''); box.current?.focus() }}>Show all settings</button></div>}
         <section id="profile" className="panel">
           <h2>Profile</h2>
           <ProfileForm />
@@ -93,15 +97,12 @@ export function SettingsPage({ section, asked }: { section?: string; asked?: obj
 
         <section id="copies" className="panel">
           <h2>Save copies</h2>
-          <p className="help">When you stop playing and the save has changed, a copy of it stays on this PC. If a save ever breaks, open the game’s page and go back to an older one.</p>
+          <p className="help">When you stop playing and the save has changed, a copy of it stays on this PC{connected ? ` and goes to ${p?.name ?? 'your cloud'}` : ''}. If a save ever breaks, open the game’s page and go back to an older one.</p>
           <Switch label="Keep copies of my saves" on={st.copies} help={st.copies ? undefined : connected ? 'Only the newest save of each game is kept, for the cloud.' : 'No new copies are made.'} onChange={(v) => set({ copies: v })} />
           {st.copies && <>
             <div className="row"><div><b>How many of each game</b><p className="help">The last {st.keep} {st.keep === 1 ? 'save is' : 'saves are'} kept, and older ones are deleted.</p></div><Count label="How many saves of each game" value={st.keep} min={1} max={500} onChange={(keep) => set({ keep })} /></div>
-            {connected ? <Switch label="Keep the copies in the cloud too" on={st.cloudCopies} help={st.cloudCopies ? `The last ${st.keep} are in ${p?.name ?? 'the cloud'} as well. When you turn this off, older ones are deleted there after the next upload.` : 'Off: the cloud only has the newest save of each game.'} onChange={(v) => set({ cloudCopies: v })} />
-              : <div className="row"><div><b>Keep the copies in the cloud too</b><p className="help">They are only on this PC until you choose a cloud.</p></div><button className="secondary" onClick={() => root.current?.querySelector('#cloud')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Choose a cloud</button></div>}
           </>}
           <Switch label="Find saves by itself" on={st.findSaves} help="For games whose save folder nobody has listed. After you play one, the launcher looks for what it wrote, and remembers the place." onChange={(v) => set({ findSaves: v })} />
-          <Switch label="Include game settings" on={st.includeConfig} help="Graphics and control settings often differ between PCs, so this is off." onChange={(v) => set({ includeConfig: v })} />
           <CopiesUsed />
         </section>
 
@@ -167,6 +168,7 @@ export function SettingsPage({ section, asked }: { section?: string; asked?: obj
           <h2>Proton</h2>
           <p>Runs Windows games that aren’t started by Steam. Each game can use a different version, on its own page.</p>
           <div className="field"><span>Default version</span><ProtonSelect value={st.proton} onChange={(v) => v && set({ proton: v })} /></div>
+          <Switch label="Start games with umu" on={st.umu} help="umu runs Proton the way Steam does, with Steam’s runtime and ready-made fixes for many games. Turn it off, and the launcher starts Proton directly. Some games then need libraries that your system may not have." onChange={(v) => set({ umu: v })} />
           <h3>All versions</h3>
           <ProtonLibrary />
         </section>}
