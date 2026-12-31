@@ -34,7 +34,7 @@
 !macro customUnInstall
   ${ifNot} ${isUpdated}
     ${if} ${FileExists} "$PROGRAMFILES64\Reborn Game Launcher Service\rgl-galaxy.exe"
-      ExecShellWait "runas" "$PROGRAMFILES64\Reborn Game Launcher Service\rgl-galaxy.exe" "remove" SW_HIDE
+      ExecShellWait "runas" "$INSTDIR\resources\tools\galaxy\rgl-galaxy.exe" "remove" SW_HIDE
     ${endIf}
   ${endIf}
 !macroend

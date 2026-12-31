@@ -58,7 +58,7 @@ function OneGame({ id, back, big }: { id: string; back(): void; big?: boolean })
   const tick = (medal: string) => (on: boolean) => void api.medalTick(id, medal, on).then(set, fail)
   return <section className="medals">
     <button className="ghost medals-back" data-first="" onClick={back}><Icon name="back" />All achievements</button>
-    <header className="medals-game"><button className="medals-cover" title={`Open ${g.title}`} aria-label={`Open ${g.title}`} onClick={() => go({ page: 'game', id })}><Cover g={g} /></button>
+    <header className="medals-game"><button className="medals-cover" title={big ? undefined : `Open ${g.title}`} aria-label={`Open ${g.title}`} onClick={() => go({ page: 'game', id })}><Cover g={g} /></button>
       <div><h1>{g.title}</h1><p>{n ? `${got.length === n ? `All ${n}` : `${got.length} of ${n}`} unlocked` : list === null ? 'No achievements yet' : 'Looking…'}<span className="faint">{n ? `, ${list!.from === 'own' ? 'kept by the launcher' : SERVICE[list!.from]}` : `, ${fromName(g)}`}</span></p>
         {!!n && <progress max={n} value={got.length} aria-label={`${got.length} of ${n} unlocked`} />}
         {!!n && <Points n={sumOf(got)} of={sumOf(items)} />}
