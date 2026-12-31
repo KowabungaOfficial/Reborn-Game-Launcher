@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, session as webSession, shell, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, protocol, safeStorage, screen, session as webSession, shell, Tray, type WebContents } from 'electron'
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import fs from 'node:fs/promises'
@@ -51,7 +51,7 @@ import { DeckLink, linkDir, type LinkHost } from './link'
 import { CardHelper, CardWindow, type CardEvent, seeThrough } from './cards'
 import { steamLanguage, type Ended } from './medals/ears'
 import type { Watch } from './medals'
-import { Guide, Over, OVER_KEY } from './over'
+import { Guide, Over, type Pane, type Picture } from './over'
 import { Elsewhere, linuxLook, windowsLook } from './elsewhere'
 import { CARD_PLACES, type Card } from '../shared/card'
 import { Combo, handheldOf, openDesk, readPc, windowsDrives, type Desk } from './handheld'
@@ -171,25 +171,25 @@ const fetchNet = (url: string, init?: any) => net.fetch(url, init) as unknown as
 let pushTimer: NodeJS.Timeout | null = null
 let pushTook = 0
 /** The games as each window has them. A large library is only sent again when something in it changed. */
-const sent = new WeakMap<BrowserWindow, { games: string; friends: string }>()
+const sent = new WeakMap<object, { games: string; friends: string }>()
 /** The launcher over a running game. */
 let over: Over | undefined
 function push() {
   link?.changed()
   pushTimer ??= setTimeout(() => {
     pushTimer = null
-    const to = [win, over?.open ? over.win : null].filter((w): w is BrowserWindow => !!w && !w.isDestroyed())
+    const to: (WebContents | Pane)[] = [...(win && !win.isDestroyed() ? [win.webContents] : []), ...(over?.open && over.pane ? [over.pane] : [])]
     if (!to.length) return
     const t = performance.now()
     tellState(to)
     pushTook = performance.now() - t
   }, Math.max(60, Math.min(1000, pushTook * 4)))
 }
-function tellState(to: BrowserWindow[]) {
+function tellState(to: (WebContents | Pane)[]) {
   const s = state(), games = JSON.stringify(s.games), friends = JSON.stringify(s.friends)
   for (const w of to) {
     const had = sent.get(w)
-    w.webContents.send('state', { ...s, games: games === had?.games ? null : s.games, friends: friends === had?.friends ? null : s.friends })
+    w.send('state', { ...s, games: games === had?.games ? null : s.games, friends: friends === had?.friends ? null : s.friends })
     sent.set(w, { games, friends })
   }
 }
@@ -301,7 +301,7 @@ function state(): AppState {
     games: [...library.games.values()].map(gameView), cloud: { ...cloud, folder: stored.settings.cloudFolder, lastSync: stored.lastSync }, scanning, run: runView, bulk, saveData, emu: emus.view(),
     proton: protons ? { builds: protons.builds, families: FAMILIES.map(({ id, name, by, about }) => ({ id, name, by, about })), downloads: { ...downloads } } : undefined,
     install: installs.view(), batteries: stored.settings.batteries ? batteries.list : [], pads: { version: pads?.version, failed: pads?.failed || process.env.RGL_PADS === 'window' || undefined, list: pads?.list ?? [] }, fullscreen: device.gaming ? bigView : win?.isFullScreen() ?? false, stage: stage.view(), chooser: choosing?.view ?? null,
-    me: online.me(), gamesDir: gamesDir(), art: artwork.views(), accounts: online.views(), friends: online.friends, chats: online.chats.heads(), invites: online.chats.notices, device: { ...device, steam: shortcuts ? inSteam.launcher : undefined }, ownStore: online.depot.view(), downloads: online.downloads.view(), fetches: shops?.views() ?? [], launchersRev,
+    me: online.me(), gamesDir: gamesDir(), art: artwork.views(), accounts: online.views(), friends: online.friends, chats: online.chats.heads(), invites: online.chats.notices, device: { ...device, steam: shortcuts ? inSteam.launcher : undefined, overKey: !!over?.hasKey }, ownStore: online.depot.view(), downloads: online.downloads.view(), fetches: shops?.views() ?? [], launchersRev,
   }
 }
 
@@ -1358,7 +1358,7 @@ function createWindow() {
   })
   for (const e of ['show', 'restore', 'enter-full-screen'] as const) win.on(e as 'show', () => void batteries.refresh())
   win.on('enter-full-screen', push)
-  const front = (v: boolean) => { if (win && !win.isDestroyed()) win.webContents.send('front', v); padsFor(v || !!over?.win?.isFocused()) }
+  const front = (v: boolean) => { if (win && !win.isDestroyed()) win.webContents.send('front', v); padsFor(v || !!over?.focused) }
   win.on('focus', () => { front(true); online?.chats.seen() })
   for (const e of ['blur', 'hide', 'minimize'] as const) win.on(e as 'blur', () => front(false))
   win.webContents.on('did-finish-load', () => front(!!win?.isFocused()))
@@ -1608,8 +1608,8 @@ function makeOver() {
     linux: LINUX, wayland, solid: () => LINUX && !wayland && !seeThrough(toolFile('koffi', 'koffi.node')),
     area() { const r = desk?.rect(); return (r ? screen.getDisplayMatching(screen.screenToDipRect(null, r)) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())).bounds },
     now: () => desk?.now() ?? 0, async back(w) { await desk?.front(w) },
-    front: (w) => toFront(w), fill: (w) => tellState([w]), changed: push,
-    focused(w, v) { if (!w.isDestroyed()) w.webContents.send('front', v); padsFor(v || !!win?.isFocused()); if (v) online?.chats.seen() },
+    front: (w) => toFront(w), fill: (p) => tellState([p]), changed: push, call: callApi, picture: drawArt,
+    focused(p, v) { p.send('front', v); padsFor(v || !!win?.isFocused()); if (v) online?.chats.seen() },
   })
 }
 /** The button in the middle, or the key: over the game, and back to it. */
@@ -1665,6 +1665,26 @@ function watchElsewhere() {
     new Elsewhere({ env, look, games: () => library.games.values(), emulators: () => emus.apps, own: () => runView?.gameId, ended: (w, began) => void endedElsewhere(w, began).catch((e) => console.error('elsewhere', errorText(e))) })
       .start(() => afterPlay() && !quitting, Number(process.env.RGL_ELSEWHERE) || undefined)
   } catch (e) { console.error('elsewhere', errorText(e)) }
+}
+
+/** Everything that a page of the launcher can ask for. */
+async function callApi(m: string, args: unknown[]): Promise<{ value?: unknown; error?: string }> {
+  if (!(METHODS as readonly string[]).includes(m)) return { error: 'Not allowed.' }
+  try { return { value: await (handlers[m as (typeof METHODS)[number]] as (...a: unknown[]) => unknown)(...args) } } catch (x) { return { error: errorText(x) } }
+}
+/** The pictures on those pages. */
+async function drawArt(url: string): Promise<Picture> {
+  const u = new URL(url), none: Picture = { status: 404 }, own = (b: Buffer | null | undefined): Picture => (b ? { status: 200, type: pictureKind(b), data: b } : none)
+  if (u.hostname === 'web') { const p = await pictures.get(decodeURIComponent(u.pathname.slice(1))); return p ? { status: 200, type: p.type, data: p.data } : none }
+  if (u.hostname === 'medal') return own(await online.medals.icon(u.pathname.slice(1)))
+  if (u.hostname === 'me') return own(await fs.readFile(ownPicture()).catch(() => null))
+  const kind = u.hostname === 'hero' ? 'hero' : 'cover', id = decodeURIComponent(u.pathname.slice(1)), g = library.games.get(id)
+  let data = g ? await fs.readFile(covers.file(id, kind)).catch(() => null) : null
+  // Box art of emulator games is fetched the first time their cover comes on screen.
+  if (!data && g?.emu && kind === 'cover' && (await boxArt.get(id, g.customTitle ? { ...g.emu, name: g.customTitle, tags: undefined } : g.emu, g.customTitle || g.title, covers.file(id, kind)))) data = await fs.readFile(covers.file(id, kind)).catch(() => null)
+  // Games that aren't installed get theirs the same way, or a large account would load a thousand pictures at once.
+  if (!data && g?.owned && g.missing && (await covers.ensure(g, [kind]).catch(() => false))) { data = await fs.readFile(covers.file(id, kind)).catch(() => null); void library.save(); if (kind === 'hero') push() }
+  return data ? { status: 200, type: 'image/jpeg', data } : none
 }
 
 async function main() {
@@ -1814,25 +1834,11 @@ async function main() {
     ready: LINUX ? readyParts : undefined,
   })
 
-  protocol.handle('art', async (req) => {
-    const u = new URL(req.url)
-    if (u.hostname === 'web') { const p = await pictures.get(decodeURIComponent(u.pathname.slice(1))); return p ? new Response(new Uint8Array(p.data), { headers: { 'Content-Type': p.type, 'Cache-Control': 'max-age=86400' } }) : new Response('', { status: 404 }) }
-    if (u.hostname === 'medal') { const b = await online.medals.icon(u.pathname.slice(1)); return b ? new Response(new Uint8Array(b), { headers: { 'Content-Type': pictureKind(b), 'Cache-Control': 'max-age=31536000' } }) : new Response('', { status: 404 }) }
-    if (u.hostname === 'me') { const b = await fs.readFile(ownPicture()).catch(() => null); return b ? new Response(new Uint8Array(b), { headers: { 'Content-Type': pictureKind(b), 'Cache-Control': 'max-age=31536000' } }) : new Response('', { status: 404 }) }
-    const kind = u.hostname === 'hero' ? 'hero' : 'cover'
-    const id = decodeURIComponent(u.pathname.slice(1))
-    const g = library.games.get(id)
-    let data = g ? await fs.readFile(covers.file(id, kind)).catch(() => null) : null
-    // Box art of emulator games is fetched the first time their cover comes on screen.
-    if (!data && g?.emu && kind === 'cover' && (await boxArt.get(id, g.customTitle ? { ...g.emu, name: g.customTitle, tags: undefined } : g.emu, g.customTitle || g.title, covers.file(id, kind)))) data = await fs.readFile(covers.file(id, kind)).catch(() => null)
-    // Games that aren't installed get theirs the same way, or a large account would load a thousand pictures at once.
-    if (!data && g?.owned && g.missing && (await covers.ensure(g, [kind]).catch(() => false))) { data = await fs.readFile(covers.file(id, kind)).catch(() => null); void library.save(); if (kind === 'hero') push() }
-    return data ? new Response(new Uint8Array(data), { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=31536000' } }) : new Response('', { status: 404 })
-  })
+  protocol.handle('art', async (req) => { const p = await drawArt(req.url); return new Response(p.data ? new Uint8Array(p.data) : '', { status: p.status, headers: p.type ? { 'Content-Type': p.type, 'Cache-Control': `max-age=${p.type && /^art:\/\/web\//.test(req.url) ? 86400 : 31536000}` } : {} }) })
   for (const m of METHODS) {
     ipcMain.handle(`api:${m}`, async (e, ...args) => {
-      if (e.senderFrame !== win?.webContents.mainFrame && !(over?.alive && e.senderFrame === over.win!.webContents.mainFrame)) return { error: 'Not allowed.' }
-      try { return { value: await (handlers[m] as (...a: unknown[]) => unknown)(...args) } } catch (x) { return { error: errorText(x) } }
+      if (e.senderFrame !== win?.webContents.mainFrame && !over?.pane?.owns(e.senderFrame)) return { error: 'Not allowed.' }
+      return callApi(m, args)
     })
   }
   createWindow()

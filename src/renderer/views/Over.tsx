@@ -106,7 +106,7 @@ export function Over({ route }: { route: Route }) {
         <span className="hint">{pad ? <Glyph p="dpad" /> : <><Glyph p="up" /><Glyph p="down" /></>}Move</span><span className="hint"><Glyph p="a" k="Enter" />Select</span>
         {pad && <span className="hint"><Glyph p="lb" /><Glyph p="rb" />{part === 'chat' ? 'Switch' : 'Switch page'}</span>}
         <span className="grow" />
-        <button className="hint" tabIndex={-1} onClick={() => leave()}><Glyph p="guide" k="Shift F8" />Back to the game</button>
+        <button className="hint" tabIndex={-1} onClick={() => leave()}><Glyph p="guide" k={s.device.overKey ? 'Shift F8' : 'Esc'} />Back to the game</button>
       </footer>
       {closing && g && <Dialog title={again ? `End ${g.title} now?` : `Close ${g.title}?`} onClose={() => setClosing(false)} actions={<><button className="ghost" data-first onClick={() => setClosing(false)}>Keep playing</button><button className="primary" onClick={() => close(again)}>{again ? 'End it' : 'Close it'}</button></>}>
         <p>{again ? 'It was asked to close and is still running. Ending it stops it at once.' : 'Save in the game first. What it hasn’t saved is lost.'}</p>

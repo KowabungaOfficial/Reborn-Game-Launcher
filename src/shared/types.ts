@@ -705,7 +705,7 @@ export interface AppState {
   chooser: ChooserView | null
   /** `name`: a Steam Deck or something like it. `gaming`: Steam's fullscreen session, without a desktop. `steam`: the launcher is in Steam's library. */
   /** `handheld`: a Windows PC with a small screen and a controller built in. `xboxMode`: Windows shows no desktop right now. */
-  device: { name?: string; gaming: boolean; steam?: boolean; handheld?: boolean; xboxMode?: boolean }
+  device: { name?: string; gaming: boolean; steam?: boolean; handheld?: boolean; xboxMode?: boolean; /** A key opens the launcher over a game. */ overKey?: boolean }
   /** Where artwork can come from, in the order that it is shown. */
   art: ArtSourceView[]
   invites: InviteNotice[]

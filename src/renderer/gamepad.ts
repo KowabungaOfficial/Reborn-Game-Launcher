@@ -43,6 +43,7 @@ export function setPads(from: typeof source, list: PadInfo[]) {
   const native = from === 'sdl'
   for (const id of known.keys()) if (!list.some((p) => p.id === id && p.known)) known.delete(id)
   for (const info of list) if (info.known) { const k = known.get(info.id); if (k) k.info = info; else known.set(info.id, { info, s: early.get(info.id) ?? [info.id, 0, 0, 0, 0, 0, 0, 0], tap: 0, mask: 0, at: -1 }) }
+  if (wanted) pickPad()
   // The one in the hand was unplugged.
   if (using.by === 'pad' && native && !known.has(using.pad.id)) use(always ? { by: 'pad', pad: [...known.values()][0]?.info ?? using.pad } : { by: 'keys' })
   else if (using.by === 'pad' && native) { const now = known.get(using.pad.id)!.info; if (now !== using.pad) use({ by: 'pad', pad: now }) }
@@ -109,7 +110,8 @@ export function watchInput(o: { /** There is nothing but a controller, as in Gam
   return () => { off(); removeEventListener('keydown', key, true); removeEventListener('pointermove', mouse, true); removeEventListener('pointerdown', mouse, true); removeEventListener('wheel', mouse, true) }
 }
 /** A button on a controller opened this page, before the page could see it. */
-export function pickPad() { const p = live()[0]; if (p) use({ by: 'pad', pad: p.info }) }
+let wanted = false
+export function pickPad() { const p = live()[0]; wanted = !p; if (p) use({ by: 'pad', pad: p.info }) }
 const padWatchers = new Set<() => void>()
 const watch = (f: () => void) => { padWatchers.add(f); return () => { padWatchers.delete(f) } }
 /** A controller was used, with a button or a stick. */
