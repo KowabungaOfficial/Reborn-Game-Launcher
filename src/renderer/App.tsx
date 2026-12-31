@@ -74,6 +74,8 @@ export function App() {
   }, [s?.settings.theme])
   const style = s?.settings.style, tint = s?.settings.tint
   useEffect(() => { const d = document.documentElement; if (style && style !== 'usual') d.dataset.style = style; else delete d.dataset.style; d.style.setProperty('--tinted', String((tint ?? 40) / 100)); return style === 'glass' ? bend() : undefined }, [style, tint])
+  // Nothing moves behind a window that isn't used.
+  useEffect(() => { const f = () => document.documentElement.toggleAttribute('data-away', !document.hasFocus()); f(); addEventListener('focus', f); addEventListener('blur', f); return () => { removeEventListener('focus', f); removeEventListener('blur', f) } }, [])
   useEffect(() => { document.documentElement.toggleAttribute('data-playing', s?.run?.phase === 'running') }, [s?.run?.phase])
   useLayoutEffect(() => { if (s) setColors(s.settings.colors) }, [s?.settings.colors])
   // Fullscreen shows everything larger, so it can be read from a sofa.
