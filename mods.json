@@ -37,7 +37,7 @@
         "Movement and game speed above 60 fps"
       ],
       "adds": ["4K and ultrawide, 120 fps and beyond, field of view up to 120", "Saving where you stand", "New video, graphics and controller tabs in the game’s own settings", "Almost every controller, with matching button prompts"],
-      "overrides": "d3d9=n,b",
+      "overrides": "d3d9=n,b", "linux": { "start": ["ASMLauncher.exe", "Game.exe"], "parts": ["d3dcompiler_47"] },
       "removal": "First open the mod’s menu in the game (F1), go to Fixes, turn off the extra tabs in the game’s Settings menu, quit, and start the game once more. That puts the game’s own files back."
     },
     {
@@ -51,7 +51,7 @@
         "The old launcher, which is no longer needed"
       ],
       "adds": ["Vulkan by default, 4K and ultrawide, 30 to 500 fps, field of view up to 120", "TAA, SMAA, and shadows up to 8192", "New controller, video and graphics tabs in the game’s own settings", "Almost every controller, with buttons you can rearrange"],
-      "overrides": "d3d9=n,b",
+      "overrides": "d3d9=n,b", "linux": { "start": ["ASM2Launcher.exe", "Game.exe"], "parts": ["d3dcompiler_47"] },
       "removal": "First open the mod’s menu in the game (F1), go to Fixes, turn off “Skip start-up movies”, and quit. That gives the start-up movies their names back."
     },
     {
@@ -72,6 +72,10 @@
       "id": "decksplash-revived", "name": "Decksplash Revived", "repo": "KowabungaOfficial/Decksplash-Revived",
       "game": "Decksplash", "titles": ["Decksplash"], "steam": ["709310"], "files": ["Decksplash.exe"], "marker": "Decksplash_Data/Managed/DeckSplashRevival.dll", "zip": "Decksplash-Revived-",
       "installer": "Decksplash Revived/Install Decksplash Revived.bat",
+      "linux": {
+        "start": ["launch_Decksplash.exe", "Decksplash.exe"], "parts": ["d3dcompiler_47"],
+        "install": { "folder": "Decksplash Revived", "files": "Decksplash Revived/files", "once": ["Decksplash Revived/DeckSplashRevival.ini"], "away": ["launch_Decksplash.exe"], "backup": "Decksplash Revived Backup" }
+      },
       "fixes": [
         "The game not starting any more: it needs no Easy Anti-Cheat, Steam login or the servers that were shut down"
       ],

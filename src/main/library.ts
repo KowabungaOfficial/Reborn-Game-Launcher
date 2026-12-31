@@ -1,5 +1,5 @@
 import path from 'node:path'
-import type { FolderPick, FoundGame, Game, StoreId, StoreView } from '../shared/types'
+import type { FolderPick, FoundGame, Game, GameSource, StoreId, StoreView } from '../shared/types'
 import { errorText } from '../shared/util'
 import type { Env } from './env'
 import { isDir, pathKey, readJson, subdirs, writeAtomic } from './fsx'
@@ -54,7 +54,7 @@ export class Library {
 
   async load() {
     const j = await readJson<{ games: Game[] }>(this.file)
-    const known = new Set<string>([...STORES.map((s) => s.id), 'folder', 'manual', 'emulator'])
+    const known = new Set<string>([...STORES.map((s) => s.id), 'folder', 'manual', 'emulator', 'mystore'])
     // Games of launchers that this one no longer looks into are left out.
     for (const g of j?.games ?? []) if (g?.id && g.title && known.has(g.source)) this.games.set(g.id, g)
   }
@@ -126,7 +126,7 @@ export class Library {
       if (v.error) continue // couldn't look: don't call everything uninstalled
       for (const g of this.games.values()) if (g.source === v.id && !reported.has(g.id)) g.missing = !(g.own && (await isDir(g.own.dir)))
     }
-    for (const g of this.games.values()) if (g.source === 'folder' || g.source === 'manual') g.missing = !(await isDir(g.installDir))
+    for (const g of this.games.values()) if (g.source === 'folder' || g.source === 'manual' || (g.source === 'mystore' && g.own)) g.missing = !(await isDir(g.installDir))
     await this.save()
     return { added }
   }
@@ -137,7 +137,7 @@ export class Library {
   }
 
   /** Adds what belongs to an account. Games that aren't installed are listed too, ready to be downloaded. */
-  async setOwned(store: StoreId, rows: Owned[], all = true): Promise<number> {
+  async setOwned(store: StoreId | 'mystore', rows: Owned[], all = true): Promise<number> {
     const now = Date.now(), have = new Set<string>()
     let added = 0
     for (const r of rows) {
@@ -145,7 +145,7 @@ export class Library {
       have.add(id)
       const g = this.games.get(id), minutes = g?.playedMinutes === undefined ? r.minutes : Math.max(g.playedMinutes, r.minutes ?? 0), last = Math.max(g?.lastPlayed ?? 0, r.last ?? 0) || undefined
       if (g) {
-        Object.assign(g, { owned: true, needs: r.needs, linux: r.linux, coverUrl: g.coverUrl ?? r.cover, heroUrl: g.heroUrl ?? r.hero, playedMinutes: minutes, lastPlayed: last, newer: g.own && r.version && g.own.version && r.version !== g.own.version ? r.version : store === 'epic' || store === 'ubisoft' ? undefined : g.newer, ids: r.ids ?? g.ids })
+        Object.assign(g, { owned: true, needs: r.needs, linux: r.linux, coverUrl: g.coverUrl ?? r.cover, heroUrl: g.heroUrl ?? r.hero, playedMinutes: minutes, lastPlayed: last, newer: g.own && r.version && g.own.version && r.version !== g.own.version ? r.version : store === 'epic' || store === 'ubisoft' || store === 'mystore' ? undefined : g.newer, ids: r.ids ?? g.ids })
         continue
       }
       if (this.twin(store, r.id, r.ids)) continue
@@ -158,7 +158,7 @@ export class Library {
   }
 
   /** After signing out, or when a game was refunded: nothing stays that was never here. */
-  dropOwned(store: StoreId, except = new Set<string>()) {
+  dropOwned(store: GameSource, except = new Set<string>()) {
     for (const g of [...this.games.values()]) {
       if (g.source !== store || !g.owned || except.has(g.id)) continue
       g.owned = undefined

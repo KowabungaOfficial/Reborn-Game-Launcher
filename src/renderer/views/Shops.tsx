@@ -5,6 +5,7 @@ import { api, fromName, useUi } from '../lib'
 import { ItchForm } from '../parts/accounts'
 import { downloadOf, progressLine } from '../parts/downloads'
 import { Icon, IconButton, Select } from '../parts/bits'
+import { OwnStore } from '../parts/ownstore'
 
 /** The part of Electron's page element that is used here. */
 export interface PageView extends HTMLElement {
@@ -85,22 +86,41 @@ export function OnPage({ shop, look }: { shop: Shop; look: ShopLook | null }) {
 
 const host = (url: string) => { try { return new URL(url).host.replace(/^www\./, '') } catch { return '' } }
 
-/** All stores, without leaving the launcher. */
-export function Shops({ store, url }: { store?: StoreId; url?: string }) {
-  const { s, fail, go: leave } = useUi()
+/** The person's own store was open last. */
+export const ownFirst = (store?: string) => (store ? store === 'mystore' : localStorage.getItem('shop') === 'mystore')
+export const openOwn = () => localStorage.setItem('shop', 'mystore')
+
+/** All stores, without leaving the launcher: the person's own one, and the shops' pages. */
+export function Shops({ store, url }: { store?: StoreId | 'mystore'; url?: string }) {
+  const [own, setOwn] = useState(() => ownFirst(store)), [next, setNext] = useState<StoreId | undefined>(store === 'mystore' ? undefined : store)
+  useEffect(() => { if (own) openOwn() }, [own])
+  if (own) return <section className="shops"><ShopList now="mystore" pick={(id) => { if (id !== 'mystore') { setNext(id); setOwn(false) } }} /><div className="shop"><div className="shop-pick own-pick"><ShopSelect now="mystore" pick={(id) => { if (id !== 'mystore') { setNext(id); setOwn(false) } }} /></div><OwnStore /></div></section>
+  return <WebShops store={next} url={next === store ? url : undefined} own={() => setOwn(true)} />
+}
+function ShopList({ now, pick }: { now: string; pick(id: StoreId | 'mystore'): void }) {
+  const { s, go } = useUi(), one = (id: StoreId | 'mystore', name: string) => <button key={id} aria-current={id === now ? 'page' : undefined} onClick={() => pick(id)}>{name}</button>
+  return <nav aria-label="Stores">{one('mystore', s.ownStore.places.length ? s.ownStore.name : 'Your own store')}<i className="shop-line" aria-hidden="true" />{SHOPS.map((x) => one(x.id, x.name))}<button className="shop-apps" onClick={() => go({ page: 'settings', section: 'launchers' })}><Icon name="download" />Get a launcher</button></nav>
+}
+function ShopSelect({ now, pick }: { now: string; pick(id: StoreId | 'mystore'): void }) {
+  const { s } = useUi()
+  return <Select label="Store" value={now} options={[{ value: 'mystore', label: s.ownStore.places.length ? s.ownStore.name : 'Your own store' }, ...SHOPS.map((x) => ({ value: x.id as string, label: x.name }))]} onChange={(v) => pick(v as StoreId)} />
+}
+
+function WebShops({ store, url, own }: { store?: StoreId; url?: string; own(): void }) {
+  const { s, fail } = useUi()
   const [shop, setShop] = useShop(store), box = useRef<HTMLDivElement>(null), [from, setFrom] = useState(url)
   const { state, view, go, retry } = usePage(shop, box, from), look = useLook(shop, state.url)
   // The words stay when another store is chosen, so the same game can be looked for there.
   const [words, setWords] = useState('')
   const account = s.accounts.find((a) => a.id === shop.account), shared = shop.partition.startsWith('persist:signin-')
-  const pick = (id: StoreId) => { setFrom(undefined); const next = shopById(id)!; if (id === shop.id) return go(shop.home); if (words.trim() && next.search) left.set(id, next.search(words.trim(), left.get(id))); setShop(id) }
+  const pick = (id: StoreId | 'mystore') => { if (id === 'mystore') return own(); setFrom(undefined); const next = shopById(id)!; if (id === shop.id) return go(shop.home); if (words.trim() && next.search) left.set(id, next.search(words.trim(), left.get(id))); setShop(id) }
   const find = () => { if (words.trim() && shop.search) go(shop.search(words.trim(), state.url)); else if (!words.trim()) go(shop.home) }
   return (
     <section className="shops">
-      <nav aria-label="Stores">{SHOPS.map((x) => <button key={x.id} aria-current={x.id === shop.id ? 'page' : undefined} onClick={() => pick(x.id)}>{x.name}</button>)}<button className="shop-apps" onClick={() => leave({ page: 'settings', section: 'launchers' })}><Icon name="download" />Get a launcher</button></nav>
+      <ShopList now={shop.id} pick={pick} />
       <div className="shop">
         <header className="shop-bar">
-          <div className="shop-pick"><Select label="Store" value={shop.id} options={SHOPS.map((x) => ({ value: x.id, label: x.name }))} onChange={(v) => pick(v as StoreId)} /></div>
+          <div className="shop-pick"><ShopSelect now={shop.id} pick={pick} /></div>
           <IconButton icon="back" label="Back" disabled={!state.back} onClick={() => view.current?.goBack()} />
           <IconButton icon="forward" label="Forward" disabled={!state.forward} onClick={() => view.current?.goForward()} />
           <IconButton icon={state.loading ? 'close' : 'reload'} label={state.loading ? 'Stop' : 'Load again'} onClick={() => (state.error ? retry() : state.loading ? view.current?.stop() : view.current?.reload())} />

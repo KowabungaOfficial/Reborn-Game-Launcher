@@ -1,4 +1,4 @@
-import type { OwnInstall, TrophyView } from '../../shared/types'
+import type { InstallPlan, OwnInstall, TrophyView } from '../../shared/types'
 
 export interface Who { id: string; name: string; avatar?: string }
 
@@ -20,7 +20,7 @@ export interface Owned {
 }
 
 export type Target = 'windows' | 'linux'
-export interface Plan { download?: number; disk?: number; folder?: string; version?: string; choices?: { value: string; label: string; note?: string }[]; choice?: string; problem?: string; note?: string }
+export interface Plan { download?: number; disk?: number; folder?: string; version?: string; choices?: { value: string; label: string; note?: string }[]; choice?: string; problem?: string; note?: string; rough?: boolean; addons?: InstallPlan['addons']; locked?: boolean; setup?: boolean }
 export interface Meterable { share?: number; got?: number; total?: number; speed?: number; left?: number; note?: string; /** Where the files go, as soon as that is known. */ folder?: string }
 export interface Work {
   id: string
@@ -34,6 +34,8 @@ export interface Work {
   target: Target
   /** Which edition of the game, where a store has several. */
   choice?: string
+  /** Own store: add-ons to leave out, and whether the setup shows its windows. */
+  more?: { skip?: string[]; show?: boolean }
   kind: 'install' | 'update' | 'repair'
   signal: AbortSignal
   tell(m: Meterable): void

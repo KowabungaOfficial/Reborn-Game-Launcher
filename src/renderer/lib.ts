@@ -18,7 +18,7 @@ export interface Ui {
   get(id: string): void
   browse: Browse
 }
-export type Route = { page: 'library' } | { page: 'profile' } | { page: 'game'; id: string } | { page: 'chat'; friend?: string } | { page: 'saves' } | { page: 'settings'; section?: string } | { page: 'stores'; store?: StoreId; url?: string }
+export type Route = { page: 'library' } | { page: 'profile' } | { page: 'game'; id: string } | { page: 'chat'; friend?: string } | { page: 'saves' } | { page: 'settings'; section?: string } | { page: 'stores'; store?: StoreId | 'mystore'; url?: string }
 export const UiContext = createContext<Ui>(null as unknown as Ui)
 export const useUi = () => useContext(UiContext)
 
@@ -192,7 +192,7 @@ export const hours = (min: number) => { const h = min / 60; return h < 10 ? Stri
 
 const SOURCES: Record<GameSource, string> = {
   steam: 'Steam', epic: 'Epic Games', gog: 'GOG Galaxy', 'gog-offline': 'GOG offline', ea: 'EA app', origin: 'Origin', ubisoft: 'Ubisoft Connect', battlenet: 'Battle.net', xbox: 'Xbox app',
-  rockstar: 'Rockstar Games', amazon: 'Amazon Games', zoom: 'ZOOM Platform', gamejolt: 'Game Jolt', riot: 'Riot Client', itch: 'itch.io', humble: 'Humble App', folder: 'Your folders', manual: 'Added by you', emulator: 'Emulators',
+  rockstar: 'Rockstar Games', amazon: 'Amazon Games', zoom: 'ZOOM Platform', gamejolt: 'Game Jolt', riot: 'Riot Client', itch: 'itch.io', humble: 'Humble App', mystore: 'My store', folder: 'Your folders', manual: 'Added by you', emulator: 'Emulators',
 }
 /** Emulator games are listed by their console. */
 export const fromKey = (g: Pick<GameView, 'source' | 'system'>) => (g.system ? `sys:${g.system}` : g.source)

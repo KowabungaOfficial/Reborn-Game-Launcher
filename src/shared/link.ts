@@ -19,13 +19,15 @@ export interface LinkState {
   asks: { id: string; title: string }[]
   friends: { id: string; name: string; from: string; line: string; playing: boolean; unread: number; at: number; last?: string; chat: boolean }[]
   invites: { id: string; friend: string; name: string; title: string }[]
+  /** Steam's numbers of games whose launch options have to change for a mod. */
+  options?: number[]
   /** The plugin that belongs to this version of the launcher. */
   plugin: { version: string; file: string; sha256: string }
 }
 export interface LinkChat { id: string; name: string; messages: { id: string; mine: boolean; text: string; at: number; state?: 'sending' | 'failed'; invite?: string }[]; loading: boolean; error?: string; limit: number }
 /** Something to show over a game. */
 export interface LinkNote { title: string; text: string; kind: 'chat' | 'invite' | 'info' | 'good' | 'bad'; friend?: string }
-export type LinkDo = 'play' | 'download' | 'backup' | 'chat' | 'say' | 'invite' | 'open'
+export type LinkDo = 'play' | 'download' | 'backup' | 'chat' | 'say' | 'invite' | 'open' | 'options'
 /** From the plugin. */
 export interface LinkAsk { id: number; do: LinkDo; args: unknown[] }
 /** To the plugin: an answer, or something new. */

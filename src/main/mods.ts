@@ -8,6 +8,7 @@ import bundled from '../../mods.json'
 import type { SevenZip } from './archives'
 import { run, type Env } from './env'
 import { exists, isDir, isFile, list, readJson, writeAtomic } from './fsx'
+import { addOptions, combine, hasOptions, readPage, type LinuxNeeds } from './modlinux'
 import { compareVersions, type Release, type Releases } from './releases'
 import type { Fetch } from './saves/manifest'
 
@@ -26,21 +27,33 @@ export interface ModEntry {
   installer?: string
   /** Linux: libraries that Proton has to take from the game's folder. */
   overrides?: string
+  /** Linux: what else it needs. The mod's page on GitHub is read too, and counts more. */
+  linux?: {
+    /** Steam or the old launcher starts the first program, the mod needs the second. */
+    start?: [string, string]
+    /** Winetricks' names. */
+    parts?: string[]
+    /** Does what the mod's own installer for Windows does. `once`: files with settings, which an update leaves alone. `away`: files that only stay in the backup. */
+    install?: { folder: string; files: string; once?: string[]; away?: string[]; backup: string }
+  }
   removal?: string
   stores?: GameSource[]
 }
 
-interface Record_ { mod: string; version: string; dir: string; files: string[]; backups: string[] }
+interface Record_ { mod: string; version: string; dir: string; files: string[]; backups: string[]; /** The mod has a folder of its own for the originals, without folders in it. */ keep?: string }
 
 const text = (x: unknown): x is string => typeof x === 'string' && x.length > 0 && x.length < 400
 const texts = (x: unknown): x is string[] => Array.isArray(x) && x.every(text)
 const inside = (x: string) => !path.isAbsolute(x) && !x.split(/[\\/]/).includes('..') && !/^[a-z]:/i.test(x)
 
+const goodLinux = (l: any) => !!l && (l.start === undefined || (Array.isArray(l.start) && l.start.length === 2 && l.start.every((x: unknown) => text(x) && /^[\w .\-]+\.exe$/i.test(x)))) && (l.parts === undefined || (texts(l.parts) && l.parts.every((x: string) => /^[a-z0-9_]+$/.test(x)))) &&
+  (l.install === undefined || ([l.install.folder, l.install.files, l.install.backup].every((x) => text(x) && inside(x)) && [l.install.once ?? [], l.install.away ?? []].every((x) => texts(x) && x.every(inside))))
+
 /** The list can be updated online, so check it, and never let it point at someone else's files. */
 export function readCatalogue(j: any): ModEntry[] {
   return (Array.isArray(j?.mods) ? j.mods : []).filter((m: any): m is ModEntry =>
     text(m?.id) && text(m.name) && text(m.game) && text(m.marker) && text(m.zip) && texts(m.titles) && Array.isArray(m.steam) && texts(m.files) && m.files.length > 0 && texts(m.fixes) && texts(m.adds) &&
-    new RegExp(`^${OWNER}/[\\w.-]+$`).test(m.repo) && [m.marker, m.exe, m.installer, ...m.files].every((f) => f === undefined || inside(f)))
+    (m.linux === undefined || goodLinux(m.linux)) && new RegExp(`^${OWNER}/[\\w.-]+$`).test(m.repo) && [m.marker, m.exe, m.installer, ...m.files].every((f) => f === undefined || inside(f)))
 }
 
 /** Offers the Reborn and Revived mods for games in the library, installs and removes them. */
@@ -50,12 +63,14 @@ const BACKUP = 'Reborn Game Launcher mod backup', OLD_BACKUP = 'Savepoint mod ba
 export class Mods {
   entries: ModEntry[] = readCatalogue(bundled)
   private records: Record<string, Record_> = {}
-  private found: { entry: ModEntry; gameId: string; dir: string; there: boolean; release?: Release | null }[] = []
+  private found: { entry: ModEntry; gameId: string; dir: string; there: boolean; release?: Release | null; /** Its number in Steam, and what Steam's launch options say now. */ app?: string; options?: string }[] = []
+  /** What the mods' pages on GitHub say about Linux. */
+  private pages: Record<string, { at: number; needs: LinuxNeeds }> = {}
   private busy = new Map<string, { share?: number; error?: string }>()
   private file: string
   private cache: string
 
-  constructor(private o: { dir: string; pcDir?: string; env: Env; seven: SevenZip; releases: Releases; fetch: Fetch; changed(): void }) {
+  constructor(private o: { dir: string; pcDir?: string; env: Env; seven: SevenZip; releases: Releases; fetch: Fetch; changed(): void; /** Linux: a game's launch options in Steam. */ options?(app: string): Promise<string | undefined> }) {
     this.file = path.join(o.pcDir ?? o.dir, 'mods.json')
     this.cache = path.join(o.dir, 'mods-list.json')
   }
@@ -64,7 +79,28 @@ export class Mods {
     this.records = (await readJson(this.file)) ?? {}
     const saved = readCatalogue(await readJson(this.cache))
     if (saved.length) this.entries = saved
+    if (this.o.env.platform === 'linux') this.pages = (await readJson(this.pageFile)) ?? {}
   }
+
+  private get pageFile() { return path.join(this.o.dir, 'mods-linux.json') }
+  /** The mod's page can change what it asks for, for example with a new version. */
+  private async readPage(e: ModEntry) {
+    const had = this.pages[e.repo]
+    if (this.o.env.platform !== 'linux' || (had && Date.now() - had.at < 12 * 3600_000)) return
+    const r = await this.o.fetch(`https://raw.githubusercontent.com/${e.repo}/HEAD/README.md`, { signal: AbortSignal.timeout(15_000) }).catch(() => null)
+    if (!r?.ok) return
+    this.pages[e.repo] = { at: Date.now(), needs: readPage(await r.text()) }
+    await writeAtomic(this.pageFile, JSON.stringify(this.pages)).catch(() => {})
+  }
+  private needsOf(e: ModEntry): LinuxNeeds {
+    return combine({ env: e.overrides ? { WINEDLLOVERRIDES: e.overrides } : {}, start: e.linux?.start, parts: e.linux?.parts ?? [] }, this.pages[e.repo]?.needs ?? { env: {}, parts: [] })
+  }
+  /** What Linux needs so that the mod in this game works. Without a mod: nothing. */
+  linux(gameId: string): LinuxNeeds { const f = this.o.env.platform === 'linux' ? this.found.find((x) => x.gameId === gameId && x.there) : undefined; return f ? this.needsOf(f.entry) : { env: {}, parts: [] } }
+  /** The same, also while the mod is being taken out. */
+  needs(gameId: string): { app: string; needs: LinuxNeeds } | undefined { const f = this.found.find((x) => x.gameId === gameId); return f?.app ? { app: f.app, needs: this.needsOf(f.entry) } : undefined }
+  /** Steam's launch options were changed. */
+  async lookAtSteam() { for (const f of this.found) if (f.app) f.options = await this.o.options?.(f.app).catch(() => undefined); this.o.changed() }
 
   /** New mods can be added without a new version of the launcher. */
   async refreshList() {
@@ -99,12 +135,14 @@ export class Mods {
         if (!known) continue
         const dir = await this.place(e, g)
         if (!dir) continue
-        out.push({ entry: e, gameId: g.id, dir, there: await exists(path.join(dir, ...e.marker.split('/'))), release: this.found.find((f) => f.entry.id === e.id)?.release })
+        out.push({ entry: e, gameId: g.id, dir, there: await exists(path.join(dir, ...e.marker.split('/'))), release: this.found.find((f) => f.entry.id === e.id)?.release, app: this.o.env.platform === 'linux' && g.source === 'steam' ? g.steamAppId : undefined, options: undefined })
       }
     }
+    for (const f of out) if (f.app) f.options = await this.o.options?.(f.app).catch(() => undefined)
     this.found = out
     this.o.changed()
     await Promise.all([...new Set(out.map((f) => f.entry))].map(async (e) => {
+      await this.readPage(e).catch(() => {})
       try {
         const r = await this.latest(e)
         for (const f of this.found) if (f.entry.id === e.id) f.release = r
@@ -118,19 +156,15 @@ export class Mods {
   }
 
   views(muted: string[]): ModView[] {
-    return this.found.flatMap(({ entry: e, gameId, there, release }): ModView[] => {
+    const linux = this.o.env.platform === 'linux'
+    return this.found.flatMap(({ entry: e, gameId, there, release, app, options }): ModView[] => {
       const rec = this.records[gameId]?.mod === e.id ? this.records[gameId] : undefined
       const b = this.busy.get(gameId)
-      const manual = !!e.installer && this.o.env.platform === 'linux'
+      const manual = !!e.installer && linux && !e.linux?.install, needs = linux && there ? this.needsOf(e) : undefined
       const state = b && b.error === undefined ? 'busy' : there ? (rec && release && compareVersions(release.version, rec.version) > 0 ? 'update' : 'installed') : release ? 'offer' : 'none'
       if (state === 'none') return [] // nothing released yet, or GitHub can't be reached
-      return [{ id: e.id, gameId, name: e.name, game: e.game, repo: e.repo, fixes: e.fixes, adds: e.adds, note: e.note, state, version: release?.version, installed: rec?.version, size: release?.size, share: b?.share, error: b?.error, manual, removal: e.removal, muted: muted.includes(e.id), overrides: this.o.env.platform === 'linux' ? e.overrides : undefined }]
+      return [{ id: e.id, gameId, name: e.name, game: e.game, repo: e.repo, fixes: e.fixes, adds: e.adds, note: e.note, state, version: release?.version, installed: rec?.version, size: release?.size, share: b?.share, error: b?.error, manual, removal: linux && e.linux?.install ? undefined : e.removal, muted: muted.includes(e.id), sets: needs && (Object.keys(needs.env).length || needs.start) ? Object.entries(needs.env).map(([k, v]) => `${k}=${v}`) : undefined, steam: needs && app ? { line: addOptions('', needs), done: options !== undefined && hasOptions(options, needs) } : undefined }]
     })
-  }
-
-  /** What Proton needs to be told so that it loads the mod. */
-  overrides(gameId: string): string | undefined {
-    return this.found.find((f) => f.gameId === gameId && f.there)?.entry.overrides
   }
 
   async install(gameId: string, modId: string) {
@@ -152,7 +186,8 @@ export class Mods {
       await this.o.seven.unpack(zip, out)
       const old = this.records[gameId]
       const rec: Record_ = { mod: modId, version: r.version, dir: f.dir, files: [], backups: old?.mod === modId ? old.backups : [] }
-      if (f.entry.installer) await this.runInstaller(f.entry, out, f.dir)
+      if (f.entry.installer && this.o.env.platform === 'linux' && f.entry.linux?.install) await this.withoutInstaller(f.entry.linux.install, out, f.dir, rec, old?.mod === modId ? new Set(old.files.filter((r) => !old.backups.includes(r))) : new Set())
+      else if (f.entry.installer) await this.runInstaller(f.entry, out, f.dir)
       else await this.copyIn(out, f.dir, rec, old?.mod === modId ? new Set(old.files) : new Set())
       // Files that only the version before had still belong to the mod, and go with it.
       if (old?.mod === modId) rec.files = [...new Set([...rec.files, ...old.files])]
@@ -205,11 +240,39 @@ export class Mods {
     await run(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'call', path.join(dir, ...parts), '/quiet', dir], 5 * 60_000).catch(() => { throw new Error('The mod’s installer didn’t finish. Close the game and try again.') })
   }
 
+  /** Linux: the same as the mod's installer for Windows, with the same backup, so that both understand each other. */
+  private async withoutInstaller(how: NonNullable<NonNullable<ModEntry['linux']>['install']>, from: string, dir: string, rec: Record_, before: Set<string>) {
+    const at = (root: string, rel: string) => path.join(root, ...rel.split('/')), keep = at(dir, how.backup)
+    if (!(await isDir(at(from, how.files)))) throw new Error('The mod’s files are missing from the download.')
+    await fs.cp(at(from, how.folder), at(dir, how.folder), { recursive: true, force: true })
+    await fs.mkdir(keep, { recursive: true })
+    rec.keep = how.backup
+    const safe = async (rel: string) => { const b = path.join(keep, path.posix.basename(rel)); if (!(await exists(b)) && (await isFile(at(dir, rel)))) await fs.copyFile(at(dir, rel), b); if ((await exists(b)) && !rec.backups.includes(rel)) rec.backups.push(rel) }
+    const copy = async (rel: string): Promise<void> => {
+      for (const e of await list(at(path.join(at(from, how.files)), rel))) {
+        const r = rel ? `${rel}/${e.name}` : e.name
+        if (e.isDirectory()) { await copy(r); continue }
+        // What an older version of the mod put there isn't the game's.
+        if (!before.has(r)) await safe(r)
+        await fs.mkdir(path.dirname(at(dir, r)), { recursive: true })
+        await fs.copyFile(at(at(from, how.files), r), at(dir, r))
+        rec.files.push(r)
+      }
+    }
+    await copy('')
+    for (const o of how.once ?? []) { const to = path.join(dir, path.posix.basename(o)); if ((await isFile(at(from, o))) && !(await exists(to))) await fs.copyFile(at(from, o), to) }
+    for (const a of how.away ?? []) { await safe(a); if (rec.backups.includes(a)) await fs.rm(at(dir, a), { force: true }) }
+  }
+
   async remove(gameId: string) {
     const rec = this.records[gameId], f = this.found.find((x) => x.gameId === gameId)
-    if (!rec || !f || f.entry.installer) throw new Error('This mod wasn’t installed by the launcher. Its page explains how to remove it.')
+    if (!rec || !f || (f.entry.installer && !rec.keep)) throw new Error('This mod wasn’t installed by the launcher. Its page explains how to remove it.')
     for (const r of rec.files) await fs.rm(path.join(rec.dir, ...r.split('/')), { force: true })
-    for (const r of rec.backups) {
+    if (rec.keep) {
+      for (const r of rec.backups) { const b = path.join(rec.dir, rec.keep, path.posix.basename(r)); if (await isFile(b)) { await fs.mkdir(path.dirname(path.join(rec.dir, ...r.split('/'))), { recursive: true }); await fs.copyFile(b, path.join(rec.dir, ...r.split('/'))) } }
+      await fs.rm(path.join(rec.dir, rec.keep), { recursive: true, force: true })
+      if (f.entry.linux?.install) await fs.rm(path.join(rec.dir, ...f.entry.linux.install.folder.split('/')), { recursive: true, force: true })
+    } else for (const r of rec.backups) {
       for (const k of [BACKUP, OLD_BACKUP]) { const b = path.join(rec.dir, k, ...r.split('/')); if (await isFile(b)) await fs.copyFile(b, path.join(rec.dir, ...r.split('/'))) }
     }
     for (const k of [BACKUP, OLD_BACKUP]) await fs.rm(path.join(rec.dir, k), { recursive: true, force: true })

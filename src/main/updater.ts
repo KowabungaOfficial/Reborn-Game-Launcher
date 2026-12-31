@@ -5,7 +5,7 @@ import type { UpdateView } from '../shared/types'
 import { errorText } from '../shared/util'
 import type { SevenZip } from './archives'
 import { cleanEnv, run } from './env'
-import { compareVersions, type Release, type Releases } from './releases'
+import { type Change, changesSince, compareVersions, type Release, type Releases } from './releases'
 import { asarVersion, copyTree, raw, swapIn, there, waitForFile, workDir, type Job } from './swap'
 
 /** windows: installed with the setup. appimage: one file. folder: unpacked from the tar.gz. */
@@ -33,13 +33,18 @@ export interface UpdaterOptions {
   changed(): void
   quit(): Promise<void>
   open(url: string): void
+  /** Install without asking, as long as nothing would be interrupted. */
+  auto?(): boolean
+  /** An update that nobody was asked about begins to put itself in place: what to tell afterwards. */
+  silently?(changes: Change[]): Promise<void>
   /** Where the window is, so the new version opens in the same place. */
   look(): Pick<Job, 'bounds' | 'dark' | 'colors'>
 }
 
 /**
  * New versions of Reborn Game Launcher. A moment after the start it looks on GitHub, and when there is something newer it asks:
- * 1.0.0 --> 1.0.1, Yes, No, Never Show Again, with what the release says is new.
+ * 1.0.0 --> 1.0.1, Yes, No, Never Show Again, with what every version since the installed one has brought.
+ * Whoever wants that gets updates without the question.
  *
  * The launcher does all of it itself, in its own window: it downloads the release, checks it, unpacks it next to the
  * running version, swaps the two, and opens again where it was. No setup program runs. If the swap fails, the old version
@@ -57,7 +62,7 @@ export class Updater {
   get busy() { return ['downloading', 'unpacking', 'restarting'].includes(this.view.status) }
 
   /** `ask`: show the question when there is something new. */
-  async check(ask: boolean): Promise<boolean> {
+  async check(ask: boolean, soft = false): Promise<boolean> {
     if (this.busy) return true
     const turn = ++this.turn, late = () => turn !== this.turn || this.busy // a newer check, or the update itself, has taken over
     this.set({ status: 'checking', error: undefined })
@@ -68,8 +73,11 @@ export class Updater {
       const manual = (this.o.kind === 'folder' || !!this.o.portable) && !(await this.writable())
       if (late()) return true
       if (r && compareVersions(r.version, this.o.current) > 0) {
+        const auto = ask && !manual && !!this.o.auto?.()
         this.release = r
-        this.set({ status: 'available', version: r.version, notes: r.notes, size: r.size, page: r.page, asking: ask, manual })
+        // Somebody who said No isn't asked about the same version again until the next start.
+        this.set({ status: 'available', version: r.version, changes: changesSince(r, this.o.current), size: r.size, page: r.page, asking: ask && !(auto || (soft && this.said === r.version)), manual })
+        if (auto) void this.install(true)
       } else this.set({ status: 'current', asking: false })
       return true
     } catch { if (late()) return true; this.set({ status: 'failed', error: 'GitHub couldn’t be reached. Check your internet connection.', asking: false }); return false }
@@ -79,11 +87,16 @@ export class Updater {
   async watch() {
     for (const min of [0, 1, 5, 15]) {
       await new Promise((r) => setTimeout(r, min * 60_000))
-      if (await this.check(true)) return
+      if (await this.check(true)) break
     }
+    // The launcher can stay open for days.
+    this.again = setInterval(() => { if (!this.view.asking) void this.check(true, true) }, 6 * 3600_000)
+    this.again.unref()
   }
+  private again: NodeJS.Timeout | undefined
+  private said: string | undefined
 
-  later() { if (!this.busy) this.set({ asking: false }) }
+  later() { if (!this.busy) { this.said = this.view.version; this.set({ asking: false }) } }
   cancel() { this.stop?.abort() }
 
   private async writable(): Promise<boolean> {
@@ -91,7 +104,7 @@ export class Updater {
     try { await raw.mkdir(probe, { recursive: true }); await raw.rm(probe, { recursive: true, force: true }); return true } catch { return false }
   }
 
-  async install() {
+  async install(alone = false) {
     const r = this.release
     if (!r || this.busy) return
     if (this.view.manual) { this.o.open(r.page); this.later(); return }
@@ -104,6 +117,7 @@ export class Updater {
       else if (this.o.kind === 'windows' && !(await this.writable())) await this.withSetup(r, stop.signal)
       else await this.folder(r, stop.signal)
       handedOver = true
+      if (alone) await this.o.silently?.(this.view.changes ?? []).catch(() => {})
       await this.o.quit()
     } catch (e: any) {
       const m = e?.code === 'ENOSPC' ? 'There isn’t enough free space for the update.' : ['EACCES', 'EPERM', 'EROFS', 'EBUSY'].includes(e?.code) ? 'The new files could not be put in place. Nothing was changed.' : errorText(e)

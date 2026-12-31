@@ -103,7 +103,8 @@ export class Zoom {
       for (const f of files) await unpackAll(this.seven, path.join(at, f.name), tmp, (n) => w.tell({ note: 'Unpacking', share: n }), w.signal)
       await moveInto(await onlyFolder(tmp), dir)
     } else {
-      const setups = files.filter((f) => /\.exe$/i.test(f.name)).map((f) => path.join(at, f.name))
+      // Add-ons look for their game, so that one comes first.
+      const extra = (f: ZoomFile) => Number(/(^|[^a-z])(dlc|add-?on|expansion|patch|update|bonus)([^a-z]|$)/i.test(f.name)), setups = files.filter((f) => /\.exe$/i.test(f.name)).sort((a, b) => extra(a) - extra(b)).map((f) => path.join(at, f.name))
       w.tell({ note: 'Setting up', share: undefined, speed: undefined, left: undefined })
       await this.run(w, setups, dir, true)
       if (w.signal.aborted) throw new Error('stopped')

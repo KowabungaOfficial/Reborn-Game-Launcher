@@ -40,7 +40,7 @@ function Item({ i, n, last, all, busy }: { i: InstallItem; n: number; last: bool
   const change = (p: Parameters<typeof api.changeInstaller>[1]) => void api.changeInstaller(i.id, p).catch(fail)
   const editable = ['ready', 'password'].includes(i.status) && !busy
   const target = i.into && (all.find((x) => x.id === i.into)?.title ?? s.games.find((g) => g.id === i.into)?.title)
-  const label = { reading: 'Reading…', password: 'Needs a password', ready: '', waiting: 'Waiting', unpacking: i.message ?? 'Unpacking…', running: i.message ?? 'Running', pick: 'Choose the game’s program', done: target ? `Added to ${target}` : 'In your library', failed: i.message ?? 'Failed' }[i.status]
+  const label = { reading: 'Reading…', password: 'Needs a password', ready: '', waiting: 'Waiting', unpacking: i.message ?? 'Unpacking…', running: i.message ?? 'Running', pick: 'Choose the game’s program', done: i.message ?? (target ? `Added to ${target}` : 'In your library'), failed: i.message ?? 'Failed' }[i.status]
   return (
     <li className={`install ${i.status}`}>
       <div className="install-head">

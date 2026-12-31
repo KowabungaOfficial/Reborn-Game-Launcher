@@ -8,7 +8,7 @@ import { Dialog } from './parts/bits'
 import { AddOne, FolderScan, PickExe } from './parts/adding'
 import { NeedEmulator, RomImport } from './parts/emulators'
 import { Installs } from './parts/Installs'
-import { ModOffer, UpdateDialog } from './parts/offers'
+import { ModOffer, NewsDialog, UpdateDialog } from './parts/offers'
 import { Library } from './views/Library'
 import { GamePage } from './views/Game'
 import { Saves } from './views/Saves'
@@ -186,6 +186,7 @@ export function App() {
         if (c !== 'skip') api.resolve(conflict.info.gameId, c).catch(fail)
       }} />}
       {free && s.update.asking && <UpdateDialog />}
+      {free && !s.update.asking && s.news && <NewsDialog />}
       {free && !s.update.asking && offer && <ModOffer key={s.modAsk} m={offer} />}
       {free && !s.update.asking && !offer && !s.chooser && !s.stage && <InviteCard big={big} />}
       {s.chooser && <Chooser v={s.chooser} key={s.chooser.title + s.chooser.at} />}

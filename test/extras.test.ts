@@ -58,7 +58,7 @@ describe('Decky Loader', () => {
 
   const host = (did: string[]): LinkHost => ({
     home, state: () => ({ version: '1', exe: '/x', me: 'Player', games: [], downloads: [{ id: 'a', title: 'A', status: 'running' }], cloud: { status: 'off' }, asks: [], friends: [], invites: [], plugin: { version: '1', file: '', sha256: '' } }),
-    act: { play: (id) => { did.push(id) }, download: () => {}, backup: () => { throw new Error('No cloud') }, chat: () => ({}), say: () => {}, invite: () => {}, open: () => {} },
+    act: { play: (id) => { did.push(id) }, download: () => {}, backup: () => { throw new Error('No cloud') }, chat: () => ({}), say: () => {}, invite: () => {}, open: () => {}, options: () => null },
   })
   const talk = async (at: string) => {
     const c = net.connect(at), got: LinkLine[] = []; let buf = ''

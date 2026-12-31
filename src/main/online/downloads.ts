@@ -9,7 +9,7 @@ import type { Meterable, Own, Target } from './types'
 export interface Job {
   /** The game's id in the library. */
   game: string
-  store: AccountId
+  store: AccountId | 'mystore'
   ref: string
   title: string
   kind: 'install' | 'update' | 'repair'
@@ -18,6 +18,7 @@ export interface Job {
   target: Target
   /** Which edition of the game, where a store has several. */
   choice?: string
+  more?: { skip?: string[]; show?: boolean }
   /** The store's own app comes along, because the game needs it to start. */
   helper?: boolean
   status: 'waiting' | 'running' | 'paused' | 'failed' | 'done'
@@ -48,6 +49,8 @@ export class HandedOver extends Error {}
 
 type Why = 'pause' | 'cancel' | 'quit' | 'stuck'
 const STUCK = 12 * 60_000
+/** These have their own pace, or wait for the person to click through a setup. */
+const PATIENT = ['steam', 'battlenet', 'xbox', 'rockstar', 'riot', 'mystore']
 
 /** One download after the other. What isn't finished goes on at the next start. */
 export class Downloads {
@@ -87,7 +90,7 @@ export class Downloads {
   woke() {
     const now = Date.now()
     for (const j of this.jobs) if (j.status === 'failed' && now - (this.failedAt.get(j) ?? 0) < 3 * 60_000) j.status = 'waiting'
-    if (this.now && !['steam', 'battlenet', 'xbox', 'rockstar', 'riot'].includes(this.now.job.store)) { this.now.why ??= 'quit'; this.now.stop.abort() } else void this.next()
+    if (this.now && !PATIENT.includes(this.now.job.store)) { this.now.why ??= 'quit'; this.now.stop.abort() } else void this.next()
   }
   private failedAt = new WeakMap<Job, number>()
 
@@ -100,9 +103,9 @@ export class Downloads {
     job.status = 'running'
     job.message = undefined
     this.h.changed()
-    // A helper that lost its connection for good can wait forever. Steam, Battle.net and Windows have their own pace.
+    // A helper that lost its connection for good can wait forever.
     let moved = Date.now(), last = ''
-    const watch = setInterval(() => { if (!['steam', 'battlenet', 'xbox', 'rockstar', 'riot'].includes(job.store) && Date.now() - moved > STUCK) { now.why = 'stuck'; now.stop.abort() } }, 20_000)
+    const watch = setInterval(() => { if (!PATIENT.includes(job.store) && Date.now() - moved > STUCK) { now.why = 'stuck'; now.stop.abort() } }, 20_000)
     try {
       const own = await this.h.work(job, now.stop.signal, (m) => { Object.assign(now.meter, m); const s = `${now.meter.share}/${now.meter.got}/${now.meter.note}`; if (s !== last) { last = s; moved = Date.now() } if (m.folder && job.made === undefined) { job.made = existsSync(m.folder) ? '' : m.folder; void this.save() } if (m.share !== undefined) job.share = m.share; if (m.total) job.total = m.total; this.h.changed() })
       now.meter = { note: 'Finishing' }
@@ -127,6 +130,9 @@ export class Downloads {
       void this.next()
     }
   }
+
+  /** What happens after the download itself, for example that Visual C++ is installed. */
+  note(j: Job, note: string) { if (this.now?.job === j) { this.now.meter = { note }; this.h.changed() } }
 
   async act(game: string, what: 'pause' | 'resume' | 'cancel' | 'first' | 'clear') {
     const j = this.jobs.find((x) => x.game === game), on = this.now?.job === j ? this.now : null

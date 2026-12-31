@@ -112,7 +112,7 @@ describe('mods', () => {
       await put(path.join(home, 'g', exe), 'x')
       await mods.match([game(path.join(home, 'g'), { title, sourceId: '9' })])
       await mods.install('steam:1', id)
-      expect(mods.views([])[0]).toMatchObject({ state: 'installed' }); expect(mods.overrides('steam:1')).toBe(e.overrides)
+      expect(mods.views([])[0]).toMatchObject({ state: 'installed' }); expect(mods.linux('steam:1').env.WINEDLLOVERRIDES).toBe(e.overrides)
       await mods.remove('steam:1')
       expect(await fs.readdir(path.join(home, 'g'))).toEqual([exe])
     }
@@ -127,11 +127,11 @@ describe('updates', () => {
     files.set('Reborn-Game-Launcher-Setup-1.0.1.exe', Buffer.from('MZ'))
     repos['KowabungaOfficial/Reborn-Game-Launcher'] = () => [rel('v1.1.0-beta', 'Reborn-Game-Launcher-Setup-1.1.0.exe', 'x', { prerelease: true }), rel('v1.0.1', 'Reborn-Game-Launcher-Setup-1.0.1.exe', '**1.0.1**\r\n- Fixed: x')]
     const a = mk('1.0.0'); await a.check(true)
-    expect(a.view).toMatchObject({ current: '1.0.0', version: '1.0.1', notes: '**1.0.1**\n- Fixed: x', status: 'available', asking: true })
+    expect(a.view).toMatchObject({ current: '1.0.0', version: '1.0.1', changes: [{ version: '1.0.1', notes: '**1.0.1**\n- Fixed: x' }], status: 'available', asking: true })
     a.later(); expect(a.view.asking).toBe(false)
     const b = mk('1.0.1'); await b.check(true); expect(b.view).toMatchObject({ status: 'current', asking: false })
     apiDown = true; const c = mk('1.0.0'); await c.check(true); apiDown = false
     expect(c.view).toMatchObject({ version: '1.0.1', status: 'available' })
-    expect(c.view.notes).toContain('- Fixed: a & b')
+    expect(c.view.changes![0]!.notes).toContain('- Fixed: a & b')
   })
 })

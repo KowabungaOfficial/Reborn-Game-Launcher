@@ -42,19 +42,22 @@ export function GamePage({ id }: { id: string }) {
         <button className="art-play" title={`${g.away ? 'Download' : 'Play'} ${g.title}`} aria-label={`${g.away ? 'Download' : 'Play'} ${g.title}`} disabled={(!!s.run && !g.away) || g.missing || !!g.needs || !!down} onClick={(e) => { if (e.detail < 2) play(id) }}><Cover g={g} /></button>
         <div className="game-head">
           <h1>{g.title}</h1>
-          <p>{playtime(g.minutes, g.lastPlayed)}{g.lastPlayed ? `, last ${ago(g.lastPlayed)}` : ''}. {g.missing ? (g.system ? 'Its file is gone.' : 'Not installed any more.') : g.away ? `In your ${fromName(g)} account, not installed.` : g.system ? `${fromName(g)}${plays ? `, plays with ${plays}` : ''}.` : `From ${fromName(g)}.`}</p>
+          <p>{playtime(g.minutes, g.lastPlayed)}{g.lastPlayed ? `, last ${ago(g.lastPlayed)}` : ''}. {g.missing ? (g.system ? 'Its file is gone.' : 'Not installed any more.') : g.away && g.source === 'mystore' ? `In ${s.ownStore.name}, not installed.${g.shelf ? ` ${bytes(g.shelf.size)}.` : ''}` : g.away ? `In your ${fromName(g)} account, not installed.` : g.system ? `${fromName(g)}${plays ? `, plays with ${plays}` : ''}.` : `From ${fromName(g)}.`}</p>
           {g.trophies && <p className="with-icon"><Icon name="trophy" />{g.trophies.unlocked} of {g.trophies.total} achievements</p>}
           {g.deck && ((s.device.name && !s.device.handheld) || g.deck !== 'unsupported') && <p className={`deck-note ${g.deck}`}><Icon name={g.deck === 'verified' ? 'check' : g.deck === 'playable' ? 'info' : 'close'} />{g.deck === 'verified' ? `Verified on Steam Deck${s.device.handheld && s.device.name !== 'Steam Deck' ? ', so it suits a handheld' : ''}` : g.deck === 'playable' ? 'Playable on Steam Deck' : 'Not supported on Steam Deck, says Valve'}</p>}
           {s.platform === 'linux' && <ProtonDbLine id={id} />}
           <PlayingNow id={id} />
           {down && <div className="game-down"><div><small className={down.status === 'failed' ? 'bad' : ''}>{progressLine(down)}</small>{down.status !== 'waiting' && down.status !== 'failed' && !(down.status === 'paused' && down.message) && <Meter d={down} />}</div><DownloadButtons d={down} /></div>}
           {g.opensIn && (down?.status === 'failed' || (down?.status === 'paused' && down.message)) && <p className="quiet-note"><button className="link" onClick={() => void api.openElsewhere(id).catch(fail)}>Open {g.opensIn}</button></p>}
+          {!g.away && (g.starts?.length ?? 0) > 1 && <div className="game-starts"><span className="faint">Play starts</span><Select quiet label="What Play starts" value={g.start !== undefined && g.start >= 0 ? String(g.start) : undefined} placeholder="A program of your choice" options={g.starts!.map((x, i) => ({ value: String(i), label: x }))} onChange={(v) => void api.setStart(id, Number(v)).catch(fail)} /></div>}
+          {g.shelf?.away && g.away && <p className="quiet-note">Its folder isn’t connected right now.</p>}
           <div className="actions">
             {g.away ? (g.needs ? <><p className="note">This game has to be installed with {g.needs}. Once it is, the launcher finds it and starts it.</p>{g.opensIn && <button className="secondary big" onClick={() => void api.openElsewhere(id).catch(fail)}>Open {g.opensIn}</button>}</> : !down && <button className="primary big" onClick={() => play(id)}><Icon name="download" />Download</button>)
               : g.needsExe ? <button className="primary big" onClick={() => setPickExe(true)}>Choose the program to start</button>
               : <button className="primary big" disabled={!!s.run || g.missing} onClick={() => play(id)}><Icon name="play" fill />{running ? 'Running' : 'Play'}</button>}
             <button className="secondary square big" aria-pressed={g.favorite} aria-label="Favorite" title="Favorite" onClick={() => update({ favorite: !g.favorite })}><Icon name="star" fill={g.favorite} /></button>
             {!g.away && <button className="secondary square big" aria-label="Open the game’s folder" title="Open the game’s folder" onClick={() => void api.openPath(g.installDir)}><Icon name="folder" /></button>}
+            {g.away && g.source === 'mystore' && !down && <button className="ghost" onClick={() => void api.storeHere(id).catch(fail)}>It’s on this PC already</button>}
             {g.outdated && !down && <button className="secondary big" onClick={() => void api.refreshGame(id, 'update').catch(fail)}><Icon name="download" />Update</button>}
           </div>
         </div>
@@ -177,16 +180,16 @@ function ProtonPanel({ id }: { id: string }) {
   }
   const on = parts?.filter((p) => p.on) ?? [], off = parts?.filter((p) => !p.on) ?? []
   const set = (part: string, v: boolean) => void api.setPart(id, part, v).then(() => setRev((n) => n + 1), fail)
-  const line = (p: (typeof on)[number]) => <li key={p.id}><label><input type="checkbox" checked={p.on} onChange={(e) => set(p.id, e.target.checked)} /><span>{p.name}</span><small>{p.on ? (p.ready ? 'Installed' : 'Installs at the next start') : p.from === 'game' ? 'Comes with the game' : ''}</small></label></li>
+  const line = (p: (typeof on)[number]) => <li key={p.id}><label><input type="checkbox" checked={p.on} onChange={(e) => set(p.id, e.target.checked)} /><span>{p.name}</span><small>{p.on ? (p.ready ? 'Installed' : 'Installs at the next start') : p.from === 'game' ? 'Comes with the game' : p.needed ? 'The game asks for it' : ''}</small></label></li>
   return (
     <div className="panel">
       <h2>Proton</h2>
       <p>The version of Proton that runs this Windows game.</p>
       <ProtonSelect allowDefault value={g.proton} onChange={(v) => void api.updateGame(id, { proton: v ?? '' }).catch(fail)} />
       <h3>Prerequisites</h3>
-      <p className="help">Runtimes this game needs. When you switch to another Proton version, they are installed again for {name(g.proton ?? s.settings.proton)} before the game starts.</p>
+      <p className="help">The launcher looks into the game’s files for the runtimes it needs, and installs those that are missing. When you switch to another Proton version, it checks them again for {name(g.proton ?? s.settings.proton)} before the game starts.</p>
       {!!on.length && <ul className="checks compact">{on.map(line)}</ul>}
-      {parts && !on.length && <p className="quiet-note">None chosen. Most games run without them.</p>}
+      {parts && !on.length && <p className="quiet-note">This game doesn’t ask for any.</p>}
       {!!off.length && <details><summary>Add a prerequisite</summary><ul className="checks compact">{off.map(line)}</ul></details>}
       {!!on.length && <button className="secondary" disabled={!!s.run} onClick={() => void api.installParts(id).then(() => setRev((n) => n + 1), fail)}>Install them again now</button>}
     </div>

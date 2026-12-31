@@ -168,6 +168,7 @@ export function Big({ route }: { route: Route }) {
 
       <footer className="big-hints">
         {layer === 'stores' ? <>{!pad ? back('Back to your games')
+            : shopMode === 'own' ? <>{hint('a', 'Select')}{hint('y', 'More about it')}{hint('b', 'Stores')}<span className="grow" /><span className="hint"><Glyph p="lt" /><Glyph p="rt" />Scroll</span>{both('Switch store')}</>
             : shopMode === 'page' ? <>{hint('a', 'Click')}{hint('b', 'Back')}{hint('x', 'Search')}{hint('y', 'Get or play')}{hint('back', 'Stores')}<span className="grow" /><span className="hint"><Glyph p="ls" />Pointer</span><span className="hint"><Glyph p="rs" />Scroll</span></>
             : <>{hint('a', shopMode === 'words' ? 'Type' : 'Open')}{shopMode === 'words' && <>{hint('x', 'Delete')}{hint('y', 'Space')}{hint('start', 'Search')}</>}{hint('b', 'Back')}<span className="grow" />{both('Switch store')}</>}</>
           : layer === 'chat' ? <>{pad && hint('a', 'Select')}{pad && !APPS_ONLY.test(friend ?? '') && <>{hint('y', 'Write')}{hint('x', 'Invite')}</>}{back('Back')}<span className="grow" />{pad && both('Switch friend')}</>

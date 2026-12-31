@@ -274,7 +274,7 @@ export class Protons {
   }
 
   /** The command line and environment that start a Windows program with this build. */
-  async command(b: ProtonBuild, prefix: string, o: { steamId?: string; store?: string; /** Other programs may be running in there already: don't wait until they end. */ along?: boolean }): Promise<{ cmd: string[]; env: Record<string, string>; via: 'umu' | 'proton' | 'wine' }> {
+  async command(b: ProtonBuild, prefix: string, o: { steamId?: string; /** The game's entry in umu's list of fixes. */ umu?: string; store?: string; /** Other programs may be running in there already: don't wait until they end. */ along?: boolean }): Promise<{ cmd: string[]; env: Record<string, string>; via: 'umu' | 'proton' | 'wine' }> {
     if (b.id === 'wine') {
       const root = await prefixRoot(prefix)
       return { cmd: [b.path], env: { WINEPREFIX: root ?? prefix, WINEDEBUG: '-all' }, via: 'wine' }
@@ -284,7 +284,7 @@ export class Protons {
     const data = path.basename(prefix) === 'pfx' ? path.dirname(prefix) : prefix
     const umu = await this.umu()
     if (umu) {
-      return { cmd: [umu], env: { WINEPREFIX: data, PROTONPATH: b.path, GAMEID: o.steamId ? `umu-${o.steamId}` : 'umu-default', ...(o.store ? { STORE: o.store } : {}), ...(o.along ? { PROTON_VERB: 'run' } : {}) }, via: 'umu' }
+      return { cmd: [umu], env: { WINEPREFIX: data, PROTONPATH: b.path, GAMEID: o.umu ? o.umu : o.steamId ? `umu-${o.steamId}` : 'umu-default', ...(o.store ? { STORE: o.store } : {}), ...(o.along ? { PROTON_VERB: 'run' } : {}) }, via: 'umu' }
     }
     const { root } = await this.steam()
     const client = root ?? path.join(this.dir, 'steam-stub')

@@ -4,7 +4,7 @@ import type { AccountId, AccountView, FriendView, Game, InstallPlan, LaunchSpec,
 import { errorText, normTitle } from '../../shared/util'
 import type { SevenZip } from '../archives'
 import type { Env } from '../env'
-import { exists, isDir, isFile, isInside, pathKey, readJson, writeAtomic } from '../fsx'
+import { exists, isDir, isFile, isInside, list, pathKey, readJson, writeAtomic } from '../fsx'
 import { toWine } from '../parts'
 import type { Library } from '../library'
 import { Retro } from '../retro'
@@ -26,6 +26,9 @@ import { elevated, forgetInWindows, forgetSetup, setupScript, setUpOnce } from '
 import { FETCHED, SetupOnly } from './place'
 import { askLocal, PRODUCTS, Riot, riotArgs, riotClient, riotInstalled, RIOT_SIGNER } from './riot'
 import { ROCKSTAR_PARTITION, Rockstar, TITLES } from './rockstar'
+import { Depot, MARK, type DepotHost } from '../depot/depot'
+import { startOf } from './start'
+import { startsOf } from '../lnk'
 import { Steam, STEAM_PARTITION } from './steam'
 import { SteamClient } from './steamclient'
 import { Tool } from './tool'
@@ -79,6 +82,10 @@ export interface OnlineHost {
   }
   /** Linux: runs Windows setups in a game's own prefix, and waits for them. */
   inPrefix?(game: string, exe: string, args: string[], note: (s: string) => void): Promise<void>
+  /** The person's own store. */
+  depot: Pick<DepotHost, 'rc' | 'known' | 'settings' | 'save' | 'windows'>
+  /** Linux: installs what a game needs and doesn't have yet. */
+  parts?(g: Game, note: (s: string) => void): Promise<void>
   /** Puts a setup program on the launcher's list of installers. */
   installer(file: string, title: string): Promise<void>
   openUrl(url: string): Promise<void>
@@ -103,7 +110,7 @@ export interface OnlineHost {
   toast(kind: 'info' | 'good' | 'bad', text: string): void
   rescan(): Promise<void>
   /** A game is ready: get its artwork and look for mods. */
-  arrived(g: Game): void
+  arrived(g?: Game): void
 }
 
 interface Account { status: AccountView['status']; message?: string; games?: number; at?: number }
@@ -129,6 +136,7 @@ export class Online {
   readonly hours: Hours
   readonly trophies: Trophies
   readonly downloads: Downloads
+  readonly depot: Depot
   readonly chats: Chats
   private steamChat: SteamChat
   private epicChat: EpicChat
@@ -182,6 +190,10 @@ export class Online {
     this.xboxChat = new XboxChat(this.xbox.chat, () => this.xbox.xid, ears('xbox'))
     this.riotChat = new RiotChat(h.env, askLocal, ears('riot'))
     this.gridEars = ears('gamejolt')
+    this.depot = new Depot({
+      ...h.depot, env: h.env, file: path.join(h.dir, 'own-store.json'), seven: h.seven, changed: () => { if (!this.stopped) this.stockUp() }, installed: (id) => { const g = this.games.get(`mystore:${id}`); return g && !g.missing ? g.own : undefined },
+      run: (w, file, args, quiet) => this.runSetup(w, file, args, quiet),
+    })
     this.downloads = new Downloads({
       file: path.join(h.pcDir, 'downloads.json'), changed: h.changed,
       work: (j, signal, tell) => this.work(j, signal, tell), finished: (j, r) => this.finished(j, r), dropped: (j) => this.dropped(j), paused: (j) => (j.store === 'steam' ? this.client.pause() : j.store === 'xbox' ? this.xbox.pause(j.ref) : Promise.resolve()),
@@ -196,7 +208,7 @@ export class Online {
 
   async init() {
     await this.vault.load()
-    await Promise.all([this.retro.init(), this.trophies.init(), this.downloads.init(), this.hours.init(this.games.values())])
+    await Promise.all([this.retro.init(), this.trophies.init(), this.downloads.init(), this.depot.init(), this.hours.init(this.games.values())])
     this.unsent = (await readJson(this.unsentFile)) ?? []
     for (const id of [...this.shops, 'retro'] as AccountId[]) if (this.shop(id).who()) this.accounts[id] = { status: 'on', games: id === 'retro' ? undefined : this.count(id) }
     this.friends = ((await readJson<FriendView[]>(this.friendsFile)) ?? []).filter((f) => this.has(f.from)).map((f) => ({ ...f, state: 'offline', game: undefined, gameId: undefined, note: undefined }))
@@ -695,15 +707,43 @@ export class Online {
     else if (this.accounts.gog.status === 'on') await this.gog.leave().catch(() => {})
   }
 
+  // ------------------------------------------------------------ the person's own store
+
+  private stocking: Promise<unknown> = Promise.resolve()
+  /** Puts what lies in the store's folders into the library. A game that was installed by hand already has its place there. */
+  private stockUp() {
+    this.h.changed()
+    if (this.depot.view().looking) return
+    this.stocking = this.stocking.then(async () => {
+      const rows = this.depot.owned().filter((r) => !this.byHand(r.id) || this.games.get(`mystore:${r.id}`)?.missing === false), before = this.games.size
+      await this.h.library.setOwned('mystore', rows)
+      if (this.games.size !== before) this.h.arrived()
+      this.h.changed()
+    }).catch(() => {})
+  }
+  private byHand(id: string) { return [...this.games.values()].some((g) => !g.missing && !g.emu && ['folder', 'manual', 'gog-offline'].includes(g.source) && normTitle(g.title) === id) }
+  /** What the store's page says about a game: its own, or one that was installed by hand from the same installer. */
+  shelf(g: Game) { return !this.depot.on || g.emu ? undefined : g.source === 'mystore' ? this.depot.shelf(g.sourceId) : !g.missing && ['folder', 'manual', 'gog-offline'].includes(g.source) ? this.depot.shelf(normTitle(g.title)) : undefined }
+  /** The person says where the game is: it was installed before. */
+  async isHere(id: string, dir: string) {
+    const g = this.game(id), target: Target = this.h.env.platform === 'win32' || (await list(dir)).some((f) => /\.exe$/i.test(f.name)) ? 'windows' : 'linux'
+    const own: Own = { store: 'mystore', id: g.sourceId, dir: path.normalize(dir), target, elsewhere: true, version: this.depot.owned().find((r) => r.id === g.sourceId)?.version, ...(await startOf(dir, g.title, target)) }
+    Object.assign(g, { own, installDir: own.dir, missing: false, newer: undefined, launch: own.exe ? { kind: 'exe', exe: own.exe, args: own.args, cwd: own.cwd } : undefined })
+    await this.h.library.save()
+    this.h.arrived(g)
+    this.h.changed()
+  }
+
   // ------------------------------------------------------------ downloads
 
   private target(g: Game, want?: Target): { target: Target; targets: Target[] } {
     if (this.h.env.platform === 'win32') return { target: 'windows', targets: ['windows'] }
+    if (g.source === 'mystore') { const targets = this.depot.targets(g.sourceId); return { targets, target: want && targets.includes(want) ? want : targets[0]! } }
     const targets: Target[] = ['gog', 'zoom', 'gamejolt', 'itch'].includes(g.source) && g.linux ? ['linux', 'windows'] : g.source === 'steam' ? ['linux'] : ['windows']
     return { targets, target: want && targets.includes(want) ? want : targets[0]! }
   }
 
-  canInstall(g: Game) { return !!g.missing && !!g.owned && !g.needs && this.shops.includes(g.source as ShopId) }
+  canInstall(g: Game) { return !!g.missing && !!g.owned && !g.needs && (g.source === 'mystore' || this.shops.includes(g.source as ShopId)) }
 
   /** Where Windows programs of a store live: here, or in the prefix that they share. */
   private async ground(id: HelperId): Promise<Env | null> { return this.h.env.platform === 'win32' ? this.h.env : (await this.h.shared?.env(id)) ?? null }
@@ -738,6 +778,10 @@ export class Online {
       out.note = client ? 'The Riot Client opens with this game. Press Install there; it also asks for the folder. The game shows up here once it is there.' : 'Riot’s own setup opens and brings the Riot Client along. It also asks for the folder. The game shows up here once it is there.'
       if (!client && !p?.setup) out.problem = 'Get another Riot game first: that brings the Riot Client, which has this one too.'
     }
+    if (g.source === 'mystore') {
+      const p = await this.depot.plan(g.sourceId, target), tight = p.disk !== undefined && out.free !== undefined && p.disk > out.free
+      return { ...out, ...p, problem: p.problem ?? (tight && !p.rough ? 'There isn’t enough free space in this folder.' : undefined), note: tight && p.rough ? 'This may not fit: the game could need more than there is free.' : undefined }
+    }
     if (out.problem || store === 'riot' || store === 'rockstar') return out
     const key = `${id}/${target}/${c.choice ?? ''}`
     let p = this.plans.get(key)
@@ -768,12 +812,12 @@ export class Online {
   }
   private game(id: string) { const g = this.games.get(id); if (!g) throw new Error('This game is no longer in your library.'); return g }
 
-  async install(id: string, c: { dir: string; target?: Target; helper?: boolean; choice?: string }) {
+  async install(id: string, c: { dir: string; target?: Target; helper?: boolean; choice?: string; more?: { skip?: string[]; show?: boolean } }) {
     const g = this.game(id)
     if (g.needs) throw new Error(`${g.title} has to be installed with ${g.needs}.`)
     if (!this.canInstall(g)) throw new Error(`${g.title} is installed already.`)
     if (!path.isAbsolute(c.dir)) throw new Error('Choose a folder first.')
-    await this.downloads.add({ game: id, store: g.source as ShopId, ref: g.sourceId, title: g.customTitle || g.title, kind: 'install', base: path.normalize(c.dir), target: this.target(g, c.target).target, helper: c.helper || undefined, choice: c.choice || undefined })
+    await this.downloads.add({ game: id, store: g.source as ShopId, ref: g.sourceId, title: g.customTitle || g.title, kind: 'install', base: path.normalize(c.dir), target: this.target(g, c.target).target, helper: c.helper || undefined, choice: c.choice || undefined, more: c.more && { skip: c.more.skip?.map(String), show: !!c.more.show || undefined } })
   }
 
   async refreshGame(id: string, kind: 'update' | 'repair') {
@@ -791,7 +835,7 @@ export class Online {
     if (j.store === 'rockstar') return this.rockstarGame(j, signal, tell)
     if (j.store === 'riot') return this.riotGame(j, signal, tell)
     let own: Own
-    try { own = await this[j.store as 'epic' | 'gog' | 'amazon' | 'ea' | 'ubisoft' | 'zoom' | 'gamejolt' | 'itch'].work({ id: j.ref, game: j.game, title: j.title, base: j.base, dir: j.dir, target: j.target, choice: j.choice, kind: j.kind, signal, tell }) } catch (e) {
+    try { own = await (j.store === 'mystore' ? this.depot : this[j.store as 'epic' | 'gog' | 'amazon' | 'ea' | 'ubisoft' | 'zoom' | 'gamejolt' | 'itch']).work({ id: j.ref, game: j.game, title: j.title, base: j.base, dir: j.dir, target: j.target, choice: j.choice, more: j.more, kind: j.kind, signal, tell }) } catch (e) {
       if (!(e instanceof SetupOnly)) throw e
       const to = path.join(j.base, 'Setups', path.basename(e.file)), made = path.dirname(path.dirname(e.file))
       await fs.mkdir(path.dirname(to), { recursive: true })
@@ -802,18 +846,32 @@ export class Online {
       await this.h.installer(to, j.title)
       throw new HandedOver()
     }
+    if (j.store === 'zoom' || j.store === 'mystore') await this.byStartMenu(j.game, own, j.title)
     if (isHelper(j.store) && j.helper && this.h.env.platform === 'win32' && !(await this.helperAt(j.store))) try { own.setup = [await this.helperStep(j.store, signal, tell), ...(own.setup ?? [])] } catch (e) { if (signal.aborted) throw e; this.h.toast('info', `${j.title} is here, but ${errorText(e)}`) }
     return own
   }
   /** ZOOM Platform's setups. They run without questions where they can. */
   private async runSetups(w: Work, files: string[], dir: string, quiet: boolean) {
-    const win = this.h.env.platform === 'win32', at = win ? dir : toWine(dir)
-    const args = quiet ? ['/SP-', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', '/NOGUI', '/MERGETASKS=!desktopicon', `/DIR=${at}`] : ['/SP-', '/NORESTART', `/DIR=${at}`]
+    const at = this.h.env.platform === 'win32' ? dir : toWine(dir)
+    if (quiet) return this.runThem(w, files, dir, ['/SP-', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOGUI', '/MERGETASKS=!desktopicon', `/DIR=${at}`])
+    // Only what the person has to decide is shown, the way ZOOM Platform's own zoom-platform.sh does it.
+    const inf = path.join(path.dirname(files[0]!), 'answers.inf')
+    await fs.writeFile(inf, `[Setup]\r\nLang=english\r\nDisableWelcomePage=yes\r\nDisableDirPage=yes\r\nDisableProgramGroupPage=yes\r\nDisableReadyPage=yes\r\n`)
+    return this.runThem(w, files, dir, ['/SP-', '/NORESTART', `/DIR=${at}`, `/LOADINF=${this.h.env.platform === 'win32' ? inf : toWine(inf)}`])
+  }
+  /** The start menu knows best how a game starts: old ones need a certain folder and words for their emulator. */
+  private async byStartMenu(game: string, own: Own, title: string) {
+    const env = own.target === 'windows' ? await this.h.depot.windows(game).catch(() => null) : null, starts = env ? await startsOf(env, own.dir, title).catch(() => []) : []
+    if (starts.length) Object.assign(own, { exe: starts[0]!.exe, args: starts[0]!.args, cwd: starts[0]!.cwd, starts: starts.length > 1 ? starts.slice(0, 12) : undefined })
+  }
+  private runSetup(w: Work, file: string, args: string[], _quiet: boolean) { return this.runThem(w, [file], w.dir ?? w.base, args) }
+  private async runThem(w: Work, files: string[], dir: string, args: string[]) {
+    const win = this.h.env.platform === 'win32'
     // A large setup can work for a long time without a word: what it wrote shows that it does.
     const before = await freeSpace(dir), beat = setInterval(() => void freeSpace(dir).then((n) => { if (n !== undefined && before !== undefined) w.tell({ got: Math.max(0, before - n) }) }), 5000)
     try {
       if (!win) { for (const f of files) await this.h.inPrefix!(w.game!, f, args, (note) => w.tell({ note })); return }
-      const log = path.join(this.h.pcDir, 'setup-zoom.log')
+      const log = path.join(this.h.pcDir, 'setup-game.log')
       await fs.rm(log, { force: true })
       await elevated(`Set-Content -LiteralPath '${log.replace(/'/g, "''")}' -Value 'started'\r\n${setupScript(files.map((exe) => ({ exe, args, key: exe })), log)}`, this.h.pcDir, this.h.env)
       if (w.signal.aborted) throw new Error('stopped')
@@ -969,7 +1027,9 @@ export class Online {
         const left = await setUpOnce(r.setup, this.setupFile, this.h.env)
         if (left) this.h.toast('info', `${j.title}: ${left}`)
       }
+      if (r.target === 'windows') await this.h.parts?.(g, (t) => this.downloads.note(j, t)).catch(() => {})
       this.h.arrived(g)
+      if (!g.launch) { this.h.toast('info', `${j.title} is installed. Choose the program that starts it on its page.`); return }
     }
     this.h.toast('good', j.kind === 'install' ? `${j.title} is ready to play.` : j.kind === 'update' ? `${j.title} is up to date.` : `${j.title}: all files are in order.`)
   }
@@ -986,7 +1046,7 @@ export class Online {
     if (j.store === 'xbox') { if (j.kind === 'install') await this.xbox.cancel(j.ref); return }
     if (j.kind === 'install' && (j.store === 'ea' || j.store === 'ubisoft')) await this[j.store].remove(j.ref)
     // An update that isn't wanted any more: only what it fetched goes away.
-    if (j.dir && ['zoom', 'gamejolt', 'itch'].includes(j.store)) await fs.rm(path.join(j.dir, FETCHED), { recursive: true, force: true })
+    if (j.dir && ['zoom', 'gamejolt', 'itch', 'mystore'].includes(j.store)) await fs.rm(path.join(j.dir, FETCHED), { recursive: true, force: true })
     if (j.kind === 'install' && j.made && pathKey(path.dirname(j.made), true) === pathKey(j.base, true) && path.basename(j.made)) await fs.rm(j.made, { recursive: true, force: true })
   }
 
@@ -997,13 +1057,16 @@ export class Online {
     if (g.own) {
       const { store, dir } = g.own
       if (!(await this.isGameFolder(g))) throw new Error(`The folder ${dir} doesn’t look like this game any more, so nothing was deleted.`)
-      const ref = g.own.id
-      await (store === 'gog' ? this.gog.remove(g.own) : store === 'zoom' ? this.zoom.remove(g.own, (exe) => (this.h.env.platform === 'win32' ? elevated(setupScript([{ exe, args: ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], key: exe }], path.join(this.h.pcDir, 'setup-zoom.log')), this.h.pcDir, this.h.env) : Promise.resolve())) : this.shop(store as 'epic' | 'amazon' | 'ea' | 'ubisoft' | 'gamejolt' | 'itch').remove(ref))
+      const ref = g.own.id, away = (exe: string, args: string[]) => (this.h.env.platform === 'win32' ? elevated(setupScript([{ exe, args, key: exe }], path.join(this.h.pcDir, 'setup-game.log')), this.h.pcDir, this.h.env) : this.h.inPrefix!(id, exe, args, () => {}))
+      if (store === 'mystore') await this.depot.uninstall(g.own, away)
+      else await (store === 'gog' ? this.gog.remove(g.own) : store === 'zoom' ? this.zoom.remove(g.own, (exe) => (this.h.env.platform === 'win32' ? elevated(setupScript([{ exe, args: ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], key: exe }], path.join(this.h.pcDir, 'setup-zoom.log')), this.h.pcDir, this.h.env) : Promise.resolve())) : this.shop(store as 'epic' | 'amazon' | 'ea' | 'ubisoft' | 'gamejolt' | 'itch').remove(ref))
       // Also what the game wrote there itself, which the stores' own lists don't name.
-      await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 })
+      if (!g.own.elsewhere || (this.h.env.platform === 'linux' && g.prefix && isInside(dir, path.join(g.prefix, 'drive_c'), false) && path.dirname(dir) !== path.join(g.prefix, 'drive_c'))) await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 })
+      // A folder that the launcher didn't make is only the uninstaller's business.
+      else if (g.launch?.kind === 'exe' && (await isFile(g.launch.exe))) throw new Error(this.h.env.platform === 'win32' ? 'This game has no uninstaller that the launcher knows. Uninstall it in Windows’ settings, under Apps.' : `This game has no uninstaller. Delete its folder yourself: ${dir}`)
       Object.assign(g, { own: undefined, launch: undefined, launchPicked: undefined, newer: undefined, missing: true })
       if (isHelper(store)) { g.partsDone = undefined; await forgetSetup(dir, this.setupFile) }
-      if (isHelper(store) && this.h.env.platform === 'win32') void forgetInWindows(dir, store === 'ubisoft' ? [`HKLM:\\SOFTWARE\\WOW6432Node\\Ubisoft\\Launcher\\Installs\\${ref}`, `HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Uplay Install ${ref}`] : [], this.h.pcDir, this.h.env).catch(() => {})
+      if ((isHelper(store) || store === 'mystore') && this.h.env.platform === 'win32') void forgetInWindows(dir, store === 'ubisoft' ? [`HKLM:\\SOFTWARE\\WOW6432Node\\Ubisoft\\Launcher\\Installs\\${ref}`, `HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Uplay Install ${ref}`] : [], this.h.pcDir, this.h.env).catch(() => {})
     } else if (g.source === 'steam') { await this.client.remove(g.sourceId); g.missing = true } else if (g.source === 'xbox' && this.h.env.platform === 'win32') { await this.xbox.remove(g.sourceId); g.missing = true } else if (g.source === 'battlenet' && this.h.env.platform === 'win32') {
       // Blizzard's own uninstaller asks once more and tidies up after itself.
       const line = (await uninstallEntries(this.h.env)).map((e) => e.values.uninstallstring ?? '').find((u) => g.ids?.some((i) => new RegExp(`--uid=${i}(\\s|$)`, 'i').test(u))), m = /^"?([^"]+?\.exe)"?\s*(.*)$/i.exec(line ?? '')
@@ -1037,7 +1100,7 @@ export class Online {
     if (!(await isDir(dir))) return true
     if (path.dirname(dir) === dir || [this.h.env.home, this.h.dir, this.h.pcDir, this.h.settings().installDir, this.h.defaultFolder].some((p) => p && isInside(p, dir, win))) return false
     if ([...this.games.values()].some((o) => o !== g && !o.missing && o.installDir && isInside(o.installDir, dir, win))) return false
-    const marks = store === 'gog' ? [`goggame-${id}.info`, 'gameinfo', 'start.sh', '.gogdl-linux-manifest'] : store === 'amazon' ? ['fuel.json'] : store === 'ea' ? ['__Installer'] : store === 'ubisoft' ? ['uplay_install.manifest', 'uplay_install.state'] : store === 'zoom' ? ['unins000.exe', 'unins000.dat', 'start.sh'] : store === 'gamejolt' || store === 'itch' ? await this[store].marks(id) : ['.egstore']
+    const marks = store === 'gog' ? [`goggame-${id}.info`, 'gameinfo', 'start.sh', '.gogdl-linux-manifest'] : store === 'amazon' ? ['fuel.json'] : store === 'ea' ? ['__Installer'] : store === 'ubisoft' ? ['uplay_install.manifest', 'uplay_install.state'] : store === 'zoom' ? ['unins000.exe', 'unins000.dat', 'start.sh'] : store === 'mystore' ? [MARK, 'unins000.exe'] : store === 'gamejolt' || store === 'itch' ? await this[store].marks(id) : ['.egstore']
     if (g.launch?.kind === 'exe' && isInside(g.launch.exe, dir, win) && (await isFile(g.launch.exe))) return true
     return (await Promise.all(marks.map((f) => exists(path.join(dir, f))))).some(Boolean) || !(await fs.readdir(dir)).length
   }
@@ -1046,6 +1109,7 @@ export class Online {
     const own = [...this.games.values()].filter((g) => g.own && !g.missing)
     const amazon = own.some((g) => g.source === 'amazon') && this.accounts.amazon.status === 'on' ? await this.amazon.outdated().catch(() => []) : []
     for (const g of own) {
+      if (g.own!.store === 'mystore') continue // its folders say it themselves
       if (g.own!.store === 'gog' && g.own!.version) { const v = await this.gog.latest(g.own!.id, g.own!.target).catch(() => undefined); g.newer = v && v !== g.own!.version ? v : undefined } else if (g.own!.store === 'ea' && g.own!.version && this.accounts.ea.status === 'on') { const v = await this.ea.latest(g.own!.id).catch(() => undefined); g.newer = v && v !== g.own!.version ? v : undefined } else if (g.own!.store === 'amazon') g.newer = amazon.includes(g.own!.id) ? 'new' : undefined
       else if (g.own!.version && (g.own!.store === 'gamejolt' || ((g.own!.store === 'zoom' || g.own!.store === 'itch') && this.accounts[g.own!.store].status === 'on'))) { const v = await (g.own!.store === 'zoom' ? this.zoom.latest(g.own!.id, g.own!.target) : this[g.own!.store as 'gamejolt' | 'itch'].latest(g.own!.id, g.own!.target, g.own!.choice)).catch(() => undefined); g.newer = v && v !== g.own!.version ? v : undefined }
       if (g.newer && this.h.settings().autoUpdateGames && this.playing?.id !== g.id && (this.signedIn(g.own!.store) || g.own!.store === 'gamejolt')) await this.refreshGame(g.id, 'update')

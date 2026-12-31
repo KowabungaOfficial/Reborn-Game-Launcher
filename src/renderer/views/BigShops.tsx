@@ -4,17 +4,47 @@ import type { StoreId } from '../../shared/types'
 import { api, useUi } from '../lib'
 import { focus, inFront, live, steer, type Press } from '../gamepad'
 import { Icon } from '../parts/bits'
-import { OnPage, useLook, usePage, useShop } from './Shops'
+import { OwnStore } from '../parts/ownstore'
+import { OnPage, openOwn, ownFirst, useLook, usePage, useShop } from './Shops'
 
-/** "list": choosing a store. "page": the controller moves a pointer over the store's page. "words": typing what to look for. */
-export type ShopMode = 'list' | 'page' | 'words'
+/** "own": the person's own store. "list": choosing a store. "page": the controller moves a pointer over the store's page. "words": typing what to look for. */
+export type ShopMode = 'list' | 'page' | 'words' | 'own'
 export interface BigShopsPad { press(p: Press): void }
 
 const ROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm']
 const dead = (v = 0) => (Math.abs(v) < 0.16 ? 0 : Math.sign(v) * ((Math.abs(v) - 0.16) / 0.84) ** 1.7)
 
+interface BigShopsProps { pad: Ref<BigShopsPad>; /** A controller is in use. */ held: boolean; mode: ShopMode; setMode(m: ShopMode): void; close(): void }
+export function BigShops(p: BigShopsProps) {
+  const [own, setOwn] = useState(() => ownFirst())
+  const { mode, setMode } = p
+  useEffect(() => { if (own) { openOwn(); if (mode === 'page') setMode('own') } }, [own, mode])
+  return own ? <BigOwn {...p} leave={(id, go) => { localStorage.setItem('shop', id); setOwn(false); setMode(go ? 'page' : 'list') }} /> : <BigWeb {...p} own={(go) => { setOwn(true); setMode(go ? 'own' : 'list') }} />
+}
+function BigList({ now, pick }: { now: string; pick(id: StoreId | 'mystore'): void }) {
+  const { s } = useUi(), one = (id: StoreId | 'mystore', name: string) => <button key={id} aria-current={id === now ? 'page' : undefined} onClick={() => pick(id)}>{name}</button>
+  return <nav aria-label="Stores">{one('mystore', s.ownStore.places.length ? s.ownStore.name : 'Your own store')}{SHOPS.map((x) => one(x.id, x.name))}</nav>
+}
+
+/** The person's own store with a controller: from cover to cover. */
+function BigOwn({ pad, mode, setMode, close, leave }: BigShopsProps & { leave(id: StoreId, go: boolean): void }) {
+  const root = useRef<HTMLDivElement>(null), page = () => root.current!.querySelector<HTMLElement>('section')!
+  useEffect(() => { focus(mode === 'list' ? root.current?.querySelector<HTMLElement>('nav [aria-current]') : root.current?.querySelector<HTMLElement>('.own-grid [data-act]:not(:disabled), .own-empty .primary, .own-bar button')) }, [mode])
+  useImperativeHandle(pad, () => ({
+    press(p) {
+      if (p === 'lb' || p === 'rb') return leave(SHOPS[p === 'rb' ? 0 : SHOPS.length - 1]!.id, mode !== 'list')
+      if (mode === 'list') { if (p === 'right') return setMode('own'); return steer(root.current!.querySelector('nav')!, p, close) }
+      const at = document.activeElement
+      if (p === 'y') { at?.closest('li')?.querySelector<HTMLElement>('.own-open')?.click(); return }
+      if (p === 'back') return setMode('list')
+      steer(page(), p, () => setMode('list'))
+    },
+  }), [mode])
+  return <div className="big-shops" ref={root}><BigList now="mystore" pick={(id) => { if (id === 'mystore') setMode('own'); else leave(id, true) }} /><section className="big-own"><OwnStore big /></section></div>
+}
+
 /** The stores' pages in fullscreen. The left stick moves a pointer, the right one scrolls. */
-export function BigShops({ pad, held, mode, setMode, close }: { pad: Ref<BigShopsPad>; /** A controller is in use. */ held: boolean; mode: ShopMode; setMode(m: ShopMode): void; close(): void }) {
+function BigWeb({ pad, held, mode, setMode, close, own }: BigShopsProps & { own(go: boolean): void }) {
   const { s, fail } = useUi()
   const [shop, setShop] = useShop(), box = useRef<HTMLDivElement>(null), root = useRef<HTMLDivElement>(null), arrow = useRef<HTMLElement>(null)
   const { state, view, go, retry } = usePage(shop, box), look = useLook(shop, state.url)
@@ -53,7 +83,7 @@ export function BigShops({ pad, held, mode, setMode, close }: { pad: Ref<BigShop
   }, [mode])
 
   const find = () => { setMode('page'); if (words.trim() && shop.search) go(shop.search(words.trim(), state.url)) }
-  const turn = (d: number) => setShop(SHOPS[(SHOPS.findIndex((x) => x.id === shop.id) + d + SHOPS.length) % SHOPS.length]!.id)
+  const turn = (d: number) => { const n = SHOPS.findIndex((x) => x.id === shop.id) + d; if (n < 0 || n >= SHOPS.length) own(mode !== 'list'); else setShop(SHOPS[n]!.id) }
   useImperativeHandle(pad, () => ({
     press(p) {
       if (p === 'lb' || p === 'rb') return turn(p === 'lb' ? -1 : 1)
@@ -74,7 +104,7 @@ export function BigShops({ pad, held, mode, setMode, close }: { pad: Ref<BigShop
   }), [mode, shop, state, words, look])
 
   return <div className="big-shops" ref={root}>
-    <nav aria-label="Stores">{SHOPS.map((x) => <button key={x.id} aria-current={x.id === shop.id ? 'page' : undefined} onClick={() => { setShop(x.id as StoreId); setMode('page') }}>{x.name}</button>)}</nav>
+    <BigList now={shop.id} pick={(id) => { if (id === 'mystore') return own(true); setShop(id); setMode('page') }} />
     <section>
       <header className="big-shop-bar"><h2>{shop.name}</h2><span className="faint grow">{state.title}</span>
         <OnPage shop={shop} look={look} />

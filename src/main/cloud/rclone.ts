@@ -32,7 +32,7 @@ export class Rclone {
     if (!(await exists(this.config))) await writeAtomic(this.config, emptyEncryptedConfig(this.password))
     const user = randomBytes(12).toString('hex'), pass = randomBytes(24).toString('hex')
     this.auth = 'Basic ' + Buffer.from(`${user}:${pass}`).toString('base64')
-    const p = spawn(this.bin, ['rcd', '--rc-addr', '127.0.0.1:0', '--config', this.config, '--cache-dir', path.join(path.dirname(this.config), 'rclone-cache'), '--contimeout', '15s', '--timeout', '60s', '--retries', '2', '--low-level-retries', '4', '--user-agent', 'Reborn-Game-Launcher'], {
+    const p = spawn(this.bin, ['rcd', '--rc-addr', '127.0.0.1:0', '--rc-serve', '--rc-serve-no-modtime', '--config', this.config, '--cache-dir', path.join(path.dirname(this.config), 'rclone-cache'), '--contimeout', '15s', '--timeout', '60s', '--retries', '2', '--low-level-retries', '4', '--user-agent', 'Reborn-Game-Launcher'], {
       env: { ...cleanEnv(), RCLONE_CONFIG_PASS: this.password, RCLONE_RC_USER: user, RCLONE_RC_PASS: pass },
       windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'],
     })
@@ -72,6 +72,13 @@ export class Rclone {
     const body: any = await res.json().catch(() => ({}))
     if (!res.ok) throw new RcloneError(String(body.error ?? `error ${res.status}`))
     return body
+  }
+
+  /** The address of a file on one of the servers, for this PC only and with rclone's own password. */
+  async link(fs: string, file: string): Promise<{ url: string; headers: Record<string, string> }> {
+    this.starting ??= this.start().catch((e) => { this.starting = null; throw e })
+    const base = await this.starting, q = (t: string) => t.split('/').map(encodeURIComponent).join('/')
+    return { url: `${base}/${encodeURIComponent(`[${fs}]`)}/${q(file)}`, headers: { Authorization: this.auth } }
   }
 
   /** Stops rclone, which also abandons a sign-in that is waiting for the browser. */

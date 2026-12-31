@@ -23,7 +23,7 @@ const fail = (e: unknown) => say('Reborn Game Launcher', String((e as Error)?.me
 
 // ---------------------------------------------------------------- starting things through Steam
 
-declare const SteamClient: { Apps: { RunGame(id: string, options: string, n: number, from: number): void; AddShortcut(name: string, exe: string, dir: string, options: string): Promise<number>; SetShortcutName(id: number, name: string): void; SetShortcutExe(id: number, exe: string): void; SetShortcutStartDir(id: number, dir: string): void; SetCustomArtworkForApp(id: number, data: string, kind: 'jpg' | 'png', what: number): Promise<unknown> } }
+declare const SteamClient: { Apps: { RunGame(id: string, options: string, n: number, from: number): void; AddShortcut(name: string, exe: string, dir: string, options: string): Promise<number>; SetShortcutName(id: number, name: string): void; SetShortcutExe(id: number, exe: string): void; SetShortcutStartDir(id: number, dir: string): void; SetCustomArtworkForApp(id: number, data: string, kind: 'jpg' | 'png', what: number): Promise<unknown>; SetAppLaunchOptions(id: number, options: string): void; RegisterForAppDetails(id: number, f: (d?: { strLaunchOptions?: string }) => void): { unregister?(): void } } }
 
 /** Steam's long number for an entry from elsewhere. */
 const longId = (app: number) => String((BigInt(app >>> 0) << 32n) | 0x02000000n)
@@ -56,6 +56,22 @@ async function play(s: LinkState, g: LinkState['games'][number]) {
   start(app)
 }
 async function open(s: LinkState) { if (s.running) front(s.steam ?? now.steam); else start(await entry(s)) }
+
+/** A mod needs other launch options. Steam says what they are now, the launcher what they should be, and what somebody wrote there stays. */
+const tuning = new Set<number>()
+async function tune(app: number) {
+  if (tuning.has(app)) return
+  tuning.add(app)
+  try {
+    const was = await new Promise<string | undefined>((ok) => {
+      const end = (t?: string) => { clearTimeout(late); setTimeout(() => ear?.unregister?.(), 0); ok(t) }, late = setTimeout(end, 5000)
+      const ear = SteamClient.Apps.RegisterForAppDetails(app, (d) => { if (d) end(d.strLaunchOptions ?? '') })
+    })
+    if (was === undefined) return
+    const want = await act<string | null>('options', app, was)
+    if (typeof want === 'string' && want !== was) SteamClient.Apps.SetAppLaunchOptions(app, want)
+  } catch (e) { console.error('Reborn Game Launcher', e) } finally { tuning.delete(app) }
+}
 
 // ---------------------------------------------------------------- words
 
@@ -175,7 +191,7 @@ function Content() {
 const Sign = () => <svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2.4" opacity=".55" /><rect x="13" y="3" width="8" height="8" rx="2.4" /><rect x="3" y="13" width="8" height="8" rx="2.4" opacity=".55" /><rect x="13" y="13" width="8" height="8" rx="2.4" opacity=".55" /></svg>
 
 export default definePlugin(() => {
-  const state = addEventListener<[LinkState]>('state', (s) => { now.state = s; if (!s.running) now.friend = undefined; tell() })
+  const state = addEventListener<[LinkState]>('state', (s) => { now.state = s; if (!s.running) now.friend = undefined; tell(); if (s.running) for (const a of s.options ?? []) void tune(a) })
   const chat = addEventListener<[LinkChat]>('chat', (c) => { if (c.id === now.friend) { now.chat = c; tell() } })
   const note = addEventListener<[LinkNote]>('note', (n) => {
     // Whoever reads this conversation right now sees it there.

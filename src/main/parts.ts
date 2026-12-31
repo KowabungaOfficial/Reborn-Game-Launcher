@@ -16,6 +16,11 @@ const DOWNLOADS: [string, string][] = [
   ['.NET Framework 4.8', 'dotnet48'], ['.NET Desktop Runtime 6', 'dotnetdesktop6'], ['.NET Desktop Runtime 8', 'dotnetdesktop8'],
   ['XNA Framework 4', 'xna40'], ['OpenAL', 'openal'], ['PhysX', 'physx'],
 ]
+/** Only listed when a game asks for them. */
+const RARE: Record<string, string> = {
+  vcrun2003: 'Visual C++ 2003', mfc42: 'Visual C++ 6 (MFC 4.2)', vb6run: 'Visual Basic 6', d3dx10: 'DirectX 10 (d3dx10)', d3dx11_43: 'DirectX 11 (d3dx11)', d3dcompiler_43: 'DirectX shader compiler, older version',
+  directplay: 'DirectPlay', gfw: 'Games for Windows Live', dotnetdesktop7: '.NET Desktop Runtime 7', dotnetdesktop9: '.NET Desktop Runtime 9', dotnetdesktop10: '.NET Desktop Runtime 10',
+}
 
 /** Known prerequisite installers and how to run them without questions. */
 const KNOWN: { re: RegExp; name: (file: string) => string; args: string[] }[] = [
@@ -58,7 +63,7 @@ export async function bundledParts(dir: string): Promise<Part[]> {
   return [...out.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 
-export const downloadParts = (): Part[] => DOWNLOADS.map(([name, verb]) => ({ id: `trick:${verb}`, name, from: 'download', verb }))
+export const downloadParts = (asked: string[] = []): Part[] => [...DOWNLOADS, ...asked.filter((v) => RARE[v]).map((v): [string, string] => [RARE[v]!, v])].map(([name, verb]) => ({ id: `trick:${verb}`, name, from: 'download', verb }))
 
 function runTool(cmd: string, args: string[], env: Record<string, string>, cwd: string, timeout: number): Promise<number> {
   return new Promise((ok, no) => {
@@ -88,6 +93,7 @@ async function settle(build: ProtonBuild, prefix: string) {
 }
 
 export const toWine = (p: string) => (p.startsWith('/') ? 'Z:' + p.replace(/\//g, '\\') : p)
+export const fromWine = (p: string) => (/^z:\\/i.test(p) ? p.slice(2).replace(/\\/g, '/') : p)
 
 /** Creates the prefix with this Proton when it isn't there yet. */
 export async function preparePrefix(protons: Protons, build: ProtonBuild, prefix: string) {

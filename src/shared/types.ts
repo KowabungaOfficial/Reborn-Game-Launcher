@@ -8,7 +8,8 @@ export type StoreId =
   | 'steam' | 'epic' | 'gog' | 'gog-offline' | 'ea' | 'origin' | 'ubisoft' | 'battlenet' | 'xbox'
   | 'rockstar' | 'amazon' | 'zoom' | 'gamejolt' | 'itch' | 'riot' | 'humble'
 
-export type GameSource = StoreId | 'folder' | 'manual' | 'emulator'
+/** "mystore": the person's own store, made of folders with installers. */
+export type GameSource = StoreId | 'folder' | 'manual' | 'emulator' | 'mystore'
 
 export type LaunchSpec =
   /** Hand a link such as steam://rungameid/1 to the store app. */
@@ -68,7 +69,7 @@ export type AccountId = 'steam' | 'epic' | 'gog' | 'amazon' | 'ea' | 'ubisoft' |
 
 /** Installed by the launcher itself, without the store's app. */
 export interface OwnInstall {
-  store: AccountId
+  store: AccountId | 'mystore'
   id: string
   dir: string
   target: 'windows' | 'linux'
@@ -83,6 +84,10 @@ export interface OwnInstall {
   /** `own`: belongs to this game and version alone, so it isn't skipped because another game had the same file. */
   setup?: { name: string; exe: string; args: string[]; own?: string }[]
   size?: number
+  /** The game's entries in the start menu, the one that starts it first. Old games have others for their settings or an editor. */
+  starts?: { name: string; exe: string; args?: string; cwd?: string }[]
+  /** Its setup, or the person, chose this folder. The launcher never deletes it as a whole. */
+  elsewhere?: boolean
 }
 
 export interface Game extends FoundGame {
@@ -107,6 +112,8 @@ export interface Game extends FoundGame {
   /** The store no longer reports it as installed. */
   missing?: boolean
   customTitle?: string
+  /** Linux: which fixes of umu's list are for this game, when its source doesn't say it. */
+  umu?: { store: string; code: string }
   /** Steam-style launch options, for games started directly. */
   launchOptions?: string
   /** The person chose the program themselves; scans leave it alone. */
@@ -116,7 +123,9 @@ export interface Game extends FoundGame {
   proton?: string
   /** Prerequisites to have in the prefix (Linux). Unset means: the ones that came with the game. */
   parts?: string[]
-  /** Which Proton build each prerequisite was last installed with. */
+  /** What the game's own files ask Windows for, and what they looked like then. */
+  needed?: { stamp: string; parts: Record<string, (32 | 64)[]> }
+  /** Which Proton build each prerequisite was last installed with. A "!" in front: it didn't work, and is tried once more. */
   partsDone?: Record<string, string>
   /** Extra save folders or files the person added. */
   savePaths?: string[]
@@ -175,6 +184,9 @@ export interface GameView {
   trophies?: { unlocked: number; total: number }
   needsExe: boolean
   directExe?: string
+  /** What the game's setup put into the start menu, and which of it Play starts. */
+  starts?: string[]
+  start?: number
   launchOptions: string
   winePrefix?: string
   /** How a Windows game gets to run on Linux: with a Proton chosen here, or one chosen in Steam. */
@@ -191,6 +203,8 @@ export interface GameView {
   cover?: string
   hero?: string
   save: SaveSummary
+  /** It has an installer in the person's own store. `more`: patches and add-ons. `far`: on a network drive. `away`: that isn't connected. */
+  shelf?: { size: number; at: number; more: number; far: boolean; away: boolean }
 }
 
 export type SnapshotReason = 'after-play' | 'manual' | 'changed' | 'before-restore' | 'kept'
@@ -290,6 +304,8 @@ export interface Settings {
   /** Store apps the person has already been asked about. */
   askedStores: StoreId[]
   gameFolders: string[]
+  /** The person's own store. Passwords for servers aren't in here. */
+  ownStore?: { name?: string; places: { id: string; path: string; user?: string }[] }
   uploadAfterPlay: boolean
   fetchBeforePlay: boolean
   keep: number
@@ -300,8 +316,10 @@ export interface Settings {
   cloudFolder: string
   /** A build's id, or "latest:<family>" for the newest release of a family. */
   proton: string
-  /** Ask about new versions of Reborn Game Launcher. */
+  /** Look for new versions of Reborn Game Launcher. */
   updateNotices: boolean
+  /** Install them without asking. Unset: ask, the way the Reborn mods do. */
+  updateAuto?: boolean
   /** Start in the big view for a TV or handheld. */
   startFullscreen: boolean
   /** A Play button under each cover. Clicking the cover plays either way. */
@@ -414,7 +432,7 @@ export interface TrophyList { from: AccountId; at: number; items: TrophyView[]; 
 export interface DownloadView {
   gameId: string
   title: string
-  from: AccountId
+  from: AccountId | 'mystore'
   kind: 'install' | 'update' | 'repair'
   status: 'waiting' | 'running' | 'paused' | 'failed' | 'done'
   dir: string
@@ -459,6 +477,21 @@ export interface InstallPlan {
   helper?: { name: string; missing: boolean; must?: boolean }
   /** The store's own app can take over when the launcher can't do it. */
   elsewhere?: string
+  /** The sizes are a guess: only the setup knows them. */
+  rough?: boolean
+  /** Patches and add-ons that can come along. */
+  addons?: { id: string; title: string; patch: boolean; size: number }[]
+  /** The archive has a password. */
+  locked?: boolean
+  /** There is a setup, which could also be clicked through. */
+  setup?: boolean
+}
+/** The person's own store. */
+export interface OwnStoreView {
+  name: string
+  looking: boolean
+  /** `net`: a server that the launcher signs in to itself. "locked": it wants another password. */
+  places: { id: string; path: string; net: boolean; user?: string; games: number; state: 'ok' | 'looking' | 'away' | 'locked' | 'failed'; note?: string }[]
 }
 export interface ProfileView {
   minutes: number
@@ -493,13 +526,17 @@ export interface ModView {
   manual: boolean
   removal?: string
   muted: boolean
-  overrides?: string
+  /** Linux: what the launcher tells Proton for this mod. */
+  sets?: string[]
+  /** Linux, a game that Steam starts: the launch options that belong there, and whether they are. */
+  steam?: { line: string; done: boolean }
 }
 
 export interface UpdateView {
   current: string
   version?: string
-  notes?: string
+  /** What is new in every version since the one that is installed, the newest first. */
+  changes?: { version: string; notes: string; at?: number }[]
   size?: number
   page?: string
   status: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'unpacking' | 'restarting' | 'failed'
@@ -535,6 +572,8 @@ export interface PartView {
   on: boolean
   /** Installed with the Proton version that the game uses now. */
   ready: boolean
+  /** The game's files ask for it. */
+  needed?: boolean
 }
 
 export type InstallStatus = 'reading' | 'password' | 'ready' | 'waiting' | 'unpacking' | 'running' | 'pick' | 'done' | 'failed'
@@ -597,6 +636,8 @@ export interface AppState {
   /** The mod to ask about right now, as "<game id> <mod id>". */
   modAsk?: string
   update: UpdateView
+  /** An update came by itself: what is new since the version before. */
+  news?: { from: string; changes: { version: string; notes: string; at?: number }[] }
   batteries: BatteryView[]
   /** `version`: SDL reads the controllers. Without it, the window does that itself. */
   pads: { version?: string; failed?: boolean; list: PadInfo[] }
@@ -615,6 +656,7 @@ export interface AppState {
   /** SteamGridDB has a key. */
   griddb: boolean
   invites: InviteNotice[]
+  ownStore: OwnStoreView
   downloads: DownloadView[]
   fetches: FetchView[]
   /** Counts up whenever a store's own app comes, goes or gets further. */
@@ -681,6 +723,8 @@ export interface Api {
   listExes(gameId: string): Promise<FolderCandidate['exes']>
   updateGame(id: string, patch: Partial<Pick<Game, 'customTitle' | 'favorite' | 'hidden' | 'launchOptions' | 'winePrefix' | 'proton' | 'saveAuto' | 'savePull'>>): Promise<void>
   setExe(id: string, exe: string): Promise<void>
+  /** Play starts another entry of the game's start menu. */
+  setStart(id: string, n: number): Promise<void>
   /** From a file on this PC. */
   setCover(id: string, kind?: 'cover' | 'hero'): Promise<void>
   removeGame(id: string): Promise<void>
@@ -720,10 +764,14 @@ export interface Api {
   modAnswer(gameId: string, mod: string, answer: 'yes' | 'no' | 'never'): Promise<void>
   modInstall(gameId: string, mod: string): Promise<void>
   modRemove(gameId: string): Promise<void>
+  /** Linux: writes what the mod needs into Steam's launch options. Steam restarts once for it. */
+  modSteam(gameId: string): Promise<void>
   modAskAgain(mod: string): Promise<void>
   updateCheck(): Promise<void>
   updateAnswer(answer: 'yes' | 'no' | 'never'): Promise<void>
   updateCancel(): Promise<void>
+  /** The person has read what is new after an update. */
+  newsRead(): Promise<void>
   copyText(text: string): Promise<void>
   /** A dialog is open: dim the window's own buttons with the page. */
   shade(on: boolean): Promise<void>
@@ -741,7 +789,19 @@ export interface Api {
   signOut(id: AccountId): Promise<void>
   refreshAccounts(): Promise<void>
   installPlan(id: string, choice?: { dir?: string; target?: 'windows' | 'linux'; choice?: string }): Promise<InstallPlan>
-  install(id: string, choice: { dir: string; target: 'windows' | 'linux'; helper?: boolean; choice?: string }): Promise<void>
+  install(id: string, choice: { dir: string; target: 'windows' | 'linux'; helper?: boolean; choice?: string; /** Own store: add-ons to leave out, and whether the setup shows its windows. */ more?: { skip?: string[]; show?: boolean } }): Promise<void>
+  /** The person's own store: adds a folder, chosen by the person. False: nothing was chosen. */
+  storeFolder(): Promise<boolean>
+  /** Signs in to a server and lists its folders. */
+  storeBrowse(address: string, user: string, password: string): Promise<{ address: string; folders: string[] }>
+  storeNet(address: string, user: string, password: string): Promise<void>
+  storeForget(id: string): Promise<void>
+  storeName(name: string): Promise<void>
+  storeLook(now: boolean): Promise<void>
+  /** The password of an archive. It isn't kept. */
+  storePassword(id: string, password: string): Promise<void>
+  /** The game is on this PC already: the person shows where. False: nothing was chosen. */
+  storeHere(id: string): Promise<boolean>
   /** Installs the store's app that this game needs to start. */
   getHelper(id: string): Promise<void>
   /** Shows the game in its store's own app. */

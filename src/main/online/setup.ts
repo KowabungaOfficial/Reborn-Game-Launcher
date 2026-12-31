@@ -11,8 +11,8 @@ const q = (s: string) => `'${s.replace(/'/g, "''")}'`
 export function setupScript(steps: { exe: string; args: string[]; key: string }[], out: string): string {
   return ['$ErrorActionPreference = "Continue"', ...steps.map((s) => {
     const msi = /\.msi$/i.test(s.exe), exe = msi ? 'msiexec.exe' : s.exe, args = msi ? ['/i', s.exe, ...(s.args.length ? s.args : ['/quiet', '/norestart'])] : s.args
-    // Start-Process joins the arguments itself and doesn't quote them.
-    const line = args.map((a) => (/\s/.test(a) && !a.startsWith('"') ? `"${a}"` : a)).join(' ')
+    // Start-Process joins the arguments itself and doesn't quote them. NSIS wants its folder without quotes, and MSI only around the value.
+    const line = args.map((a) => (/^(\/D|_\?)=/.test(a) ? a : /^[A-Z]+=.*\s/.test(a) ? `${a.slice(0, a.indexOf('=') + 1)}"${a.slice(a.indexOf('=') + 1)}"` : /\s/.test(a) && !a.startsWith('"') ? `"${a}"` : a)).join(' ')
     return `try { $p = Start-Process -FilePath ${q(exe)} ${/[\\/]/.test(s.exe) ? `-WorkingDirectory ${q(path.win32.dirname(s.exe))} ` : '-WindowStyle Hidden '}${line ? `-ArgumentList ${q(line)} ` : ''}-Wait -PassThru; if (@(0,1638,1641,3010) -contains $p.ExitCode) { Add-Content -LiteralPath ${q(out)} -Value ${q(s.key)} } } catch { }`
   })].join('\r\n')
 }

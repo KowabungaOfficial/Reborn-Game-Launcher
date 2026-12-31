@@ -5,6 +5,7 @@ import { providerById } from '../../shared/providers'
 import type { Settings } from '../../shared/types'
 import { ago, api, bytes, useUi } from '../lib'
 import { Dialog, Select, Switch } from '../parts/bits'
+import { OwnPlaces } from '../parts/ownstore'
 import { AccountSettings } from '../parts/accounts'
 import { ProfileForm } from '../parts/people'
 import { DeckSettings } from '../parts/steamdeck'
@@ -92,7 +93,11 @@ export function SettingsPage({ section }: { section?: string }) {
         <section id="games" className="panel">
           <h2>Stores and folders</h2>
           <div className="row"><div><b>Stores</b><p className="help">{used.length ? s.stores.filter((x) => x.enabled).map((x) => `${x.name} (${x.count})`).join(', ') : 'None chosen'}</p></div><div className="actions"><button className="secondary" onClick={() => setStores(true)}>Choose</button><button className="secondary" disabled={s.scanning} onClick={() => void api.rescan()}>{s.scanning ? 'Looking…' : 'Look for new games'}</button></div></div>
+          <h3>Your own store</h3>
+          <p className="help">Folders with installers, archives or disc images, also on a network drive. The launcher shows the games in them like a store does, on the page Stores.</p>
+          <OwnPlaces />
           <h3>Game folders</h3>
+          <p className="help">Games that are ready to play in a folder.</p>
           {!!st.gameFolders.length && <ul className="lines">{st.gameFolders.map((f) => <li key={f}><div className="path">{f}</div><button className="secondary" onClick={() => addGames('folder', f)}>Scan again</button><button className="ghost" onClick={() => void api.forgetFolder(f)}>Forget</button></li>)}</ul>}
           <div className="actions"><button className="secondary" onClick={() => addGames('folder')}>Add a folder</button><button className="secondary" onClick={() => addGames('installers')}>Run installers</button></div>
         </section>
@@ -149,7 +154,7 @@ export function SettingsPage({ section }: { section?: string }) {
           {!s.device.gaming && <Switch label="Minimize when a game starts" on={st.minimizeOnPlay} onChange={(v) => set({ minimizeOnPlay: v })} />}
           {!s.device.gaming && <Switch label="Keep running in the tray when closed" on={st.closeToTray} onChange={(v) => set({ closeToTray: v })} />}
           {!s.portable && !s.device.gaming && !s.device.handheld && <Switch label="Open when I sign in to this PC" on={st.openAtLogin} onChange={(v) => set({ openAtLogin: v })} />}
-          <Switch label="Tell me about new versions" on={st.updateNotices} onChange={(v) => set({ updateNotices: v })} />
+          <div className="field"><span>When there is a new version</span><Select wide label="When there is a new version" value={!st.updateNotices ? 'no' : st.updateAuto ? 'auto' : 'ask'} options={[{ value: 'ask', label: 'Ask me, and show what is new' }, { value: 'auto', label: 'Install it, and tell me what is new' }, { value: 'no', label: 'Don’t look for one' }]} onChange={(v) => set({ updateNotices: v !== 'no', updateAuto: v === 'auto' })} /></div>
           <div className="row"><div><b>Version {s.version}</b><p className={s.update.status === 'failed' ? 'bad' : 'help'}>{{ idle: '', checking: 'Looking on GitHub…', current: 'This is the newest version.', available: `${s.update.current} --> ${s.update.version}`, downloading: 'Downloading…', unpacking: 'Getting the new version ready…', restarting: 'Restarting…', failed: s.update.error }[s.update.status]}</p></div><button className="secondary" disabled={s.update.status === 'checking'} onClick={() => void api.updateCheck().catch(fail)}>Check for updates</button></div>
           {s.portable && <div className="row"><div><b>Portable version</b><p className="help">Everything is in the launcher’s own folder. Close it and copy the folder to take it along; each PC signs in to your cloud once.</p></div><button className="secondary" onClick={() => void api.openPath(s.portable!).catch(fail)}>Open its data</button></div>}
           <p className="quiet-note">Save locations come from <button className="link" onClick={() => void api.openLink('https://www.pcgamingwiki.com')}>PCGamingWiki</button> through the <button className="link" onClick={() => void api.openLink('https://github.com/mtkennerly/ludusavi-manifest')}>Ludusavi manifest</button>. Uploads use <button className="link" onClick={() => void api.openLink('https://rclone.org')}>rclone</button>, archives open with <button className="link" onClick={() => void api.openLink('https://www.7-zip.org')}>7-Zip</button>. Box art of console games comes from <button className="link" onClick={() => void api.openLink('https://github.com/libretro-thumbnails')}>libretro-thumbnails</button>. Games are downloaded with <button className="link" onClick={() => void api.openLink('https://github.com/legendary-gl/legendary')}>legendary</button> (Epic), <button className="link" onClick={() => void api.openLink('https://github.com/Heroic-Games-Launcher/heroic-gogdl')}>gogdl</button> (GOG) and <button className="link" onClick={() => void api.openLink('https://github.com/imLinguin/nile')}>nile</button> (Amazon). Achievements of emulator games come from <button className="link" onClick={() => void api.openLink('https://retroachievements.org')}>RetroAchievements</button>. Covers by players come from <button className="link" onClick={() => void api.openLink('https://www.steamgriddb.com')}>SteamGridDB</button>{s.platform === 'linux' && <>, ratings of games with Proton from <button className="link" onClick={() => void api.openLink('https://www.protondb.com')}>ProtonDB</button></>}.</p>

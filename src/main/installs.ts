@@ -23,6 +23,8 @@ export interface InstallHost {
   game(id: string): Game | undefined
   /** Adds the finished game to the library and returns its id. */
   add(g: { title: string; dir: string; exe: string; prefix?: string; proton?: string }): Promise<string>
+  /** Linux: installs what the game needs and its setup didn't bring. */
+  ready?(id: string, note: (s: string) => void): Promise<void>
   /** The Proton choice that new games start with. */
   defaultProton(): string
   changed(): void
@@ -241,6 +243,10 @@ export class Installs {
     i.status = 'done'
     i.message = undefined
     this.h.changed()
+    // Another setup may run meanwhile, but in an environment of its own.
+    if (this.h.ready) await this.h.ready(i.gameId, (note) => { i.message = `${note}…`; this.h.changed() }).catch(() => {})
+    i.message = undefined
+    this.h.changed()
   }
 
   /** Closes the list. Setups that are still waiting are dropped. */
@@ -298,7 +304,7 @@ export async function linuxDrives(env: Env): Promise<{ letter: string; path: str
   return [games, ...new Set(mounts)].slice(0, letters.length).map((p, n) => ({ letter: letters[n]!, path: p }))
 }
 
-async function mapDrives(root: string, drives: { letter: string; path: string }[]) {
+export async function mapDrives(root: string, drives: { letter: string; path: string }[]) {
   const dos = path.join(root, 'dosdevices')
   await fs.mkdir(dos, { recursive: true })
   for (const d of drives) {

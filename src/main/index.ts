@@ -20,8 +20,12 @@ import { findRomFolders } from './emu/folders'
 import { deviceOf, hasGamingMode, KEYBOARD, otherDrives, ProtonDb, Ratings } from './deck'
 import { cleanEnv, realEnv, run } from './env'
 import { findExes, scanGameFolder } from './exes'
-import { isDir, isFile, list, pathKey, readJson, readText, writeAtomic } from './fsx'
-import { Installs } from './installs'
+import { isDir, isFile, list, pathKey, readJson, readText, samePath, writeAtomic } from './fsx'
+import { zoom as zoomStore } from './stores/windows'
+import { gameNeeds, isThere, verbOf, type Needed } from './needs'
+import { addOptions, changeOptions, dropOptions, hasOptions, localConfig, overrides, readOptions } from './modlinux'
+import { UmuIds, umuKey, type UmuKey } from './umu'
+import { Installs, linuxDrives, mapDrives } from './installs'
 import { padModel } from '../shared/pads'
 import { Batteries } from './batteries'
 import { Library } from './library'
@@ -29,11 +33,11 @@ import { Mods } from './mods'
 import { Online } from './online'
 import { askSignIn, forgetSignIn, keepSignIn, plainAgent } from './online/window'
 import { kind as pictureKind, WebPictures } from './pictures'
-import { bundledParts, downloadParts, makeSkeleton, PartInstaller, preparePrefix, runInPrefix, toWine, type Part } from './parts'
-import { follow, linuxProcesses, needsProton, start, type Session } from './play'
+import { bundledParts, downloadParts, fromWine, makeSkeleton, PartInstaller, preparePrefix, runInPrefix, toWine, type Part } from './parts'
+import { follow, linuxProcesses, needsProton, parseLaunchOptions, start, type Session } from './play'
 import { prefixEnv } from './prefix'
 import { FAMILIES, prefixRoot, Protons, setSteamTool, steamTool } from './proton'
-import { Releases } from './releases'
+import { compareVersions, Releases } from './releases'
 import { Launchers } from './launchers'
 import { listFolder } from './chooser'
 import { Stage } from './stage'
@@ -90,7 +94,7 @@ const DEFAULTS: Settings = {
   nameAsked: false, installDir: '', askInstall: true, autoUpdateGames: true, sharePlaying: true, chat: true, gamePass: false, riotLocal: false,
 }
 
-interface Stored { look?: number; settings: Settings; setupDone: boolean; device: { id: string; name: string }; cloud: CloudConfig | null; lastSync?: number; /** Portable: the cloud that was used last, on whichever PC. */ cloudName?: string; window?: { x: number; y: number; width: number; height: number; max?: boolean } }
+interface Stored { look?: number; settings: Settings; setupDone: boolean; device: { id: string; name: string }; cloud: CloudConfig | null; lastSync?: number; /** Portable: the cloud that was used last, on whichever PC. */ cloudName?: string; window?: { x: number; y: number; width: number; height: number; max?: boolean }; /** What an update without a question brought. */ news?: AppState['news'] }
 
 const LINUX = process.platform === 'linux'
 const exe = (n: string) => (process.platform === 'win32' ? `${n}.exe` : n)
@@ -116,6 +120,7 @@ let covers: Covers
 let emus: Emulators
 let boxArt: BoxArt
 let protons: Protons | null = null
+let umuIds: UmuIds
 let partInstaller: PartInstaller | null = null
 let installs: Installs
 let mods: Mods
@@ -220,14 +225,14 @@ function gameView(g: Game): GameView {
   const emu = g.emu && emus.plan(g as Game & { emu: EmuGame })
   const art = (k: 'cover' | 'hero') => (g[k] ? `art://${k}/${encodeURIComponent(g.id)}?v=${g[k]}` : undefined)
   const steamWindows = LINUX && g.source === 'steam' && (!!g.prefix || steamTools.has(g.id))
-  const time = online.minutes(g), away = !!g.missing && !!g.owned && !!stored.settings.stores?.includes(g.source as StoreId), web = online.trophies.counts[g.id]
+  const time = online.minutes(g), away = !!g.missing && !!g.owned && (g.source === 'mystore' || !!stored.settings.stores?.includes(g.source as StoreId)), web = online.trophies.counts[g.id]
   return {
     id: g.id, title: g.customTitle || g.title, source: g.source, installDir: g.installDir, minutes: Math.round(Math.max(g.playedMinutes ?? 0, g.trackedMinutes, time.minutes)),
     lastPlayed: Math.max(g.lastPlayed ?? 0, g.trackedLast ?? 0, time.last ?? 0) || undefined, addedAt: g.addedAt, favorite: !!g.favorite, hidden: !!g.hidden, missing: !!g.missing && !away,
     away, canInstall: away && !g.needs, needs: g.needs, opensIn: away ? ({ ea: 'the EA app', ubisoft: 'Ubisoft Connect', battlenet: 'Battle.net', xbox: 'the Xbox app', rockstar: 'the Rockstar Games Launcher' } as Record<string, string>)[g.source] : undefined, own: !!g.own && !g.missing, outdated: !!g.newer && !g.missing, uninstalls: !g.missing && (!!g.own || g.source === 'steam' || (g.source === 'rockstar' && !!g.ids?.length) || (!LINUX && ['xbox', 'battlenet', 'riot'].includes(g.source))), trophies: web && { unlocked: web.unlocked, total: web.total },
-    needsExe: !g.launch && !g.emu && !g.missing, system: g.emu?.system, rom: g.emu?.rom, player: g.emu?.player, noSaves: emu?.none, sharedSave: g.savePaths?.length ? undefined : emu?.shared, directExe: g.launch?.kind === 'exe' && !/galaxyclient|battle\.net\.exe/i.test(g.launch.exe) ? g.launch.exe : undefined, launchOptions: g.launchOptions ?? '', winePrefix: g.winePrefix,
+    needsExe: !g.launch && !g.emu && !g.missing, system: g.emu?.system, rom: g.emu?.rom, player: g.emu?.player, noSaves: emu?.none, sharedSave: g.savePaths?.length ? undefined : emu?.shared, directExe: g.launch?.kind === 'exe' && !/galaxyclient|battle\.net\.exe/i.test(g.launch.exe) ? g.launch.exe : undefined, starts: g.own?.starts?.map((x) => x.name), start: g.own?.starts && Math.max(-1, g.own.starts.findIndex((x) => g.launch?.kind === 'exe' && g.launch.exe === x.exe && (g.launch.args ?? '') === (x.args ?? ''))), launchOptions: g.launchOptions ?? '', winePrefix: g.winePrefix,
     runner: needsProton(g, env) ? 'proton' : steamWindows ? 'steam' : undefined, proton: g.proton, steamTool: steamTools.get(g.id),
-    saveAuto: wantsAuto(g), savePull: wantsPull(g), steamCloud: steamCloud(g), deck: (LINUX || device.handheld) && !g.emu ? ratings.of(g.steamAppId ?? db.find(engineGame(g))?.steam) : undefined, inSteam: inSteam.games.has(g.id) || undefined, cover: g.emu || away ? `art://cover/${encodeURIComponent(g.id)}?v=${g.cover ?? 0}` : art('cover'), hero: art('hero'), save: engine.summary(engineGame(g)),
+    saveAuto: wantsAuto(g), savePull: wantsPull(g), steamCloud: steamCloud(g), deck: (LINUX || device.handheld) && !g.emu ? ratings.of(g.steamAppId ?? db.find(engineGame(g))?.steam) : undefined, inSteam: inSteam.games.has(g.id) || undefined, cover: g.emu || away ? `art://cover/${encodeURIComponent(g.id)}?v=${g.cover ?? 0}` : art('cover'), hero: art('hero'), save: engine.summary(engineGame(g)), shelf: online.shelf(g),
   }
 }
 
@@ -241,13 +246,13 @@ function modAsk(views: ReturnType<Mods['views']>): string | undefined {
 function state(): AppState {
   const modViews = mods.views(stored.settings.modsMuted)
   return {
-    mods: modViews, modAsk: modAsk(modViews), update: updater.view,
+    mods: modViews, modAsk: modAsk(modViews), update: updater.view, news: stored.news && compareVersions(app.getVersion(), stored.news.from) > 0 ? stored.news : undefined,
     platform: process.platform, version: app.getVersion(), portable: portable ? dataDir : undefined, cloudBefore: portable && !stored.cloud ? stored.cloudName : undefined, deviceName: stored.device.name, setupDone: stored.setupDone, settings: stored.settings,
     stores: library.stores.map((s) => ({ ...s, enabled: !!stored.settings.stores?.includes(s.id), count: stored.settings.stores?.includes(s.id) ? [...library.games.values()].filter((g) => g.source === s.id && !g.missing).length : s.count })), newStores,
     games: [...library.games.values()].map(gameView), cloud: { ...cloud, folder: stored.settings.cloudFolder, lastSync: stored.lastSync }, scanning, run: runView, bulk, saveData, emu: emus.view(),
     proton: protons ? { builds: protons.builds, families: FAMILIES.map(({ id, name, by, about }) => ({ id, name, by, about })), downloads: { ...downloads } } : undefined,
     install: installs.view(), batteries: stored.settings.batteries ? batteries.list : [], pads: { version: pads?.version, failed: pads?.failed || process.env.RGL_PADS === 'window' || undefined, list: pads?.list ?? [] }, fullscreen: device.gaming ? bigView : win?.isFullScreen() ?? false, stage: stage.view(), chooser: choosing?.view ?? null,
-    me: online.me(), gamesDir: gamesDir(), griddb: gridDb.on, accounts: online.views(), friends: online.friends, chats: online.chats.heads(), invites: online.chats.notices, device: { ...device, steam: shortcuts ? inSteam.launcher : undefined }, downloads: online.downloads.view(), fetches: shops?.views() ?? [], launchersRev,
+    me: online.me(), gamesDir: gamesDir(), griddb: gridDb.on, accounts: online.views(), friends: online.friends, chats: online.chats.heads(), invites: online.chats.notices, device: { ...device, steam: shortcuts ? inSteam.launcher : undefined }, ownStore: online.depot.view(), downloads: online.downloads.view(), fetches: shops?.views() ?? [], launchersRev,
   }
 }
 
@@ -279,6 +284,7 @@ async function rescan() {
   void fetchCovers()
   void mods.match([...library.games.values()].filter((g) => !g.emu)).catch(() => {})
   void online.lookAtRoms().catch(() => {})
+  void online.depot.look().catch(() => {})
 }
 
 /** Prefixes appear after a game's first start, and Steam's choices change behind our back. */
@@ -310,11 +316,14 @@ function fetchCovers() {
 }
 
 async function updateSaveData() {
+  const knew = db.ready
   try {
     saveData = { ready: db.ready, message: db.ready ? undefined : 'Getting the list of save locations…' }
     push()
     if (await db.update()) void fetchCovers()
     saveData = { ready: db.ready }
+    // Now the games in the person's own store can be told apart by their names.
+    if (!knew && db.ready && online.depot.on) void online.depot.look(true).catch(() => {})
   } catch (e) { saveData = { ready: db.ready, message: db.ready ? undefined : `Save locations aren’t known yet. ${errorText(e)}` } }
   push()
 }
@@ -390,30 +399,93 @@ async function backupAfter(g: Game) {
 }
 
 /** What a game should have in its prefix: what the person chose, or whatever came with the game. */
-async function wantedParts(g: Game): Promise<{ part: Part; on: boolean }[]> {
+async function wantedParts(g: Game): Promise<{ part: Part; on: boolean; needed: boolean }[]> {
   const own = await bundledParts(g.installDir)
   // What the store lists for a game that the launcher downloaded, unless it is one of the files above.
   for (const s of g.own?.target === 'windows' ? g.own.setup ?? [] : []) if (!own.some((p) => p.file === s.exe || p.name === s.name)) own.push({ id: `own:${s.name}${s.own ? `/${s.own}` : ''}`, name: s.name, from: 'game', file: s.exe, args: /scriptinterpreter/i.test(s.exe) ? s.args.map((a) => a.replace(/^(\/(?:DIR|supportDir)=)(\/.*)$/, (_, k, p) => k + toWine(p))) : s.args })
-  const all = [...own, ...downloadParts()]
-  return all.map((part) => ({ part, on: g.parts ? g.parts.includes(part.id) : part.from === 'game' }))
+  const asked = await neededBy(g), all = [...own, ...downloadParts(Object.keys(asked))]
+  return all.map((part) => { const needed = !!part.verb && !!asked[part.verb]; return { part, needed, on: g.parts ? g.parts.includes(part.id) : part.from === 'game' || needed } })
+}
+/** What a game's files ask Windows for. They are only read again when the game changed. */
+async function neededBy(g: Game): Promise<Needed> {
+  const exe = g.launch?.kind === 'exe' && !g.emu ? g.launch.exe : undefined, s = await fs.stat(exe ?? g.installDir).catch(() => null)
+  if (!s || !g.installDir) return {}
+  const stamp = `${g.installDir}/${g.own?.version ?? ''}/${s.size}/${Math.round(s.mtimeMs)}`
+  if (g.needed?.stamp !== stamp) { g.needed = { stamp, parts: await gameNeeds(g.installDir, exe) }; void library.save() }
+  return { ...g.needed.parts, ...Object.fromEntries(mods.linux(g.id).parts.map((v) => [v, g.needed!.parts[v] ?? [32, 64] as (32 | 64)[]])) }
 }
 
 /** Prerequisites live in the prefix and a different Proton can undo them, so they are put back after a switch. */
 async function ensureParts(g: Game, build: ProtonBuild, note: (s: string) => void, force = false) {
   const todo = (await wantedParts(g)).filter((x) => x.on && (force || g.partsDone?.[x.part.id] !== build.id)).map((x) => x.part)
-  const failed: string[] = []
+  const failed: string[] = [], root = await prefixRoot(ownPrefix(g))
   for (const [i, p] of todo.entries()) {
+    // The game's own setup, or somebody else, put it there already: nothing to do.
+    const as = p.verb ? { verb: p.verb, bits: g.needed?.parts[p.verb] ?? [32 as const] } : verbOf(p.name)
+    if (!force && root && as && (await isThere(as.verb, root, as.bits))) { g.partsDone = { ...g.partsDone, [p.id]: build.id }; continue }
     note(`Installing ${p.name}${todo.length > 1 ? ` (${i + 1} of ${todo.length})` : ''}`)
-    try { await partInstaller!.install(p, build, ownPrefix(g), g.steamAppId) } catch (e) { failed.push(errorText(e)) }
-    // Noted even after a failure, so one broken installer doesn't delay every start. It can be repeated by hand.
-    g.partsDone = { ...g.partsDone, [p.id]: build.id }
+    let again = false
+    try {
+      await partInstaller!.install(p, build, ownPrefix(g), g.steamAppId)
+      const at = root ?? (await prefixRoot(ownPrefix(g)))
+      if (p.verb && at && (await isThere(p.verb, at, [32])) === false && (await isThere(p.verb, at, [64])) === false) throw new Error(`${p.name} did not install. Winetricks needs “cabextract” and an internet connection.`)
+    } catch (e) { failed.push(errorText(e)); again = p.from === 'download' && g.partsDone?.[p.id] !== `!${build.id}` }
+    // Without internet it is worth another try at the next start. After that it is noted all the same, so one broken installer doesn't delay every start. It can be repeated by hand.
+    g.partsDone = { ...g.partsDone, [p.id]: again ? `!${build.id}` : build.id }
   }
   if (todo.length) await library.save()
   return failed
 }
 
+/** For the plugin in Decky: games whose launch options have to change while Steam runs. */
+const inSteamSoon = new Map<string, { gameId: string; on: boolean }>()
+/** Steam starts its games itself, so what a mod needs has to stand in Steam's own launch options. */
+async function modInSteam(gameId: string, on: boolean): Promise<void> {
+  const g = game(gameId), n = g.source === 'steam' ? mods.needs(gameId) : undefined
+  if (!LINUX || !n || (!Object.keys(n.needs.env).length && !n.needs.start)) return
+  const file = await localConfig(env), how = (now: string) => (on ? addOptions(now, n.needs) : dropOptions(now, n.needs)), title = g.customTitle || g.title
+  if (!file) throw new Error('Steam isn’t set up on this PC yet.')
+  const now = readOptions((await readText(file)) ?? '', n.app)
+  if (on ? !hasOptions(now, n.needs) : how(now) !== now.trim()) {
+    if (link?.heard && (await steamRuns(linuxProcesses, env))) {
+      // Steam takes it from the plugin right away, without a restart.
+      inSteamSoon.set(n.app, { gameId, on })
+      link.changed()
+      for (let i = 0; i < 20 && inSteamSoon.has(n.app); i++) await new Promise((r) => setTimeout(r, 500))
+      if (!inSteamSoon.delete(n.app)) { toast('good', on ? `Steam starts ${title} with the mod now.` : `Steam starts ${title} without the mod again.`); return }
+    }
+    if (device.gaming) throw new Error(`Steam can’t change ${title}’s launch options from here in Gaming Mode. Open the launcher once in Desktop Mode, or install its plugin for Decky.`)
+    const was = await online.client.close()
+    try { await changeOptions(file, n.app, how) } finally { if (was) await online.client.open().catch(() => {}) }
+    toast('good', on ? `Steam starts ${title} with the mod now.` : `Steam starts ${title} without the mod again.`)
+  }
+  await mods.lookAtSteam()
+}
+
+/** Right after a game was installed: what it needs and doesn't have yet. */
+async function readyParts(id: string, note: (s: string) => void) {
+  const g = game(id)
+  if (!LINUX || !needsProton(g, env) || g.inPrefix || g.emu || !(await wantedParts(g)).some((x) => x.on && !g.partsDone?.[x.part.id])) return
+  note('Getting Proton ready')
+  const build = await protons!.pick(g.proton ?? stored.settings.proton)
+  await preparePrefix(protons!, build, ownPrefix(g))
+  for (const f of await ensureParts(g, build, note)) toast('bad', `${g.customTitle || g.title}: ${f}`)
+  g.prefix = await prefixRoot(ownPrefix(g))
+  push()
+}
+
 /** Gaming Mode has no browser and no desktop: Steam opens links there, in the browser of its own menu. */
 const openUrl = (u: string): Promise<void> => (!device.gaming ? shell.openExternal(u) : tellSteam(/^https?:/i.test(u) ? `steam://openurl/${u}` : u, () => shell.openExternal(u)))
+
+/** Which of umu's fixes belong to a game. Setups of GOG and ZOOM Platform also leave their number when they came from somewhere else. */
+async function fixesFor(g: Game): Promise<UmuKey | undefined> {
+  const known = umuKey(g)
+  if (known || !['folder', 'manual', 'mystore'].includes(g.source)) return known
+  const gog = (await list(g.installDir)).map((f) => /^goggame-(\d+)\.info$/i.exec(f.name)?.[1]).find(Boolean)
+  const root = gog ? undefined : await prefixRoot(ownPrefix(g)), zoom = root ? (await zoomStore.scan(await prefixEnv(env, root)).catch(() => [])).find((z) => samePath(z.installDir, g.installDir, false)) : undefined
+  if (gog || zoom) { g.umu = gog ? { store: 'gog', code: gog } : { store: 'zoomplatform', code: zoom!.sourceId }; void library.save() }
+  return g.umu
+}
 
 async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<PlayResult> {
   const g = game(id)
@@ -459,10 +531,14 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
       if (g.own && !g.inPrefix) await online.helperReady(g, note)
       const failed = g.inPrefix || g.emu ? [] : await ensureParts(g, build, note)
       for (const f of failed) toast('bad', f)
-      command = await protons!.command(build, g.inPrefix ? g.prefix! : ownPrefix(g), { steamId: g.emu ? undefined : g.steamAppId ?? db.find(engineGame(g))?.steam, store: g.source.startsWith('gog') ? 'gog' : g.source === 'epic' ? 'egs' : g.source === 'ea' ? 'ea' : g.source === 'ubisoft' ? 'ubisoft' : undefined, along: g.inPrefix || path.basename(ownPrefix(g)).startsWith('store-') })
+      const fixes = g.emu ? undefined : await fixesFor(g)
+      command = await protons!.command(build, g.inPrefix ? g.prefix! : ownPrefix(g), { steamId: g.emu ? undefined : g.steamAppId ?? db.find(engineGame(g))?.steam, umu: await umuIds.of(fixes), store: fixes?.store, along: g.inPrefix || path.basename(ownPrefix(g)).startsWith('store-') })
     }
-    const own = windows && mods.overrides(g.id)
-    if (command && own) command = { ...command, env: { ...command.env, WINEDLLOVERRIDES: [process.env.WINEDLLOVERRIDES, own].filter(Boolean).join(';') } }
+    // What the mod's page on GitHub asks for on Linux. The person's own launch options stay, and only lists of libraries are put together.
+    const own = windows ? mods.linux(g.id) : undefined, theirs = parseLaunchOptions(g.launchOptions ?? '').env, dlls = own?.env.WINEDLLOVERRIDES
+    if (command && own) command = { ...command, env: { ...command.env, ...own.env, ...(dlls ? { WINEDLLOVERRIDES: overrides(dlls, theirs.WINEDLLOVERRIDES, process.env.WINEDLLOVERRIDES) } : {}) } }
+    if (dlls && theirs.WINEDLLOVERRIDES) run = { ...run, launchOptions: (run.launchOptions ?? '').replace(/(^|\s)WINEDLLOVERRIDES=("[^"]*"|'[^']*'|\S*)/, '').trim() }
+    if (own?.start && run.launch?.kind === 'exe' && path.basename(run.launch.exe).toLowerCase() === own.start[0].toLowerCase()) { const better = path.join(path.dirname(run.launch.exe), own.start[1]); if (await isFile(better)) run = { ...run, launch: { ...run.launch, exe: better } } }
     runView = { gameId: id, phase: 'starting', since: Date.now(), note: windows && command ? 'Starting with Proton' : undefined }
     push()
     const noticed = isEmu(g) ? await emus.watch(g, player as Player) : null
@@ -532,8 +608,18 @@ async function runInOwnPrefix(id: string, file: string, args: string[], note: (s
   const build = await protons!.pick(g.proton ?? stored.settings.proton)
   await preparePrefix(protons!, build, prefix)
   note('Setting up')
-  await runInPrefix(protons!, build, prefix, file, args, path.dirname(file))
+  const root = await prefixRoot(prefix), drives = await linuxDrives(env)
+  if (root) await mapDrives(root, drives)
+  await runInPrefix(protons!, build, prefix, file, await Promise.all(args.map((a) => (root && /^(\/D|_\?)=.*\s/.test(a) ? withoutSpaces(root, a) : a))), path.dirname(file))
   g.prefix = await prefixRoot(prefix)
+}
+/** NSIS takes its folder without quotes only, which Wine adds when there is a space in it. So it gets a link without one. */
+async function withoutSpaces(root: string, arg: string): Promise<string> {
+  const at = arg.indexOf('=') + 1, dir = fromWine(arg.slice(at)), name = path.basename(dir).replace(/[^\w.-]+/g, '') || 'Game', link = path.join(root, 'drive_c', 'Games', name)
+  await fs.mkdir(path.dirname(link), { recursive: true })
+  await fs.mkdir(dir, { recursive: true })
+  if ((await fs.readlink(link).catch(() => '')) !== dir) { await fs.rm(link, { force: true, recursive: false }).catch(() => {}); await fs.symlink(dir, link).catch(() => {}) }
+  return `${arg.slice(0, at)}C:\\Games\\${name}`
 }
 
 // ---------------------------------------------------------------- everything the window can ask for
@@ -598,6 +684,13 @@ const handlers: Handlers = {
     if ('winePrefix' in p) await refreshLinux()
     // The new name may be the one that box art is filed under.
     if ('customTitle' in p && g.emu && !g.customCover) { await covers.forget(id); boxArt.forget(id); g.cover = Date.now() }
+    await library.save()
+    push()
+  },
+  async setStart(id, n) {
+    const g = game(id), s = g.own?.starts?.[Number(n)]
+    if (!s) return
+    g.launch = { kind: 'exe', exe: s.exe, args: s.args, cwd: s.cwd }
     await library.save()
     push()
   },
@@ -670,7 +763,7 @@ const handlers: Handlers = {
   async setSettings(p) {
     const s = stored.settings
     const before = s.cloudFolder
-    for (const k of ['uploadAfterPlay', 'fetchBeforePlay', 'includeConfig', 'minimizeOnPlay', 'closeToTray', 'openAtLogin', 'updateNotices', 'modOffers', 'startFullscreen', 'playButtons', 'batteries', 'padFullReports', 'askInstall', 'autoUpdateGames', 'sharePlaying', 'gamePass', 'riotLocal', 'chat', 'nameAsked', 'overGame'] as const) if (typeof p[k] === 'boolean') s[k] = p[k]
+    for (const k of ['uploadAfterPlay', 'fetchBeforePlay', 'includeConfig', 'minimizeOnPlay', 'closeToTray', 'openAtLogin', 'updateNotices', 'updateAuto', 'modOffers', 'startFullscreen', 'playButtons', 'batteries', 'padFullReports', 'askInstall', 'autoUpdateGames', 'sharePlaying', 'gamePass', 'riotLocal', 'chat', 'nameAsked', 'overGame'] as const) if (typeof p[k] === 'boolean') s[k] = p[k]
     if (p.theme && ['system', 'dark', 'light'].includes(p.theme)) { s.theme = p.theme; nativeTheme.themeSource = p.theme; paintTitleBar() }
     if ('colors' in p) { s.colors = cleanColors(p.colors); paintTitleBar(); win?.setBackgroundColor(backColor()) }
     if (p.padConfirm && ['auto', 'south', 'east'].includes(p.padConfirm)) s.padConfirm = p.padConfirm
@@ -764,7 +857,7 @@ const handlers: Handlers = {
     const g = game(id)
     const choice = g.proton ?? stored.settings.proton
     const now = choice.startsWith('latest:') ? protons?.builds.filter((b) => b.family === choice.slice(7)).map((b) => b.id) ?? [] : [choice]
-    return (await wantedParts(g)).map(({ part, on }) => ({ id: part.id, name: part.name, from: part.from, on, ready: now.includes(g.partsDone?.[part.id] ?? '-') }))
+    return (await wantedParts(g)).map(({ part, on, needed }) => ({ id: part.id, name: part.name, from: part.from, on, needed: needed || undefined, ready: now.includes(g.partsDone?.[part.id] ?? '-') }))
   },
   async setPart(id, part, on) {
     const g = game(id)
@@ -814,14 +907,21 @@ const handlers: Handlers = {
     push()
     if (a === 'yes') await handlers.modInstall(gameId, mod)
   },
+  modSteam: (gameId) => modInSteam(gameId, true),
   async modInstall(gameId, mod) {
     if (runView?.gameId === gameId) throw new Error('Close the game first.')
     modsAsked.add(`${gameId} ${mod}`)
     const v = mods.views([]).find((m) => m.gameId === gameId && m.id === mod)
     await mods.install(gameId, mod)
     toast('good', `${v?.name ?? 'The mod'} is installed.`)
+    if (LINUX) await modInSteam(gameId, true).catch((e) => toast('info', errorText(e)))
   },
-  async modRemove(gameId) { if (runView?.gameId === gameId) throw new Error('Close the game first.'); await mods.remove(gameId); toast('good', 'The mod is removed.') },
+  async modRemove(gameId) {
+    if (runView?.gameId === gameId) throw new Error('Close the game first.')
+    await mods.remove(gameId)
+    toast('good', 'The mod is removed.')
+    if (LINUX) await modInSteam(gameId, false).catch((e) => toast('info', errorText(e)))
+  },
   async modAskAgain(mod) {
     stored.settings.modsMuted = stored.settings.modsMuted.filter((m) => m !== mod)
     for (const k of modsAsked) if (k.endsWith(` ${mod}`)) modsAsked.delete(k)
@@ -927,6 +1027,24 @@ const handlers: Handlers = {
   launcherGet: async (id) => launchers.get(id),
   launcherOpen: (id) => launchers.open(id),
   async refreshAccounts() { await online.refresh(); rate() },
+  async storeFolder() {
+    const d = (await pick({ title: 'Choose a folder with installers, archives or disc images', properties: ['openDirectory'] }))[0]
+    if (!d) return false
+    await online.depot.addFolder(d)
+    return true
+  },
+  storeBrowse: (a, u, p) => online.depot.browse(String(a), String(u), String(p)),
+  storeNet: (a, u, p) => online.depot.addNet(String(a), String(u), String(p)),
+  storeForget: (id) => online.depot.remove(String(id)),
+  storeName: (n) => online.depot.rename(cleanText(n, 40)),
+  storeLook: (now) => online.depot.look(!!now),
+  async storePassword(id, p) { online.depot.setPassword(game(id).sourceId, String(p)) },
+  async storeHere(id) {
+    const g = game(id), d = (await pick({ title: `Where is ${g.customTitle || g.title}?`, defaultPath: LINUX ? (g.prefix ? path.join(g.prefix, 'drive_c') : undefined) : undefined, properties: ['openDirectory'] }))[0]
+    if (!d) return false
+    await online.isHere(id, d)
+    return true
+  },
   installPlan: (id, c) => online.plan(id, c),
   install: (id, c) => online.install(id, c),
   openElsewhere: (id) => online.openElsewhere(id),
@@ -975,6 +1093,7 @@ const handlers: Handlers = {
   async shade(on) { shaded = !!on; paintTitleBar() },
   async updateCheck() { await updater.check(true) },
   async updateCancel() { updater.cancel() },
+  async newsRead() { stored.news = undefined; await saveStored(); push() },
   async updateAnswer(a) {
     if (a === 'yes') return updater.install()
     updater.later()
@@ -1191,6 +1310,7 @@ function linkState(): Omit<LinkState, 'v' | 'running'> {
     asks: all.filter((g) => !g.missing && engine.summary(engineGame(g)).state === 'conflict').map((g) => ({ id: g.id, title: g.customTitle || g.title })).slice(0, 10),
     friends: online.friends.map((f) => { const h = heads.get(f.id); return { id: f.id, name: f.name, from: f.from, line: f.state === 'playing' ? `Playing ${f.game ?? 'a game'}` : f.state === 'online' ? 'Online' : f.state === 'away' ? 'Away' : '', playing: f.state === 'playing', unread: h?.unread ?? 0, at: h?.at ?? 0, last: h?.last && (h.mine ? `You: ${h.last}` : h.last), chat: online.chats.view(f.id).how === 'here' } }).filter((f) => f.line || f.unread || f.at).sort((a, b) => Number(b.unread > 0) - Number(a.unread > 0) || Number(b.playing) - Number(a.playing) || b.at - a.at || a.name.localeCompare(b.name)).slice(0, 30),
     invites: online.chats.notices.filter((n) => Date.now() - n.at < 30 * 60_000).map((n) => ({ id: n.id, friend: n.friend, name: n.name, title: n.title })),
+    options: [...inSteamSoon.keys()].map(Number),
     plugin: { version: pluginVersion, file: path.join(linkDir(env.home), PLUGIN_ZIP), sha256: pluginSum },
   }
 }
@@ -1205,6 +1325,8 @@ const linkActs: LinkHost['act'] = {
   chat(id) { online.chats.glance(String(id)); return linkChat(String(id)) },
   async say(id, text) { await online.chats.say(String(id), String(text)); return linkChat(String(id)) },
   async invite(id, yes) { const r = await online.answerInvite(String(id), !!yes); if (yes && !r.joined && r.gameId && !runView) startGame(r.gameId); return { joined: r.joined, started: !r.joined && !!r.gameId } },
+  /** The plugin says what Steam has now, and gets what it should be. */
+  options(app, now) { const w = inSteamSoon.get(String(app)), n = w && mods.needs(w.gameId); if (!w || !n) return null; inSteamSoon.delete(String(app)); setTimeout(() => void mods.lookAtSteam(), 4000); return w.on ? addOptions(String(now), n.needs) : dropOptions(String(now), n.needs) },
   open(what, id) { ask(what === 'chat' ? { chat: String(id) } : { game: String(id) }) },
 }
 
@@ -1359,6 +1481,7 @@ async function main() {
   await boxArt.init()
   if (LINUX) {
     const steam = async () => { const root = await steamRoot(env); return { root, libraries: root ? await steamLibraries(root) : [] } }
+    umuIds = new UmuIds(dataDir, fetchNet)
     protons = new Protons(dataDir, env, fetchNet, steam, (n, s) => { if (s === null) delete downloads[n]; else downloads[n] = s; if (runView && s !== null) runView = { ...runView, note: `Downloading ${n}: ${Math.round(s * 100)}%` }; push() })
     await protons.init()
     partInstaller = new PartInstaller(dataDir, protons, fetchNet)
@@ -1368,7 +1491,12 @@ async function main() {
     dir: dataDir, pcDir, env, library, seven, secret: key, device: stored.device, fetch: fetchNet, tool, worker: path.join(__dirname, 'hash-worker.cjs'), wasm: path.join(__dirname, 'rahash.wasm'),
     pageFetch: (partition) => { const s = webSession.fromPartition(partition); s.setUserAgent(plainAgent(s.getUserAgent())); return (url, init) => s.fetch(url, init as RequestInit) as unknown as Promise<Response> },
     cookie: async (partition, url, name) => (await webSession.fromPartition(partition).cookies.get({ url, name }))[0]?.value,
-    ask: (p) => askSignIn(win, p, alone() ? stage : undefined), forget: forgetSignIn, keep: keepSignIn, openUrl, installer: addSetup, drives: LINUX ? otherDrives : () => windowsDrives(env.home, isDir), inPrefix: LINUX ? runInOwnPrefix : undefined, shared: LINUX ? sharedPrefixes : undefined, settings: () => stored.settings, saveSettings: saveStored, defaultFolder: gamesDir(),
+    ask: (p) => askSignIn(win, p, alone() ? stage : undefined), forget: forgetSignIn, keep: keepSignIn, openUrl, installer: addSetup, drives: LINUX ? otherDrives : () => windowsDrives(env.home, isDir), inPrefix: LINUX ? runInOwnPrefix : undefined, parts: LINUX ? (g, note) => readyParts(g.id, note) : undefined,
+    depot: {
+      rc: rc!, settings: () => stored.settings.ownStore ?? { places: [] }, save: async (s) => { stored.settings.ownStore = s; await saveStored() },
+      known: (title) => { const m = db.find({ title, source: 'mystore', sourceId: '' }); return m && { title: m.title, steam: m.steam } },
+      async windows(id) { if (!LINUX) return env; const root = await prefixRoot(ownPrefix(game(id))); return root ? prefixEnv(env, root) : null },
+    }, shared: LINUX ? sharedPrefixes : undefined, settings: () => stored.settings, saveSettings: saveStored, defaultFolder: gamesDir(),
     visible: () => !!win?.isVisible() && !win.isMinimized(), changed: push, rescan,
     inFront: () => !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && (win.isFocused() || BrowserWindow.getFocusedWindow() === win) && runView?.phase !== 'running',
     chat: (id) => { if (win && !win.isDestroyed()) win.webContents.send('chat', online.chats.view(id)); if (link?.heard) link.chat(linkChat(id)) },
@@ -1388,11 +1516,14 @@ async function main() {
   await online.init()
   gridDb = new GridDb(online.vault, fetchNet)
   const releases = new Releases(fetchNet)
-  mods = new Mods({ dir: dataDir, pcDir, env, seven, releases, fetch: fetchNet, changed: push })
+  mods = new Mods({ dir: dataDir, pcDir, env, seven, releases, fetch: fetchNet, changed: push, options: LINUX ? async (app) => { const f = await localConfig(env), t = f && (await readText(f)); return t ? readOptions(t, app) : undefined } : undefined })
   await mods.init()
   const kind: Kind = LINUX ? (process.env.APPIMAGE ? 'appimage' : 'folder') : 'windows'
   updater = new Updater({
     current: app.getVersion(), kind, portable, dir: dataDir, appDir, exe: process.execPath, releases, seven, changed: push, quit: quitWhenIdle, open: (u) => void openUrl(u),
+    // Never in the middle of something.
+    auto: () => !!stored.settings.updateAuto && !solo && !runView && !installs?.busy && !online?.downloads.busy && !bulk && !launchers?.working,
+    async silently(changes) { stored.news = { from: app.getVersion(), changes: changes.slice(0, 30) }; await saveStored() },
     look: () => ({ bounds: win?.getBounds(), dark: nativeTheme.shouldUseDarkColors, colors: stored.settings.colors }),
   })
   launchers = new Launchers({
@@ -1418,6 +1549,7 @@ async function main() {
       await library.save()
       return id!
     },
+    ready: LINUX ? readyParts : undefined,
   })
 
   protocol.handle('art', async (req) => {
