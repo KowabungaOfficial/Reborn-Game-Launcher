@@ -283,7 +283,6 @@ async function rescan() {
     if (added && stored.setupDone) toast('good', added === 1 ? '1 new game found.' : `${added} new games found.`)
   } catch (e) { toast('bad', errorText(e)) } finally { scanning = false; push() }
   void fetchCovers()
-  void mods.match([...library.games.values()].filter((g) => !g.emu)).catch(() => {})
   void online.lookAtRoms().catch(() => {})
   void online.depot.look().catch(() => {})
 }
@@ -305,8 +304,9 @@ async function refreshLinux() {
 
 let coverRun: Promise<void> | null = null
 function fetchCovers() {
-  // New games: maybe there are achievements for them.
+  // New games: maybe there are achievements and mods for them.
   if (online) void online.loadMedals().catch(() => {})
+  if (mods) void mods.match([...library.games.values()].filter((g) => !g.emu)).catch(() => {})
   rate()
   coverRun ??= (async () => {
     let dirty = false
@@ -1540,7 +1540,7 @@ async function main() {
     },
     // While setting up, the rows on the page say the same, and a notice would lie over the buttons.
     toast: (kind, text) => { if (stored.setupDone || kind === 'bad') toast(kind, text) },
-    arrived(g) { void fetchCovers(); void refreshLinux().then(push); void mods.match([...library.games.values()].filter((x) => !x.emu && !x.missing)).catch(() => {}); void engine.refreshAll().catch(() => {}); push(); void g },
+    arrived(g) { void fetchCovers(); void refreshLinux().then(push); void engine.refreshAll().catch(() => {}); push(); void g },
   })
   await online.init()
   artwork = new Artwork({ vault: online.vault, fetch: fetchNet, grid: new GridDb(online.vault, fetchNet), box: boxArt, dir: path.join(dataDir, 'art'), steam: steamIdOf })

@@ -127,10 +127,11 @@ export class Mods {
     const out: typeof this.found = []
     for (const g of games) {
       if (g.missing) continue
-      const own = g.source === 'folder' || g.source === 'manual'
+      const own = ['folder', 'manual', 'mystore'].includes(g.source)
       const names = own ? new Set((await list(g.launch?.kind === 'exe' ? path.dirname(g.launch.exe) : g.installDir)).map((f) => f.name.toLowerCase())) : null
       for (const e of this.entries) {
-        if (e.stores && !e.stores.includes(g.source)) continue
+        // The person's own store holds the same setups as a folder does.
+        if (e.stores && !e.stores.includes(g.source === 'mystore' ? 'folder' : g.source)) continue
         const known = (!!g.steamAppId && e.steam.includes(g.steamAppId)) || e.titles.some((t) => normTitle(t) === normTitle(g.title)) || !!names && e.files.some((f) => names.has(f.toLowerCase()))
         if (!known) continue
         const dir = await this.place(e, g)
