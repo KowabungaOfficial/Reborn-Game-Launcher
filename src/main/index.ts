@@ -739,6 +739,8 @@ async function play(id: string, choice?: 'local' | 'cloud' | 'skip'): Promise<Pl
       const kept = await online.medals.ears.keeps(g)
       if (kept && !g.savePaths?.includes(kept)) { g.savePaths = [...(g.savePaths ?? []), kept]; g.savesFound = [...(g.savesFound ?? []), kept] }
       await library.save()
+      // First the window over the game goes, so that it doesn't take the keyboard along when the launcher already has it.
+      if (over?.alive) { await over.hide(false); over.drop() }
       if (seen && !device.gaming && !solo && win && !quitting) {
         // In fullscreen the controller has to work again right away. A window only comes back where it was.
         if (!LINUX && win.isFullScreen()) void toFront(win).catch(() => {}); else if (stored.settings.minimizeOnPlay) win.restore()
