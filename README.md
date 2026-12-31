@@ -18,6 +18,14 @@ Screenshots
 
 <table>
   <tr>
+    <td width="50%" valign="top"><a href="docs/screenshots/aero.jpg"><img src="docs/screenshots/aero.jpg" alt="The library in the look Aero, with sky, clouds and meadows behind frosted glass"></a><br>The look Aero: sky, water and glossy buttons.</td>
+    <td width="50%" valign="top"><a href="docs/screenshots/glass.jpg"><img src="docs/screenshots/glass.jpg" alt="The library in the look Glass, with a bar of clear glass that floats over the covers"></a><br>The look Glass: clear sheets that float over your games.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><a href="docs/screenshots/looks.jpg"><img src="docs/screenshots/looks.jpg" alt="Four pictures: Aero in the dark, Aero in fullscreen, Glass in light, and the achievements in Glass"></a><br>Both come in dark and light, and in fullscreen.</td>
+    <td width="50%" valign="top"><a href="docs/screenshots/settings-search.jpg"><img src="docs/screenshots/settings-search.jpg" alt="The settings after a search for battery, with the word marked where it was found"></a><br>Search the settings instead of looking for them.</td>
+  </tr>
+  <tr>
     <td width="50%" valign="top"><a href="docs/screenshots/own-store.jpg"><img src="docs/screenshots/own-store.jpg" alt="A store made from the person's own folders, with a download button under each game"></a><br>Your own store, made from folders with installers, archives and disc images.</td>
     <td width="50%" valign="top"><a href="docs/screenshots/achievement-popup.jpg"><img src="docs/screenshots/achievement-popup.jpg" alt="An unlocked achievement with its points, shown over a running game"></a><br>Unlock an achievement, and it shows up over the game with its points.</td>
   </tr>
@@ -42,7 +50,7 @@ Screenshots
     <td width="50%" valign="top"><a href="docs/screenshots/saves.jpg"><img src="docs/screenshots/saves.jpg" alt="The list of saves, each marked as safe in the cloud"></a><br>See if every save is safe, and go back to an older one.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><a href="docs/screenshots/save-copies.jpg"><img src="docs/screenshots/save-copies.jpg" alt="The settings for save copies, with the number to keep and a switch for the cloud"></a><br>Keep as many copies of your saves as you like, on the PC and in the cloud.</td>
+    <td width="50%" valign="top"><a href="docs/screenshots/save-copies.jpg"><img src="docs/screenshots/save-copies.jpg" alt="The settings for save copies, with the number to keep"></a><br>Keep as many copies of your saves as you like, on the PC and in the cloud.</td>
     <td width="50%" valign="top"><a href="docs/screenshots/go-back.jpg"><img src="docs/screenshots/go-back.jpg" alt="The saves of a game with their dates and a button to go back to each"></a><br>If a save breaks, go back to an older one from the game's page.</td>
   </tr>
   <tr>
@@ -339,6 +347,10 @@ The library
 - **The bell** shows what waits for you: a new version, two different saves, new stores, mod updates.
 - **Your name and picture:** you start as "Player". The **Change name** button next to it is there once, and later both are in Settings,
   Profile. Click the circle next to the name to change the picture: a file of yours, or the one from an account. The name of the PC, which tells your saves apart, is there too.
+- **Looks:** Settings, Look and colors has three. **Reborn** is the calm one. **Aero** has a sky with clouds and meadows, or the sea when it is
+  dark, with bubbles and glossy buttons. **Glass** has clear sheets that float and bend what is behind them at their edge, and a slider from
+  clear to tinted. All of them work in dark and light, in fullscreen, over a game and with your own colors.
+- **Search the settings:** type a word into the field above the list, or press Ctrl+F there. It also finds other words for the same thing.
 - **Colors:** Settings, Look and colors has ten sets, or pick your own for buttons, background, the light behind it and text. The dark and
   the light look each have their own. Whatever you pick, the launcher keeps text readable.
 
@@ -483,20 +495,26 @@ home app. That hasn't been tried with this launcher.
 Batteries
 -------
 
-The top right shows an icon with a battery for each wireless device that tells its level: controllers, headphones, speakers,
+The top right shows an icon with a battery for each wireless device that tells its level: controllers, headphones, earbuds, speakers,
 mice, keyboards, phones and more. Rest the pointer on it for the name and the number.
 
-- **Windows** gives the level of Bluetooth devices that support it. Xbox controllers on the wireless adapter only know four
-  steps. SDL reads the level of most other controllers.
+- **AirPods and Beats** show left, right and the case, up to the AirPods Pro 3 and AirPods Max 2. On Windows, Apple's devices tell it in steps
+  of 10 %; on Linux it is exact. The case only tells while an earbud is in it or it is open.
+- **Earbuds with Google's Fast Pair,** such as many from Google, Sony, JBL, Anker, Nothing and OnePlus, can show left, right and the case too.
+- **Headsets with a USB receiver** from SteelSeries, Logitech, Corsair, HyperX and others: press **Get it** in Settings, App. The launcher then
+  downloads [HeadsetControl](https://github.com/Sapd/HeadsetControl), a free program by others that knows how to ask them. On Linux it can need one
+  command first, which is shown there to copy.
+- **Controllers:** Xbox, PlayStation, Nintendo, 8BitDo and all others whose level SDL or the system can read. On Windows, Xbox controllers show the
+  exact level if they tell it, over Bluetooth, USB and the wireless adapter. Without that there are only four steps.
+- **Everything else** comes from Windows or, on Linux, from UPower and the kernel.
 - **PlayStation controllers over Bluetooth** only tell their battery in their full mode, which Steam uses too. If an older
   game mixes up the buttons afterwards, turn this off in Settings, Controllers and restart the controller.
-- **Linux** uses UPower, or the kernel if that is missing.
 
 
 Cloud saves
 -------
 
-Settings, Cloud saves has one dropdown:
+Settings, Cloud backup has one dropdown:
 
 | Group | Clouds |
 | --- | --- |
@@ -509,16 +527,29 @@ Settings, Cloud saves has one dropdown:
 - **Games you start without the launcher,** such as from Steam or the desktop, are uploaded when they end too, while the launcher is open or in
   the tray. If it was closed, it catches up the next time you open it.
 - **Without internet** the save stays on this PC, and the launcher uploads it by itself as soon as it can.
-- **Copies on this PC:** the last 15 saves of each game are kept here, with or without a cloud. Settings, Save copies has any number from 1 to
+- **Copies on this PC:** the last 5 saves of each game are kept here, with or without a cloud. Settings, Save copies has any number from 1 to
   500. A new one is made when you stop playing and the save has changed.
 - **A broken save:** open the game's page and press **Go back** next to an older one. The save you have now is kept first, so you can return to it.
-- **Copies in the cloud:** the cloud only has the newest save of each game. With **Keep the copies in the cloud too** it has as many as your PC.
+- **Copies in the cloud:** the cloud keeps the same number of copies as your PC.
 - **Between Windows and Linux:** a save from a Windows PC goes to the right place in a game's Proton prefix, and back.
 - **Steam Cloud:** games that have it are only backed up, so the two don't get in each other's way.
 - **Sync.com and Tresorit** don't let other apps sign in. The launcher uses the folder that their own app keeps in sync. The
   other clouds can be used that way too.
 - **Google Drive:** Google is retiring the shared sign-in that rclone uses. If it is refused, use your own client ID (there
   is a field for it) or the Google Drive app's folder.
+
+The cloud also has everything else you would miss on a new PC:
+
+| What | How it comes back |
+| --- | --- |
+| Hours, achievements of every kind and Achievement Points | by themselves, added up from all your PCs. That includes games from discs and installers, recompiled games, emulators and stores |
+| Your profile: the name and the picture | by itself |
+| Artwork of your games | as soon as the game is installed or found again. A picture from the backup comes before one from the internet |
+| The launcher's settings | a new PC asks once. Later it is in Settings, Cloud backup, also with the settings of your other PCs, and you can go back |
+
+- **Settings fit every version:** each one is checked when it comes back. What a newer or older version doesn't know, or has under another
+  name, is left out or put in the right place, and the rest is used.
+- **What stays on the PC:** folders, sign-ins and keys. They aren't uploaded.
 
 Where a game keeps its saves comes from [PCGamingWiki](https://www.pcgamingwiki.com) through the
 [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest). For a game that isn't listed, the
@@ -537,7 +568,8 @@ Proton (Linux)
   what it needs. If the game's own setup already installed it, nothing happens. If it is missing, the launcher installs it by itself. The
   game's page shows the list, and more can be added there. When you choose another Proton version, they are checked again for it.
 - For Steam games the choice is changed in Steam's own settings, with Steam closed.
-- Games start through [umu](https://github.com/Open-Wine-Components/umu-launcher), which is used from your system or downloaded.
+- Games start through [umu](https://github.com/Open-Wine-Components/umu-launcher), which is used from your system or downloaded. **Start games with
+  umu** in Settings, Proton turns it off, for all games or for one in its options. Then the launcher starts Proton itself.
 
 
 Reborn and Revived mods
@@ -627,8 +659,9 @@ Credits
 
 [rclone](https://rclone.org) (MIT) does the uploads, [7-Zip](https://www.7-zip.org) (LGPL, with the unRAR restriction) opens
 archives, [SDL](https://github.com/libsdl-org/SDL) and [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) (zlib) read the controllers,
-[Koffi](https://koffi.dev) (MIT) connects the launcher to SDL and to Windows, the font is
-[Geist](https://github.com/vercel/geist-font) (OFL).
+[Koffi](https://koffi.dev) (MIT) connects the launcher to SDL and to Windows, the fonts are
+[Geist](https://github.com/vercel/geist-font) and [Source Sans 3](https://github.com/adobe-fonts/source-sans) (both OFL). The pictures behind the looks
+Aero and Glass are drawn by the launcher's own programs in [`scripts/scenes`](scripts/scenes).
 
 These programs, unchanged and started as programs of their own, download games. All three are under the GPL 3:
 [legendary](https://github.com/legendary-gl/legendary) for Epic Games, [gogdl](https://github.com/Heroic-Games-Launcher/heroic-gogdl)
@@ -659,6 +692,12 @@ the places listed under [Artwork](#artwork).
 How GOG's library talks to Galaxy was learned from [Comet](https://github.com/imLinguin/comet) (Apache 2.0). The part that answers games which ask
 Steam is the launcher's own, in [`native/steam`](native/steam). The order of the functions in it comes from Valve's headers in
 [Steamworks.NET](https://github.com/rlabrecque/Steamworks.NET) (MIT).
+
+How AirPods tell their battery was learned from the notes of [librepods](https://github.com/kavishdevar/librepods), and for other earbuds from
+[Google's Fast Pair specification](https://developers.google.com/nearby/fast-pair/specifications/introduction). What Windows calls its parts for
+Bluetooth and controllers comes from [Wine](https://www.winehq.org)'s interface files. The helper itself is the launcher's own, in
+[`native/batteries`](native/batteries). [HeadsetControl](https://github.com/Sapd/HeadsetControl) (GPL 3) isn't part of the launcher; it is downloaded from its
+own page if you ask for it.
 
 How recompiled games report achievements follows the documentation of [Recomp Achievements](https://github.com/elripalda/RecompAchievements). How
 emulators keep theirs was looked up in [RPCS3](https://github.com/RPCS3/rpcs3) (GPL 2), [shadPS4](https://github.com/shadps4-emu/shadPS4) (GPL 2) and

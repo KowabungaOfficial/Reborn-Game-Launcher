@@ -84,6 +84,14 @@
         {
           "from": "native/batteries/bin/win32",
           "to": "tools/batteries"
+        },
+        {
+          "from": "build/licenses",
+          "to": "licenses",
+          "filter": [
+            "geist.txt",
+            "source-sans-3.txt"
+          ]
         }
       ]
     },
@@ -124,6 +132,14 @@
         {
           "from": "native/batteries/bin/linux",
           "to": "tools/batteries"
+        },
+        {
+          "from": "build/licenses",
+          "to": "licenses",
+          "filter": [
+            "geist.txt",
+            "source-sans-3.txt"
+          ]
         }
       ]
     },
