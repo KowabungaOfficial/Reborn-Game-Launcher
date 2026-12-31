@@ -108,7 +108,7 @@ export function SettingsPage({ section, asked }: { section?: string; asked?: obj
 
         <section id="cloud" className="panel">
           <h2>Cloud backup</h2>
-          <p className="help">For your saves, the hours you played, and the achievements that the launcher keeps itself.</p>
+          <p className="help">Everything that belongs to you: saves and their copies, the launcher’s settings, artwork, your name and picture, achievements with their points, and the hours you played.</p>
           {connected ? <>
             <div className="row"><Logo id={c.provider!} /><div><b>{p?.name}</b><p className={c.status === 'error' ? 'bad' : 'help'}>{c.status === 'error' ? c.message : <>{c.account ? `${c.account}. ` : ''}{c.used !== undefined && c.total ? `${bytes(c.used)} of ${bytes(c.total)} used. ` : ''}{c.lastSync ? `Last upload ${ago(c.lastSync)}.` : 'Nothing uploaded yet.'}</>}</p></div>
               <div className="actions"><button className="secondary" onClick={() => setChange(true)}>Change</button><button className="secondary" onClick={() => setOff(true)}>Disconnect</button></div></div>
@@ -121,6 +121,7 @@ export function SettingsPage({ section, asked }: { section?: string; asked?: obj
             <Switch label="Upload saves after I play" on={st.uploadAfterPlay} help="Also for games that you start from Steam or the desktop, while the launcher is open or in the tray." onChange={(v) => set({ uploadAfterPlay: v })} />
             <Switch label="Get newer saves before I play" on={st.fetchBeforePlay} help="If both PCs have new progress, the launcher asks which one to use." onChange={(v) => set({ fetchBeforePlay: v })} />
           </>}
+          {connected && <Backup />}
           <FolderName value={st.cloudFolder} onSave={(cloudFolder) => set({ cloudFolder })} />
         </section>
 
@@ -207,6 +208,17 @@ export function SettingsPage({ section, asked }: { section?: string; asked?: obj
 }
 
 /** What the lists of saves and hours call this PC. */
+/** What is in the cloud besides saves, and settings of other PCs. */
+function Backup() {
+  const { s, fail } = useUi(), b = s.backup, art = b.art
+  const use = (id: string) => void api.useSettings(id).catch(fail)
+  return <>
+    <div className="row"><div><b>Settings, profile, achievements and artwork</b><p className={b.error ? 'bad' : 'help'}>{b.error ?? (!b.at ? 'Getting ready…' : art && art.done < art.total ? `Artwork: ${art.done} of ${art.total} pictures are done. It goes on in the background.` : `Backed up ${ago(b.at)}${art?.total ? `, with ${art.total} pictures` : ''}.`)}</p></div></div>
+    {b.pcs.map((p) => <div className="row" key={p.id}><div><b>Settings from {p.name}</b><p className="help">Backed up {ago(p.at)}. Folders and sign-ins of that PC stay there.</p></div><button className="secondary" onClick={() => use(p.id)}>Use on this PC</button></div>)}
+    {b.undo && <div className="row"><div><b>Your settings from before</b><p className="help">This PC had others until you took over settings from the backup.</p></div><button className="secondary" onClick={() => use('back')}>Go back to them</button></div>}
+  </>
+}
+
 /** Headsets with a USB receiver only speak their maker's language. HeadsetControl knows many of them. */
 function Headsets() {
   const { fail } = useUi(), [h, set] = useState<{ there: boolean; own: boolean; found: number; command?: string }>(), [busy, setBusy] = useState(false)

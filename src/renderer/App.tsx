@@ -192,7 +192,8 @@ export function App() {
       }} />}
       {free && s.update.asking && <UpdateDialog />}
       {free && !s.update.asking && s.news && <NewsDialog />}
-      {free && !s.update.asking && offer && <ModOffer key={s.modAsk} m={offer} />}
+      {free && s.setupDone && !s.update.asking && !s.news && s.backup.offer && <FromBackup id={s.backup.offer} />}
+      {free && !s.update.asking && !s.backup.offer && offer && <ModOffer key={s.modAsk} m={offer} />}
       {free && !s.update.asking && !offer && !s.chooser && !s.stage && <InviteCard big={big} />}
       {s.chooser && !OVER && <Chooser v={s.chooser} key={s.chooser.title + s.chooser.at} />}
       {s.stage && !OVER && <StageFrame {...s.stage} gaming={s.device.gaming} key={s.stage.depth} />}
@@ -216,6 +217,14 @@ export function App() {
 }
 
 /** After a game was heard for the first time: a few of them look for their save somewhere else when Steam seems to be there. */
+function FromBackup({ id }: { id: string }) {
+  const { s, fail } = useUi(), p = s.backup.pcs.find((x) => x.id === id), use = (x: string | null) => void api.useSettings(x).catch(fail)
+  if (!p) return null
+  return <Dialog title={`Use your settings from ${p.name}?`} onClose={() => use(null)} actions={<><button className="ghost" onClick={() => use(null)}>Not now</button><button className="primary" data-first onClick={() => use(id)}>Use them</button></>}>
+    <p>Your cloud has the launcher’s settings from that PC, such as colors, controllers and notices. Folders and sign-ins stay where they are.</p>
+    <p className="help">You can also do this later under Settings, Cloud backup, and go back to the ones you have now.</p>
+  </Dialog>
+}
 function Heard({ id, onClose }: { id: string; onClose(): void }) {
   const { s, fail } = useUi(), g = s.games.find((x) => x.id === id)
   if (!g) return null

@@ -28,6 +28,7 @@ import { UmuIds, umuKey, type UmuKey } from './umu'
 import { Installs, linuxDrives, mapDrives } from './installs'
 import { padModel } from '../shared/pads'
 import { Batteries } from './batteries'
+import { Carry } from './carry'
 import { Library } from './library'
 import { Mods } from './mods'
 import { Online } from './online'
@@ -103,7 +104,7 @@ const DEFAULTS: Settings = {
   nameAsked: false, installDir: '', askInstall: true, autoUpdateGames: true, sharePlaying: true, chat: true, gamePass: false, riotLocal: false, medals: true, hear: true, medalNotes: true, medalSound: true, medalPlace: 'bottom', findSaves: true, recomps: true,
 }
 
-interface Stored { look?: number; settings: Settings; setupDone: boolean; device: { id: string; name: string }; cloud: CloudConfig | null; lastSync?: number; /** Portable: the cloud that was used last, on whichever PC. */ cloudName?: string; window?: { x: number; y: number; width: number; height: number; max?: boolean }; /** What an update without a question brought. */ news?: AppState['news'] }
+interface Stored { look?: number; settings: Settings; setupDone: boolean; device: { id: string; name: string }; cloud: CloudConfig | null; lastSync?: number; /** Portable: the cloud that was used last, on whichever PC. */ cloudName?: string; /** When name or picture were changed last. */ profileAt?: number; /** Asked about settings from another PC. */ carried?: boolean; window?: { x: number; y: number; width: number; height: number; max?: boolean }; /** What an update without a question brought. */ news?: AppState['news'] }
 
 const LINUX = process.platform === 'linux'
 const exe = (n: string) => (process.platform === 'win32' ? `${n}.exe` : n)
@@ -123,6 +124,7 @@ let rc: Rclone
 let env: ReturnType<typeof realEnv>
 let library: Library
 let batteries: Batteries
+let carry: Carry
 let db: SaveDatabase
 let engine: SaveEngine
 let covers: Covers
@@ -300,7 +302,7 @@ function state(): AppState {
     stores: library.stores.map((s) => ({ ...s, enabled: !!stored.settings.stores?.includes(s.id), count: stored.settings.stores?.includes(s.id) ? [...library.games.values()].filter((g) => g.source === s.id && !g.missing).length : s.count })), newStores,
     games: [...library.games.values()].map(gameView), cloud: { ...cloud, folder: stored.settings.cloudFolder, lastSync: stored.lastSync }, scanning, run: runView, bulk, saveData, emu: emus.view(),
     proton: protons ? { builds: protons.builds, families: FAMILIES.map(({ id, name, by, about }) => ({ id, name, by, about })), downloads: { ...downloads } } : undefined,
-    install: installs.view(), batteries: stored.settings.batteries ? batteries.list : [], pads: { version: pads?.version, failed: pads?.failed || process.env.RGL_PADS === 'window' || undefined, list: pads?.list ?? [] }, fullscreen: device.gaming ? bigView : win?.isFullScreen() ?? false, stage: stage.view(), chooser: choosing?.view ?? null,
+    install: installs.view(), batteries: stored.settings.batteries ? batteries.list : [], backup: carry?.view() ?? { pcs: [] }, pads: { version: pads?.version, failed: pads?.failed || process.env.RGL_PADS === 'window' || undefined, list: pads?.list ?? [] }, fullscreen: device.gaming ? bigView : win?.isFullScreen() ?? false, stage: stage.view(), chooser: choosing?.view ?? null,
     me: online.me(), gamesDir: gamesDir(), art: artwork.views(), accounts: online.views(), friends: online.friends, chats: online.chats.heads(), invites: online.chats.notices, device: { ...device, steam: shortcuts ? inSteam.launcher : undefined, overKey: !!over?.hasKey }, ownStore: online.depot.view(), downloads: online.downloads.view(), fetches: shops?.views() ?? [], launchersRev,
   }
 }
@@ -385,12 +387,13 @@ let answer: ((v: string) => void) | null = null
 let cancelConnect = false
 
 async function useCloud(c: CloudConfig | null, fresh: boolean) {
-  if (!c) { cloud = { status: 'off', folder: stored.settings.cloudFolder }; await engine.setCloud(null, fresh); online.hours.setCloud(null); online.medals.setCloud(null); push(); return }
+  if (!c) { cloud = { status: 'off', folder: stored.settings.cloudFolder }; await engine.setCloud(null, fresh); online.hours.setCloud(null); online.medals.setCloud(null); carry.setCloud(null); push(); return }
   const rcloud = openCloud(rc, c, stored.settings.cloudFolder)
   cloud = { status: 'ready', provider: c.provider, method: c.method, account: c.account, folder: stored.settings.cloudFolder }
   await engine.setCloud(rcloud, fresh)
   online.hours.setCloud(rcloud)
   online.medals.setCloud(rcloud)
+  carry.setCloud(rcloud, fresh)
   push()
   try {
     await reachCloud()
@@ -865,7 +868,7 @@ const handlers: Handlers = {
     for (const k of ['favorite', 'hidden', 'saveAuto', 'savePull', 'noUmu'] as const) if (k in p) g[k] = !!p[k]
     if ('winePrefix' in p) await refreshLinux()
     // The new name may be the one that box art is filed under.
-    if ('customTitle' in p && g.emu && !g.customCover) { await covers.forget(id); boxArt.forget(id); g.cover = Date.now() }
+    if ('customTitle' in p && g.emu && !g.customCover) { await covers.forget(id, true); boxArt.forget(id); g.cover = Date.now() }
     await library.save()
     push()
   },
@@ -990,6 +993,7 @@ const handlers: Handlers = {
     if ('chat' in p) online.syncChats()
     if (p.medals) void online.loadMedals()
     if (before !== s.cloudFolder && stored.cloud) await useCloud(stored.cloud, true)
+    carry.soon()
     push()
   },
   async cloudConnect(id, method, values) {
@@ -1177,6 +1181,10 @@ const handlers: Handlers = {
   async batteryReport(list) {
     batteries.report((Array.isArray(list) ? list : []).slice(0, 8).map((b) => ({ id: String(b.id).slice(0, 80), name: String(b.name).slice(0, 80), kind: b.kind === 'pc' ? 'pc' : 'controller', percent: Math.min(100, Math.max(0, Math.round(Number(b.percent) || 0))), rough: b.rough || undefined, charging: b.charging || undefined })))
   },
+  async useSettings(id) {
+    const n = await carry.use(id === null ? null : String(id))
+    if (n) toast('good', id === 'back' ? 'Your settings from before are back.' : 'Those settings are in use now.')
+  },
   async batteryRefresh() { await batteries.refresh() },
   async headsets(what) {
     const h = batteries.headsets
@@ -1287,7 +1295,9 @@ const handlers: Handlers = {
     if (typeof p.name === 'string') s.profileName = cleanText(p.name, 32) || undefined
     if (p.picture === 'none' || online.views().some((a) => a.id === p.picture)) { s.profilePicture = p.picture; await fs.rm(ownPicture(), { force: true }) }
     s.nameAsked = true
+    stored.profileAt = Date.now()
     await saveStored()
+    carry.soon(4000)
     push()
   },
   async pickPicture() {
@@ -1299,7 +1309,9 @@ const handlers: Handlers = {
     await writeAtomic(ownPicture(), data)
     stored.settings.profilePicture = Date.now()
     stored.settings.nameAsked = true
+    stored.profileAt = Date.now()
     await saveStored()
+    carry.soon(4000)
     push()
     return true
   },
@@ -1428,7 +1440,7 @@ async function quitWhenIdle(last?: () => void) {
   win?.hide()
   over?.drop()
   pads?.stop()
-  await Promise.race([Promise.all([engine?.idle(), online?.stop(), link?.stop()]), new Promise((r) => setTimeout(r, 120_000))])
+  await Promise.race([Promise.all([engine?.idle(), online?.stop(), link?.stop(), carry?.idle()]), new Promise((r) => setTimeout(r, 120_000))])
   await rc?.stop()
   if (last) { last(); await new Promise((r) => setTimeout(r, 500)) }
   app.exit(0)
@@ -1691,6 +1703,7 @@ async function drawArt(url: string): Promise<Picture> {
   if (u.hostname === 'me') return own(await fs.readFile(ownPicture()).catch(() => null))
   const kind = u.hostname === 'hero' ? 'hero' : 'cover', id = decodeURIComponent(u.pathname.slice(1)), g = library.games.get(id)
   let data = g ? await fs.readFile(covers.file(id, kind)).catch(() => null) : null
+  if (!data && g?.emu && !g.customTitle) { const b = await carry.saved(g, kind); if (b) { await writeAtomic(covers.file(id, kind), b.data); data = await fs.readFile(covers.file(id, kind)).catch(() => null); g[kind] = b.at; if (b.chosen) { if (kind === 'cover') g.customCover = true; else g.customHero = true } void library.save() } }
   // Box art of emulator games is fetched the first time their cover comes on screen.
   if (!data && g?.emu && kind === 'cover' && (await boxArt.get(id, g.customTitle ? { ...g.emu, name: g.customTitle, tags: undefined } : g.emu, g.customTitle || g.title, covers.file(id, kind)))) data = await fs.readFile(covers.file(id, kind)).catch(() => null)
   // Games that aren't installed get theirs the same way, or a large account would load a thousand pictures at once.
@@ -1705,7 +1718,7 @@ async function main() {
   await fs.rm(path.join(dataDir, 'tmp'), { recursive: true, force: true }).catch(() => {})
   const j: Partial<Stored> = { ...(await readJson<Partial<Stored>>(path.join(dataDir, 'settings.json'))), ...(portable && (await readJson<Partial<Stored>>(path.join(pcDir, 'pc.json')))) }
   stored = {
-    settings: { ...DEFAULTS, ...j?.settings }, setupDone: j?.setupDone ?? false, cloud: j?.cloud ?? null, lastSync: j?.lastSync, window: j?.window, cloudName: j?.cloudName, news: Array.isArray(j?.news?.changes) ? j.news : undefined,
+    settings: { ...DEFAULTS, ...j?.settings }, setupDone: j?.setupDone ?? false, cloud: j?.cloud ?? null, lastSync: j?.lastSync, window: j?.window, cloudName: j?.cloudName, profileAt: j?.profileAt ?? (j?.settings?.profileName || j?.settings?.profilePicture ? 1 : undefined), carried: j?.carried, news: Array.isArray(j?.news?.changes) ? j.news : undefined,
     device: j?.device ?? { id: randomBytes(3).toString('hex'), name: usualDevice() },
   }
   if (tookOver) {
@@ -1811,6 +1824,25 @@ async function main() {
     arrived(g) { void fetchCovers(); void refreshLinux().then(push); void engine.refreshAll().catch(() => {}); push(); void g },
   })
   await online.init()
+  carry = new Carry({
+    dir: dataDir, device: stored.device, version: app.getVersion(), settings: () => stored.settings, usual: DEFAULTS, apply: async (p) => { await handlers.setSettings(p); for (const k of ['padMaps', 'modsMuted'] as const) if (p[k]) stored.settings[k] = [...new Set([...(stored.settings[k] ?? []), ...p[k]])]; await saveStored() },
+    profile: () => ({ at: stored.profileAt ?? 0, name: stored.settings.profileName, picture: typeof stored.settings.profilePicture === 'number' ? 'own' : stored.settings.profilePicture }), picture: ownPicture(),
+    async setProfile(p, own) {
+      const s = stored.settings
+      stored.profileAt = p.at
+      s.profileName = p.name ? cleanText(p.name, 32) || undefined : undefined
+      if (own) { await writeAtomic(ownPicture(), own); s.profilePicture = Date.now() } else { s.profilePicture = p.picture === 'none' || (p.picture && p.picture !== 'own' && online.views().some((a) => a.id === p.picture)) ? p.picture : undefined; await fs.rm(ownPicture(), { force: true }) }
+      if (p.name) s.nameAsked = true
+      await saveStored()
+    },
+    isPicture: (b) => pictureKind(b) !== 'application/octet-stream', trophies: online.trophies, games: () => library.games.values(), art: covers,
+    arrived(g) { void library.save(); push(); void g }, busy: () => !!runView, free: () => (cloud.total && cloud.used !== undefined ? cloud.total - cloud.used : undefined), changed: push,
+    asked: () => !!stored.carried, async setAsked() { stored.carried = true; await saveStored() },
+  })
+  await carry.init()
+  covers.backup = (g, kind) => carry.saved(g, kind)
+  covers.changed = () => carry.soon(30_000)
+  online.trophies.saved = () => carry.soon(60_000)
   artwork = new Artwork({ vault: online.vault, fetch: fetchNet, grid: new GridDb(online.vault, fetchNet), box: boxArt, dir: path.join(dataDir, 'art'), steam: steamIdOf })
   const releases = new Releases(fetchNet)
   mods = new Mods({ dir: dataDir, pcDir, env, seven, releases, fetch: fetchNet, changed: push, options: LINUX ? async (app) => { const f = await localConfig(env), t = f && (await readText(f)); return t ? readOptions(t, app) : undefined } : undefined })

@@ -148,6 +148,7 @@ export interface Game extends FoundGame {
   cover?: number
   hero?: number
   customCover?: boolean
+  customHero?: boolean
 }
 
 export type SaveState = 'none' | 'unknown-location' | 'local' | 'pending' | 'synced' | 'conflict' | 'working' | 'error'
@@ -316,6 +317,19 @@ export interface BatteryView {
   charging?: boolean
   /** Earbuds: each of them, and their case. */
   parts?: BatteryPart[]
+}
+/** What is in the cloud besides saves. */
+export interface BackupView {
+  at?: number
+  error?: string
+  /** Pictures on their way, or how many there are. */
+  art?: { done: number; total: number }
+  /** Other PCs whose settings can be used here. */
+  pcs: { id: string; name: string; at: number }[]
+  /** A new launcher: ask if the settings of this PC should be used. */
+  offer?: string
+  /** Settings were taken over, and the ones from before are still there. */
+  undo?: boolean
 }
 export interface BatteryPart { part?: 'left' | 'right' | 'case'; percent: number; charging?: boolean; /** When it was told. Only for the main process. */ at?: number }
 export interface Settings {
@@ -700,6 +714,7 @@ export interface AppState {
   /** An update came by itself: what is new since the version before. */
   news?: { from: string; changes: { version: string; notes: string; at?: number }[] }
   batteries: BatteryView[]
+  backup: BackupView
   /** `version`: SDL reads the controllers. Without it, the window does that itself. */
   pads: { version?: string; failed?: boolean; list: PadInfo[] }
   fullscreen: boolean
@@ -851,6 +866,8 @@ export interface Api {
   /** Levels that only the window can read. */
   batteryReport(list: BatteryView[]): Promise<void>
   batteryRefresh(): Promise<void>
+  /** Settings of another PC from the backup. "back": those from before. Null: not now. */
+  useSettings(id: string | null): Promise<void>
   /** HeadsetControl, for headsets with a USB receiver. `command`: what Linux needs once. */
   headsets(what?: 'get' | 'remove'): Promise<{ there: boolean; own: boolean; found: number; command?: string }>
   /** Hands on one controller as it is, for setting it up. Without an id it stops. */

@@ -10,6 +10,10 @@ const CDN = 'https://shared.steamstatic.com/store_item_assets/steam/apps'
 /** Keeps a copy of each game's artwork in the launcher's own folder. */
 export class Covers {
   private tried = new Set<string>()
+  /** The backup in the cloud, which comes before every other place. */
+  backup?: (g: Game, kind: 'cover' | 'hero') => Promise<{ data: Buffer; chosen: boolean; at: number } | null>
+  /** There are new pictures. */
+  changed?: () => void
   constructor(private dir: string, private fetch: Fetch, private steamIdFor: (g: Game) => string | undefined, private more?: (g: Game) => Promise<{ cover?: string; hero?: string }>, private shrink?: (b: Buffer) => Buffer | null) {}
 
   file(id: string, kind: 'cover' | 'hero') { return path.join(this.dir, `${encodeURIComponent(id).replace(/%/g, '_')}.${kind}`) }
@@ -38,6 +42,14 @@ export class Covers {
       const file = this.file(g.id, kind)
       if (await exists(file)) { if (!g[kind]) { g[kind] = 1; changed = true } continue }
       const local = kind === 'cover' ? g.coverFile : g.heroFile
+      const own = this.anew.has(g.id) ? null : await this.backup?.(g, kind).catch(() => null)
+      if (own) {
+        await writeAtomic(file, own.data)
+        g[kind] = own.at
+        if (kind === 'cover') g.customCover = own.chosen || undefined; else g.customHero = own.chosen || undefined
+        changed = true
+        continue
+      }
       let ok = !!local && (await this.copy(local, file).then(() => true, () => false))
       const key = `${g.id}/${kind}`
       if (!ok && !this.tried.has(key)) {
@@ -52,6 +64,7 @@ export class Covers {
       const v = ok ? Date.now() : 0
       if (!!g[kind] !== ok) { g[kind] = v; changed = true }
     }
+    if (changed) this.changed?.()
     return changed
   }
 
@@ -59,10 +72,14 @@ export class Covers {
   async setCustom(g: Game, from: string | Buffer, kind: 'cover' | 'hero' = 'cover') {
     if (typeof from === 'string') await this.copy(from, this.file(g.id, kind)); else await writeAtomic(this.file(g.id, kind), from)
     g[kind] = Date.now()
-    if (kind === 'cover') g.customCover = true
+    if (kind === 'cover') g.customCover = true; else g.customHero = true
+    this.changed?.()
   }
 
-  async forget(id: string) {
+  private anew = new Set<string>()
+  /** `other`: the game is another one now, and the picture in the backup belongs to the one before. */
+  async forget(id: string, other = false) {
+    if (other) this.anew.add(id)
     await Promise.all((['cover', 'hero'] as const).map((k) => fs.rm(this.file(id, k), { force: true })))
   }
 }
