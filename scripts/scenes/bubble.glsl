@@ -1,0 +1,5 @@
+
+vec3 back(vec2 p){ return mix(vec3(.25,.62,.35),vec3(.55,.85,1.),smoothstep(-.4,.3,p.y)); }
+void main(){ vec4 s=vec4(0.); for(int y=0;y<AA;y++) for(int x=0;x<AA;x++){ vec2 f=gl_FragCoord.xy+O+(vec2(x,y)+.5)/float(AA)-.5, q=(2.*f-R)/R.y*1.03; float d=length(q); if(d>1.) continue; float z=sqrt(max(1.-d*d,0.)),fr=pow(1.-z,2.3); vec3 ir=film(.42+.62*q.y+.45*noise(q*2.4+3.)+fr*.75); vec3 c=(ir*.75+.35)*fr*1.05+ir*.05*smoothstep(.1,.9,d);
+ c+=back(-q)*.10*smoothstep(.35,.95,d); c+=vec3(1.)*smoothstep(.17,.06,length((q-vec2(-.42,.52))*mat2(.8,.6,-.6,.8)*vec2(1.,2.1)))*.95; c+=vec3(.9,1.,1.)*smoothstep(.12,.0,abs(d-.85))*smoothstep(.1,.9,dot(normalize(q+1e-4),normalize(vec2(.55,-.85))))*.62; c+=vec3(1.)*smoothstep(.05,.02,length(q-vec2(.42,-.50)))*.7; c=clamp(c,0.,1.); float a=max(max(c.r,c.g),c.b); a*=smoothstep(1.,.985,d); s+=vec4(c/max(max(c.r,max(c.g,c.b)),.001)*a,a); }
+ s/=float(AA*AA); col=vec4(s.rgb/max(s.a,.001),s.a); }

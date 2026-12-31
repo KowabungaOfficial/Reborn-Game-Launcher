@@ -5,6 +5,7 @@ import type { AppState, ConflictInfo, Toast } from '../shared/types'
 import { ago, api, bytes, OVER, UiContext, useBrowse, useUi, when, type Route, type Ui } from './lib'
 import { Bar } from './parts/bar'
 import { Dialog } from './parts/bits'
+import { bend } from './lens'
 import { AddOne, FolderScan, PickExe } from './parts/adding'
 import { NeedEmulator, RomImport } from './parts/emulators'
 import { Installs } from './parts/Installs'
@@ -27,6 +28,9 @@ import { ProfileDialog } from './parts/people'
 import { PadKeys, StageFrame } from './parts/keys'
 import { Chooser } from './parts/chooser'
 import { WindowHints, windowPress } from './parts/hints'
+
+/** Where each one rises, its size, how long it takes, and how far it is at the start. They keep to the edges, where nothing lies in front. */
+const BUBBLES = [[-.4, 58, 52, 8], [1.6, 22, 38, 30], [97.2, 74, 60, 21], [95.4, 26, 41, 5], [48, 34, 47, 40], [99, 40, 55, 47], [20, 20, 36, 14]] as const
 
 export function App() {
   const [s, setS] = useState<AppState>()
@@ -68,6 +72,9 @@ export function App() {
     mq.addEventListener('change', set)
     return () => mq.removeEventListener('change', set)
   }, [s?.settings.theme])
+  const style = s?.settings.style, tint = s?.settings.tint
+  useEffect(() => { const d = document.documentElement; if (style && style !== 'usual') d.dataset.style = style; else delete d.dataset.style; d.style.setProperty('--tinted', String((tint ?? 40) / 100)); return style === 'glass' ? bend() : undefined }, [style, tint])
+  useEffect(() => { document.documentElement.toggleAttribute('data-playing', s?.run?.phase === 'running') }, [s?.run?.phase])
   useLayoutEffect(() => { if (s) setColors(s.settings.colors) }, [s?.settings.colors])
   // Fullscreen shows everything larger, so it can be read from a sofa.
   const big = OVER || (!!s?.fullscreen && s.setupDone), gaming = !!s?.device.gaming, held = !!s?.device.handheld && !!s.fullscreen
@@ -168,6 +175,7 @@ export function App() {
   const offer = s.mods.find((m) => `${m.gameId} ${m.id}` === s.modAsk)
   return (
     <UiContext value={ui}>
+      {!OVER && style !== 'usual' && <div className={route.page === 'library' && browse.view === 'grid' ? 'scene' : 'scene soft'} aria-hidden="true">{BUBBLES.map(([x, d, t, w], i) => <i key={i} style={{ '--x': `${x}vw`, '--d': `${d}px`, '--t': `${t}s`, '--w': `-${w}s` } as React.CSSProperties} />)}</div>}
       {OVER ? <Over route={route} /> : big ? <Big route={route} /> : <><Bar route={route} query={query} setQuery={setQuery} search={search} />
       <main ref={scroller} key={route.page} className={s.setupDone && (route.page === 'stores' || route.page === 'chat' || (route.page === 'library' && browse.view === 'details')) ? 'still' : undefined}>
         {!s.setupDone ? <Setup /> : route.page === 'library' ? <Library query={query} clear={() => setQuery('')} />

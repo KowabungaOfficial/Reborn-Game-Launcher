@@ -9,7 +9,7 @@ import { hourKey } from '../src/main/online/hours'
 import { Trophies } from '../src/main/online/trophies'
 import { folderCloud, put, read, tmp } from './helpers'
 
-const USUAL = { theme: 'dark', copies: true, keep: 5, umu: true, playButtons: false, modsMuted: [], medalPlace: 'bottom' } as unknown as Settings
+const USUAL = { theme: 'dark', style: 'usual', tint: 40, copies: true, keep: 5, umu: true, playButtons: false, modsMuted: [], medalPlace: 'bottom' } as unknown as Settings
 const picture = (n: number) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(3000, n)])
 const steam = (id: string, more: Partial<Game> = {}) => ({ id: `steam:${id}`, source: 'steam', sourceId: id, title: `Game ${id}`, installDir: '/x', ...more }) as Game
 

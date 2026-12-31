@@ -334,6 +334,10 @@ export interface BackupView {
 export interface BatteryPart { part?: 'left' | 'right' | 'case'; percent: number; charging?: boolean; /** When it was told. Only for the main process. */ at?: number }
 export interface Settings {
   theme: 'system' | 'dark' | 'light'
+  /** How surfaces look: the launcher's own way, glossy with a sky and bubbles, or clear glass. */
+  style: 'usual' | 'aero' | 'glass'
+  /** Glass: from 0, clear, to 100, tinted. */
+  tint: number
   stores: StoreId[] | null
   /** Store apps the person has already been asked about. */
   askedStores: StoreId[]

@@ -98,7 +98,7 @@ app.setAppUserModelId('io.github.kowabungaofficial.RebornGameLauncher')
 protocol.registerSchemesAsPrivileged([{ scheme: 'art', privileges: { standard: true, secure: true } }])
 
 const DEFAULTS: Settings = {
-  theme: 'dark', stores: null, askedStores: [], gameFolders: [], uploadAfterPlay: true, fetchBeforePlay: true, copies: true, keep: 5,
+  theme: 'dark', style: 'usual', tint: 40, stores: null, askedStores: [], gameFolders: [], uploadAfterPlay: true, fetchBeforePlay: true, copies: true, keep: 5,
   minimizeOnPlay: true, closeToTray: false, openAtLogin: false, cloudFolder: 'Reborn Game Launcher', proton: 'latest:ge', umu: true,
   updateNotices: true, modOffers: true, modsMuted: [], startFullscreen: false, playButtons: false, batteries: true, padFullReports: true,
   nameAsked: false, installDir: '', askInstall: true, autoUpdateGames: true, sharePlaying: true, chat: true, gamePass: false, riotLocal: false, medals: true, hear: true, medalNotes: true, medalSound: true, medalPlace: 'bottom', findSaves: true, recomps: true,
@@ -603,7 +603,7 @@ async function tellMedal(game: string, t: Pick<TrophyView, 'name' | 'about' | 'i
   const wayland = LINUX && !device.gaming && !!process.env.WAYLAND_DISPLAY && app.commandLine.getSwitchValue('ozone-platform') !== 'x11'
   if (wayland && !process.env.DISPLAY) { if (Notification.isSupported()) new Notification({ title: `${t.name}${t.points ? `, ${t.points} points` : ''}`, body: t.about || game, icon: picture && !picture.isEmpty() ? picture : iconPath() }).on('click', () => { if (id) openMedals(id) }).show(); return }
   cards ??= wayland ? new CardHelper(onCard) : new CardWindow({ event: onCard, gamescope: device.gaming, solid: () => LINUX && !seeThrough(toolFile('koffi', 'koffi.node')), on: () => { const r = desk?.rect(); return r && screen.getDisplayMatching(screen.screenToDipRect(null, r)).bounds } })
-  cards.show(card, { theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light', colors: stored.settings.colors, place: stored.settings.medalPlace })
+  cards.show(card, { theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light', colors: stored.settings.colors, style: stored.settings.style, place: stored.settings.medalPlace })
 }
 
 /** Right after a game was installed: what it needs and doesn't have yet. */
@@ -972,6 +972,8 @@ const handlers: Handlers = {
     const before = s.cloudFolder
     for (const k of ['copies', 'uploadAfterPlay', 'fetchBeforePlay', 'umu', 'minimizeOnPlay', 'closeToTray', 'openAtLogin', 'updateNotices', 'updateAuto', 'modOffers', 'startFullscreen', 'playButtons', 'batteries', 'padFullReports', 'askInstall', 'autoUpdateGames', 'sharePlaying', 'gamePass', 'riotLocal', 'chat', 'medals', 'medalNotes', 'medalSound', 'findSaves', 'recomps', 'nameAsked', 'overGame', 'hear'] as const) if (typeof p[k] === 'boolean') s[k] = p[k]
     if (p.theme && ['system', 'dark', 'light'].includes(p.theme)) { s.theme = p.theme; nativeTheme.themeSource = p.theme; paintTitleBar() }
+    if (p.style && ['usual', 'aero', 'glass'].includes(p.style)) { s.style = p.style; paintTitleBar(); win?.setBackgroundColor(backColor()) }
+    if (typeof p.tint === 'number') s.tint = Math.min(100, Math.max(0, Math.round(p.tint) || 0))
     if ('colors' in p) { s.colors = cleanColors(p.colors); paintTitleBar(); win?.setBackgroundColor(backColor()) }
     if (p.padConfirm && ['auto', 'south', 'east'].includes(p.padConfirm)) s.padConfirm = p.padConfirm
     if (p.medalPlace && CARD_PLACES.includes(p.medalPlace)) s.medalPlace = p.medalPlace
@@ -1343,10 +1345,12 @@ const handlers: Handlers = {
 /** The window's buttons lie on the page's own background; only their signs have a color. */
 const SIGNS = { dark: { on: '#b4c5d6', shaded: '#4d5a68' }, light: { on: '#3b566c', shaded: '#2b3f50' } }
 const BAR_HEIGHT = 52
+/** Seen for a moment, until the picture behind the page is there. */
+const STYLES = { aero: { dark: '#04303f', light: '#a9dcf7' }, glass: { dark: '#0a1a33', light: '#dcedff' } }
 let shaded = false
 const look = () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light')
 const colorsNow = () => palette(look(), stored.settings.colors?.[look()])
-const backColor = () => colorsNow()?.['--bg'] ?? USUAL[look()].back
+const backColor = () => (stored.settings.style !== 'usual' ? STYLES[stored.settings.style][look()] : colorsNow()?.['--bg'] ?? USUAL[look()].back)
 const overlay = () => ({ color: '#00000000', symbolColor: (!shaded && colorsNow()?.['--soft']) || SIGNS[look()][shaded ? 'shaded' : 'on'], height: BAR_HEIGHT })
 const paintTitleBar = () => { try { win?.setTitleBarOverlay(overlay()) } catch { /* window without overlay */ } }
 

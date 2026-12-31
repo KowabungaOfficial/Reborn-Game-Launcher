@@ -100,6 +100,7 @@ export function palette(look: Look, picked: Colors | undefined): Record<string, 
     '--text': text, '--soft': readable(mix(text, bg, .24), grounds, 5.5, dark), '--faint': readable(mix(text, bg, .4), grounds, 4.5, dark),
     '--blue': blue, '--blue-down': fromLch([Math.min(.97, Math.max(.1, l2 + (dark && l2 < .9 ? .06 : -.07))), c2, mh]), '--on-blue': onBlue, '--blue-text': word, '--good': word,
     '--frame': dark ? `rgb(from ${blue} r g b / .5)` : fromLch([l2 - .04, c2, mh]), '--flash': dark ? '#ffffff' : fromLch([.5, Math.min(.16, mc + .03), mh]),
+    ...(picked.main || picked.glow ? { '--scene-tint': `rgb(from ${picked.main ? fromLch([.6, Math.min(.12, mc), mh]) : glow} r g b / .86)` } : {}),
     '--dusk': mix(bg, glow, .2), '--shift': String(Math.round(mh - lchOf(u.main)[2])), '--pale': String(Math.round(Math.min(1.4, mc / lchOf(u.main)[1]) * 100) / 100), ...(dark ? {} : { '--shadow': `0 18px 50px rgb(from ${fromLch([.4, Math.min(.1, mc), mh])} r g b / .22)` }),
     '--warn': readable(dark ? '#ffcb80' : '#874c00', grounds, 4.5, dark), '--bad': readable(dark ? '#ff9d8f' : '#ae281b', grounds, 4.5, dark),
   }

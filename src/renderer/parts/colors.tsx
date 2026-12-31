@@ -15,11 +15,16 @@ const useLook = (): Look => {
   return s.settings.theme === 'system' ? (light ? 'light' : 'dark') : s.settings.theme
 }
 
-/** Dark or light, ready-made sets, and every color by itself. */
+const STYLES: { id: Settings['style']; name: string; about: string }[] = [{ id: 'usual', name: 'Reborn', about: 'Calm, with a soft light behind it' }, { id: 'aero', name: 'Aero', about: 'Sky, water and glossy buttons' }, { id: 'glass', name: 'Glass', about: 'Clear sheets that float' }]
+
+/** Style, dark or light, ready-made sets, and every color by itself. */
 export function ColorSettings() {
-  const { s, fail } = useUi(), look = useLook(), now = s.settings.colors, chosen = setOf(now), [open, setOpen] = useState<keyof Colors>()
+  const { s, fail } = useUi(), look = useLook(), now = s.settings.colors, chosen = setOf(now), [open, setOpen] = useState<keyof Colors>(), later = useRef(0)
   const save = (c: Settings['colors']) => void api.setSettings({ colors: cleanColors(c) }).catch(fail)
+  const st = s.settings, pick = (style: Settings['style']) => void api.setSettings({ style }).catch(fail)
   return <>
+    <div className="styles" role="group" aria-label="Style">{STYLES.map((x) => <button key={x.id} aria-pressed={st.style === x.id} onClick={() => pick(x.id)}><span className={`style-${x.id}`} data-light={look === 'light' || undefined}><i /><i /><i />{st.style === x.id && <Icon name="check" />}</span><b>{x.name}</b><small>{x.about}</small></button>)}</div>
+    {st.style === 'glass' && <div className="row"><div><b>Glass</b><p className="help">How much of what is behind shows through.</p></div><label className="tint"><span>Clear</span><input type="range" min={0} max={100} step={5} aria-label="Glass, from clear to tinted" defaultValue={st.tint} key={st.tint} onInput={(e) => document.documentElement.style.setProperty('--tinted', String(Number(e.currentTarget.value) / 100))} onChange={(e) => { const v = Number(e.target.value); clearTimeout(later.current); later.current = window.setTimeout(() => void api.setSettings({ tint: v }).catch(fail), 350) }} /><span>Tinted</span></label></div>}
     <div className="row"><b>Look</b><Select label="Look" value={s.settings.theme} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'Same as system' }]} onChange={(v) => void api.setSettings({ theme: v as Settings['theme'] }).catch(fail)} /></div>
     <div className="color-sets" role="group" aria-label="Ready-made colors">{SETS.map((x) => { const c = { ...USUAL[look], ...x[look] }; return <button key={x.id} aria-pressed={chosen?.id === x.id} onClick={() => save({ dark: x.dark, light: x.light })}>
       <span style={{ background: `radial-gradient(circle at 60% 20%, color-mix(in srgb, ${c.glow} 55%, ${c.back}), ${c.back} 80%)` }}><i style={{ background: c.main }} />{chosen?.id === x.id && <Icon name="check" />}</span>{x.name}</button> })}</div>

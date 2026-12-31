@@ -3,4 +3,4 @@ export interface Card { name: string; game: string; /** The game's number, for a
 export const CARD_PLACES = ['bottom', 'top', 'bottom-right', 'top-right'] as const
 export type CardPlace = (typeof CARD_PLACES)[number]
 /** What the pop-up looks like: the launcher's colors, and where it stands. */
-export interface CardLook { theme: 'dark' | 'light'; colors?: unknown; place: CardPlace }
+export interface CardLook { theme: 'dark' | 'light'; colors?: unknown; style?: 'usual' | 'aero' | 'glass'; place: CardPlace }

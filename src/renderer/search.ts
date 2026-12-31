@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 
 /** Other words that people look for. What stands on the page is found anyway. */
 const ALSO: Record<string, string> = {
-  profile: 'name picture avatar account user device pc', colors: 'theme dark light mode appearance style design background accent look', controllers: 'gamepad joystick buttons xbox playstation nintendo guide overlay game bar battery',
+  profile: 'name picture avatar account user device pc', colors: 'theme dark light mode appearance style design background accent look frutiger liquid clear transparent transparency tinted', controllers: 'gamepad joystick buttons xbox playstation nintendo guide overlay game bar battery',
   accounts: 'sign in log in login sign out stores steam epic gog ea ubisoft battle.net amazon itch', medals: 'trophies points retroachievements notification popup pop-up sound overlay', copies: 'backup save history versions restore undo',
   cloud: 'backup sync google drive onedrive dropbox nextcloud webdav restore settings artwork', games: 'steam gog epic library folder scan add import installers network drive nas', downloads: 'install folder location path update', launchers: 'epic ea app ubisoft connect battle.net rockstar install',
   emulators: 'roms retroarch dolphin console', art: 'covers pictures images steamgriddb igdb background hero', mods: 'reborn revived', proton: 'wine umu linux compatibility ge-proton', deck: 'steam deck decky gaming mode', handheld: 'rog ally legion go startup',

@@ -114,6 +114,7 @@ async function show(x: Card): Promise<void> {
 
 const look: Partial<CardLook> = JSON.parse(q.get('look') ?? '{}')
 document.documentElement.dataset.theme = 'dark' // it lies over a game, so it is dark in both looks
+if (look.style && look.style !== 'usual') document.documentElement.dataset.style = look.style
 const own = cleanColors(look.colors)
 setColors(look.theme === 'light' ? { dark: { main: own?.light?.main } } : { dark: own?.dark })
 if (q.has('full')) $('.stage').dataset.full = look.place ?? 'bottom'

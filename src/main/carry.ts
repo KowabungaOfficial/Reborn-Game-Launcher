@@ -27,7 +27,7 @@ const flag = (v: unknown) => typeof v === 'boolean', one = (...of: string[]) => 
  * in here any more is left out, what the backup doesn't have keeps its usual value, and a value that this version doesn't know is ignored.
  */
 export const CARRIED: { [K in keyof Settings]?: (v: unknown) => boolean } = {
-  theme: one('system', 'dark', 'light'), colors: (v) => !!v && typeof v === 'object',
+  theme: one('system', 'dark', 'light'), style: one('usual', 'aero', 'glass'), tint: (v) => typeof v === 'number' && v >= 0 && v <= 100, colors: (v) => !!v && typeof v === 'object',
   uploadAfterPlay: flag, fetchBeforePlay: flag, copies: flag, keep: (v) => typeof v === 'number' && v >= 1 && v <= 500, findSaves: flag,
   minimizeOnPlay: flag, closeToTray: flag, updateNotices: flag, updateAuto: flag, playButtons: flag, batteries: flag, padFullReports: flag, overGame: flag,
   padConfirm: one('auto', 'south', 'east'), padLook: (v) => typeof v === 'string' && /^[a-z0-9]{2,9}$/.test(v), padMaps: (v) => Array.isArray(v) && v.length <= 60 && v.every((x) => typeof x === 'string' && x.length < 2000 && /^[0-9a-f]{32},/i.test(x)),
