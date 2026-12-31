@@ -27,7 +27,9 @@ export class Trophies {
     this.score = [...by.values()].reduce((n, x) => n + x, 0)
   }
   /** Lists from before there were points. */
-  async upgrade() { for (const [id, c] of Object.entries(this.counts)) if (c.points === undefined && c.at) { const k = await this.list(id); if (k?.items.length) await this.put(id, k.from, k.items, { key: c.key, real: k.from === 'xbox' || k.from === 'epic', at: k.at }) } }
+  async upgrade(key: (game: string) => string | undefined) {
+    for (const [id, c] of Object.entries(this.counts)) if (c.points === undefined && c.at) { const k = await this.list(id); if (k?.items.length) await this.put(id, k.from, k.items, { key: c.key ?? key(id), real: k.from === 'xbox' || k.from === 'epic' || (k.from === 'own' && k.items.every((t) => t.points !== undefined)), at: k.at }) }
+  }
   save() { this.add(); return writeAtomic(this.index, JSON.stringify({ counts: this.counts, recent: this.recent })) }
 
   async list(game: string): Promise<Kept | null> {

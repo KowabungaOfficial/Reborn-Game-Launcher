@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import fs from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path'
+import { Trophies } from '../src/main/online/trophies'
 import { award } from '../src/shared/points'
 import { cardBounds, together } from '../src/main/cards'
 
@@ -43,4 +45,12 @@ describe('the pop-up', () => {
 it('several at once come as one', () => {
   expect(together([{ name: 'A', game: 'Sky', points: 10, sound: true }, { name: 'B', game: 'Sky', points: 25, sound: true }])).toEqual({ name: 'Sky', game: 'Sky', count: 2, points: 35, sound: true })
   expect(together([{ name: 'A', game: 'Sky', points: 10, sound: false }, { name: 'B', game: 'Sea', sound: false }, { name: 'C', game: 'Sea', count: 4, sound: false }])).toMatchObject({ name: 'In several games', count: 6, points: 10 })
+})
+it('gives lists of older versions their points', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rgl-old-')), a = new Trophies(dir); await a.init()
+  await a.put('steam:1', 'steam', [{ id: 'a', name: 'A', done: true, at: 5 }, { id: 'b', name: 'B', done: false }]); await a.put('epic:1', 'epic', [{ id: 'x', name: 'X', done: true, points: 70 }, { id: 'y', name: 'Y', done: false, points: 30 }], { real: true })
+  for (const f of await fs.readdir(dir)) { const j = JSON.parse(await fs.readFile(path.join(dir, f), 'utf8')); delete j.worth; delete j.real; if (f !== 'index.json') for (const t of j.items) if (j.from === 'steam') delete t.points; for (const c of Object.values(j.counts ?? {}) as any[]) { delete c.points; delete c.max; delete c.key } await fs.writeFile(path.join(dir, f), JSON.stringify(j)) }
+  const b = new Trophies(dir); await b.init(); expect(b.score).toBe(0)
+  await b.upgrade((id) => `k-${id}`); expect(b.score).toBe(570); expect(b.counts['steam:1']).toMatchObject({ points: 500, max: 1000, key: 'k-steam:1', unlocked: 1 })
+  await b.upgrade(() => 'other'); expect(b.counts['steam:1']!.key).toBe('k-steam:1')
 })

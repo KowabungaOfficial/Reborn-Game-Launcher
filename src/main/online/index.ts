@@ -221,6 +221,7 @@ export class Online {
   async init() {
     await this.vault.load()
     await Promise.all([this.retro.init(), this.trophies.init(), this.downloads.init(), this.depot.init(), this.medals.init(), this.hours.init(this.games.values())])
+    await this.trophies.upgrade((id) => { const g = this.games.get(id); return g && hourKey(g) }).catch(() => {})
     this.unsent = (await readJson(this.unsentFile)) ?? []
     for (const id of [...this.shops, 'retro'] as AccountId[]) if (this.shop(id).who()) this.accounts[id] = { status: 'on', games: id === 'retro' ? undefined : this.count(id) }
     this.friends = ((await readJson<FriendView[]>(this.friendsFile)) ?? []).filter((f) => this.has(f.from)).map((f) => ({ ...f, state: 'offline', game: undefined, gameId: undefined, note: undefined }))
