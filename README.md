@@ -473,9 +473,15 @@ Settings, Cloud saves has one dropdown:
 | Other clouds | Google Drive, Microsoft OneDrive, Dropbox, Apple iCloud Drive, MEGA, Icedrive, pCloud, Koofr, Box, IDrive, Sync.com, Jottacloud, Tresorit |
 | Your own storage | WebDAV, S3-compatible storage, any synced folder |
 
-- **How:** after you play, the save is uploaded. Before you play, a newer save is fetched. If two PCs both have new progress,
-  the launcher asks which one goes on; the other one stays in the list.
-- **History:** the last 15 saves of each game are kept (you can change that) and you can go back to any of them.
+- **How:** when you stop playing, the save of that game is uploaded. Before you play, a newer save is fetched. If two PCs both have new
+  progress, the launcher asks which one goes on; the other one stays in the list.
+- **Games you start without the launcher,** such as from Steam or the desktop, are uploaded when they end too, while the launcher is open or in
+  the tray. If it was closed, it catches up the next time you open it.
+- **Without internet** the save stays on this PC, and the launcher uploads it by itself as soon as it can.
+- **Without a cloud** nothing is uploaded. The launcher only keeps copies on this PC.
+- **History:** the last 15 saves of each game are kept, on this PC and in the cloud, and you can go back to any of them. Settings, Cloud backup
+  has 5 to 100. A new one is only made when something changed. Before you go back to an older save, the current one is kept as well (the last
+  five of those, on this PC).
 - **Between Windows and Linux:** a save from a Windows PC goes to the right place in a game's Proton prefix, and back.
 - **Steam Cloud:** games that have it are only backed up, so the two don't get in each other's way.
 - **Sync.com and Tresorit** don't let other apps sign in. The launcher uses the folder that their own app keeps in sync. The

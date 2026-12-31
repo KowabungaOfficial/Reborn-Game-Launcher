@@ -49,6 +49,7 @@ import type { RegTree } from './reg'
 import { BTN, mapGuid, type PadMode } from '../shared/pad'
 import { DeckLink, linkDir, type LinkHost } from './link'
 import { CardHelper, CardWindow, seeThrough } from './cards'
+import { Elsewhere, linuxLook, windowsLook } from './elsewhere'
 import { CARD_PLACES, type Card } from '../shared/card'
 import { Combo, handheldOf, openDesk, readPc, windowsDrives, type Desk } from './handheld'
 import { decky, launchTools, PLUGIN_ZIP } from './tools'
@@ -380,12 +381,43 @@ async function useCloud(c: CloudConfig | null, fresh: boolean) {
   online.medals.setCloud(rcloud)
   push()
   try {
-    await engine.refreshAll()
-    await adoptSaves([...library.games.values()])
-    if (cloud.status === 'error') cloud = { ...cloud, status: 'ready', message: undefined }
-    push()
+    await reachCloud()
     void rcloud.about().then((a) => { cloud = { ...cloud, ...a }; push() })
-  } catch (e) { cloud = { ...cloud, status: 'error', message: errorText(e) }; push() }
+  } catch (e) { cloud = { ...cloud, status: 'error', message: errorText(e) }; push(); tryLater() }
+}
+async function reachCloud() {
+  await engine.refreshAll()
+  await adoptSaves([...library.games.values()])
+  if (cloud.status === 'error') cloud = { ...cloud, status: 'ready', message: undefined }
+  push()
+}
+
+/** Saves that couldn't be sent, by the id of their game. They are safe on this PC, and the launcher tries again by itself. */
+const owed = new Set<string>()
+let owedTimer: NodeJS.Timeout | undefined, owedTries = 0
+const OWED = (process.env.RGL_RETRY ?? '60,180,600,1800').split(',').map((n) => Number(n) * 1000)
+function tryLater(soon = false) {
+  clearTimeout(owedTimer)
+  owedTimer = setTimeout(() => void sendOwed().catch(() => tryLater()), soon ? 5000 : OWED[Math.min(owedTries++, OWED.length - 1)])
+  owedTimer.unref()
+}
+async function sendOwed() {
+  if (!stored.cloud || quitting || (!owed.size && cloud.status !== 'error')) { owedTries = 0; return }
+  if (cloud.status === 'error') {
+    await reachCloud()
+    // It was away since the start, so other games may wait as well.
+    if (stored.settings.uploadAfterPlay && !bulk) { owed.clear(); await backupAll(true) }
+  }
+  for (const id of [...owed]) {
+    const g = library.games.get(id)
+    if (g && !g.missing && wantsAuto(g) && id !== runView?.gameId) {
+      const r = await engine.backup(engineGame(g), 'changed')
+      if (r.uploaded) { stored.lastSync = Date.now(); await saveStored(); toast('good', `${g.customTitle || g.title}: save uploaded.`) }
+    }
+    owed.delete(id)
+  }
+  push()
+  if (owed.size) tryLater(); else owedTries = 0
 }
 
 /** Thousands of ROMs can be in the library, but only what was played has saves. */
@@ -402,9 +434,9 @@ async function emusWithSaves(games: (Game & { emu: EmuGame })[]): Promise<Game[]
   return out
 }
 
-async function backupAll(quiet: boolean) {
-  if (bulk) return
-  const all = [...library.games.values()].filter((g) => !g.missing && wantsAuto(g) && g.id !== runView?.gameId)
+async function backupAll(quiet: boolean, only: (g: Game) => boolean = () => true): Promise<number> {
+  if (bulk) return 0
+  const all = [...library.games.values()].filter((g) => !g.missing && wantsAuto(g) && g.id !== runView?.gameId && only(g))
   const games = [...all.filter((g) => !g.emu), ...(await emusWithSaves(all.filter(isEmu)))]
   let made = 0, failed = 0, conflicts = 0, uploaded = 0
   bulk = { done: 0, total: games.length, label: '' }
@@ -417,14 +449,16 @@ async function backupAll(quiet: boolean) {
         if (r.made) made++
         if (r.uploaded) uploaded++
         if (r.conflict) conflicts++
-      } catch { failed++ }
+      } catch { failed++; if (stored.cloud) owed.add(g.id) }
       bulk = { ...bulk, done: bulk.done + 1 }
     }
   } finally { bulk = undefined }
   if (uploaded) { stored.lastSync = Date.now(); await saveStored() }
+  if (owed.size) tryLater()
   push()
   if (conflicts) toast('info', conflicts === 1 ? 'One game has two different saves. Choose one on the Saves page.' : `${conflicts} games have two different saves. Choose on the Saves page.`)
   else if (!quiet) toast(failed ? 'bad' : 'good', failed ? `${failed} ${failed === 1 ? 'game' : 'games'} could not be backed up. See the Saves page.` : made ? `${made} new ${made === 1 ? 'save' : 'saves'} backed up.` : 'Everything is already backed up.')
+  return uploaded
 }
 
 // ---------------------------------------------------------------- playing
@@ -435,7 +469,31 @@ async function backupAfter(g: Game) {
     if (r.uploaded) { stored.lastSync = Date.now(); await saveStored() }
     if (r.conflict) toast('info', `${g.title}: another PC has newer progress. Choose which save to keep.`)
     else if (r.made) toast('good', r.uploaded ? `${g.title}: save uploaded.` : `${g.title}: save backed up on this PC.`)
-  } catch (e) { toast('bad', `${g.title}: ${errorText(e)}`) }
+    owed.delete(g.id)
+  } catch (e) {
+    const safe = !!stored.cloud && engine.summary(engineGame(g)).blocks[0]?.cloud === false
+    if (stored.cloud) { owed.add(g.id); owedTries = 0; tryLater() }
+    toast('bad', `${g.title}: ${errorText(e)}${safe ? ' The save is safe on this PC, and the launcher uploads it as soon as it can.' : ''}`)
+  }
+}
+
+/** A game that was started without the launcher, such as from Steam or the desktop, has ended. */
+async function endedElsewhere(what: { game: Game } | { emulator: string }, began: number) {
+  await new Promise((r) => setTimeout(r, 1500)) // the last writes of a closing game
+  if ('emulator' in what) {
+    const app = emus.apps.find((a) => a.key === what.emulator)
+    if (!app) return
+    await emus.reread(app).catch(() => {})
+    const n = await backupAll(true, (g) => isEmu(g) && emus.playerOf(g.emu)?.app.key === app.key)
+    if (n) toast('good', `${app.def.name}: ${n === 1 ? 'one save' : `${n} saves`} uploaded.`)
+    return
+  }
+  const g = library.games.get(what.game.id)
+  if (!g || g.missing || runView?.gameId === g.id) return
+  if (LINUX && g.source === 'steam' && !g.prefix) await rescan()
+  await learnSaves(g, began).catch((e) => console.error('saves', errorText(e)))
+  if (wantsAuto(g)) await backupAfter(g)
+  push()
 }
 
 /** What a game should have in its prefix: what the person chose, or whatever came with the game. */
@@ -805,7 +863,7 @@ const handlers: Handlers = {
     if (r.uploaded) { stored.lastSync = Date.now(); await saveStored() }
     toast(r.conflict ? 'info' : 'good', r.conflict ? 'Another PC has newer progress. Choose which save to keep.' : r.uploaded ? 'Save uploaded.' : r.made ? 'Save backed up on this PC.' : 'Nothing changed since the last save.')
   },
-  backupAll: () => backupAll(false),
+  backupAll: async () => { await backupAll(false) },
   saves: (id) => engine.snapshots(engineGame(game(id))),
   locations: (id) => engine.locations(engineGame(game(id))),
   async addSavePath(id, kind) {
@@ -1494,13 +1552,22 @@ const rate = () => {
 /** A handheld falls asleep in the middle of everything. */
 function watchPower() {
   let hold = -1
-  powerMonitor.on('resume', () => setTimeout(() => { online.woke(); void batteries.refresh() }, 4000))
+  powerMonitor.on('resume', () => setTimeout(() => { online.woke(); void batteries.refresh(); if (owed.size || cloud.status === 'error') tryLater(true) }, 4000))
   // A download keeps the PC awake, a paused one doesn't.
   setInterval(() => {
     const want = online.downloads.busy, on = hold >= 0 && powerSaveBlocker.isStarted(hold)
     if (want && !on) hold = powerSaveBlocker.start('prevent-app-suspension')
     if (!want && on) { powerSaveBlocker.stop(hold); hold = -1 }
   }, 15_000).unref()
+}
+
+/** Only with a cloud: then the save of a game that ran without the launcher is uploaded when it ends. */
+function watchElsewhere() {
+  try {
+    const look = LINUX ? linuxLook() : windowsLook(toolFile('koffi', 'koffi.node'))
+    new Elsewhere({ env, look, games: () => library.games.values(), emulators: () => emus.apps, own: () => runView?.gameId, ended: (w, began) => void endedElsewhere(w, began).catch((e) => console.error('elsewhere', errorText(e))) })
+      .start(() => !!stored.cloud && stored.settings.uploadAfterPlay && !quitting, Number(process.env.RGL_ELSEWHERE) || undefined)
+  } catch (e) { console.error('elsewhere', errorText(e)) }
 }
 
 async function main() {
@@ -1706,9 +1773,10 @@ async function main() {
   if (protons && stored.settings.proton.startsWith('latest:') && protons.builds.some((b) => b.family === stored.settings.proton.slice(7))) void protons.updateLatest(stored.settings.proton.slice(7)).then((b) => b && push(), () => {})
   if (stored.cloud) {
     await connected
-    // Catches games that were played without the launcher.
+    // Catches games that were played while the launcher was closed.
     if (cloud.status === 'ready' && stored.settings.uploadAfterPlay) await backupAll(true)
   }
+  watchElsewhere()
 }
 
 if (first) main().catch((e) => { dialog.showErrorBox('Reborn Game Launcher could not start', errorText(e)); app.exit(1) })

@@ -5,7 +5,7 @@ import type { Game, LaunchSpec } from '../shared/types'
 import { cleanEnv, powershellPath, run, type Env } from './env'
 import { isInside, list } from './fsx'
 
-export interface Proc { pid: number; name: string; exe: string; extra?: string }
+export interface Proc { pid: number; name: string; exe: string; extra?: string; /** The app id, for a flatpak. */ app?: string }
 
 /** Reports the running programs every few seconds, for as long as someone listens. */
 export function watchProcesses(env: Env, onList: (p: Proc[]) => void, every = 4000): () => void {
@@ -69,7 +69,7 @@ export async function linuxProcesses(): Promise<Proc[]> {
   return out
 }
 
-const NOT_THE_GAME = /^(steam|steamwebhelper|reaper|galaxyclient.*|epicgameslauncher|eadesktop|upc|ubisoftconnect|battle\.net|unitycrashhandler.*|crashreport.*|easyanticheat.*|beservice.*)(\.exe)?$/i
+export const NOT_THE_GAME = /^(steam|steamwebhelper|reaper|galaxyclient.*|epicgameslauncher|eadesktop|upc|ubisoftconnect|battle\.net|unitycrashhandler.*|crashreport.*|easyanticheat.*|beservice.*)(\.exe)?$/i
 
 export function belongsTo(p: Proc, g: Pick<Game, 'installDir' | 'steamAppId' | 'source'>, env: Env, exeNames: Set<string>): boolean {
   if (p.pid === process.pid || NOT_THE_GAME.test(p.name)) return false
@@ -88,7 +88,7 @@ export function belongsTo(p: Proc, g: Pick<Game, 'installDir' | 'steamAppId' | '
 }
 
 /** Other drives lie somewhere else: C:\Games\Foo\foo.exe is .../drive_c/Games/Foo/foo.exe. So the end of the folder has to match. */
-function endsAlike(file: string, dir: string): boolean {
+export function endsAlike(file: string, dir: string): boolean {
   const d = dir.replace(/\/+$/, '').toLowerCase(), last = d.slice(d.lastIndexOf('/')), f = file.toLowerCase()
   for (let at = f.indexOf(`${last}/`); at >= 0; at = f.indexOf(`${last}/`, at + 1)) if (d.endsWith(f.slice(0, at + last.length))) return true
   return false

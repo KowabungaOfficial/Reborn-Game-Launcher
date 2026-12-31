@@ -102,8 +102,10 @@ export function SettingsPage({ section, asked }: { section?: string; asked?: obj
             <CloudForm onDone={() => setChange(false)} />
             {change && c.status !== 'connecting' && <button className="ghost" onClick={() => setChange(false)}>Keep {p?.name}</button>}
           </>}
-          <Switch label="Upload saves after I play" on={st.uploadAfterPlay} onChange={(v) => set({ uploadAfterPlay: v })} />
-          <Switch label="Get newer saves before I play" on={st.fetchBeforePlay} help="If both PCs have new progress, the launcher asks which one to use." onChange={(v) => set({ fetchBeforePlay: v })} />
+          {connected && <>
+            <Switch label="Upload saves after I play" on={st.uploadAfterPlay} help="Also for games that you start from Steam or the desktop, while the launcher is open or in the tray." onChange={(v) => set({ uploadAfterPlay: v })} />
+            <Switch label="Get newer saves before I play" on={st.fetchBeforePlay} help="If both PCs have new progress, the launcher asks which one to use." onChange={(v) => set({ fetchBeforePlay: v })} />
+          </>}
           <Switch label="Find saves by itself" on={st.findSaves} help="For games whose save folder nobody has listed. After you play one, the launcher looks for what it wrote, and remembers the place." onChange={(v) => set({ findSaves: v })} />
           <Switch label="Include game settings" on={st.includeConfig} help="Graphics and control settings often differ between PCs, so this is off." onChange={(v) => set({ includeConfig: v })} />
           <div className="row"><div><b>Saves to keep per game</b><p className="help">Older ones are deleted, here and in the cloud.</p></div><Select label="Saves to keep per game" value={String(st.keep)} options={[...new Set([5, 10, 15, 30, 60, 100, st.keep])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: String(n) }))} onChange={(v) => set({ keep: Number(v) })} /></div>
