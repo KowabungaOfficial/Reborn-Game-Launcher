@@ -7,7 +7,8 @@ import { run, type Env } from '../env'
 import { exists, list, readJson, renameRetry, writeAtomic } from '../fsx'
 import { errorText } from '../../shared/util'
 import { combineHashes, hashFile, unpack, writeZip } from './archive'
-import { locate, slugOf, spacesFor, targetFor, type SaveFile, type SaveSubject } from './locate'
+import { isInside } from '../fsx'
+import { locate, portableName, slugOf, spacesFor, targetFor, type SaveFile, type SaveSubject } from './locate'
 import type { ManifestGame } from './manifest-index'
 
 export interface EngineGame extends SaveSubject {
@@ -180,6 +181,9 @@ export class SaveEngine {
       savedAt: at ?? Math.min(cur.savedAt ?? now, now), device: { ...this.o.device, os: this.o.env.platform === 'win32' ? 'Windows' : 'Linux' },
       hash: cur.hash, size: cur.size, files: cur.files.map((f) => ({ p: f.name, s: f.size, m: f.mtime })), reason, minutes: g.minutes,
     }
+    const spaces = g.savesFound?.length ? await spacesFor(g, this.o.env) : [], win = this.o.env.platform === 'win32'
+    const places = (g.savesFound ?? []).filter((p) => spaces.some((s) => Object.values(s.dirs).some((d) => isInside(p, d, win)))).map((p) => portableName(p, spaces, [], win))
+    if (places.length) meta.places = places
     await writeZip(this.file(slug, id, 'zip'), cur.files)
     // The game may have written while we were copying: check that the archive holds what we hashed.
     const dir = await this.tempDir()
@@ -597,6 +601,14 @@ export class SaveEngine {
     const l = await locate(g, this.o.lookup(g), this.o.env, { includeConfig: this.o.includeConfig() })
     this.hasPlace.set(g.id, l.known)
     return [...l.places, ...l.registry.map((r) => ({ path: r, custom: false, files: 0, size: 0 }))]
+  }
+
+  /** Where another PC found this game's saves, as folders on this one. */
+  async placesFrom(g: EngineGame): Promise<string[]> {
+    const m = [...(this.known.get(slugOf(g))?.values() ?? [])].filter((k) => k.meta.places?.length).sort(newestFirst)[0]?.meta
+    if (!m) return []
+    const spaces = await spacesFor(g, this.o.env)
+    return (await Promise.all(m.places!.map((p) => targetFor(p, spaces, [])))).filter((p): p is string => !!p)
   }
 
   /** Is there anything on this PC that isn't in the history yet? */

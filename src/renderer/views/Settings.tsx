@@ -1,4 +1,5 @@
 import { ColorSettings } from '../parts/colors'
+import { Logo } from '../parts/logo'
 import { ControllerSettings } from '../parts/controllers'
 import { useEffect, useRef, useState } from 'react'
 import { providerById } from '../../shared/providers'
@@ -17,13 +18,25 @@ import { CloudForm } from '../parts/CloudForm'
 import { ProtonLibrary, ProtonSelect } from '../parts/proton'
 import { ChooseStores } from './Library'
 
-export function SettingsPage({ section }: { section?: string }) {
+const STOPS = ['wheel', 'pointerdown', 'keydown'] as const
+
+/** `asked`: a new one each time a section is asked for, also the same one again. */
+export function SettingsPage({ section, asked }: { section?: string; asked?: object }) {
   const { s, fail, addGames } = useUi()
   const [stores, setStores] = useState(false)
   const [change, setChange] = useState(false)
   const [off, setOff] = useState(false)
   const root = useRef<HTMLElement>(null)
-  useEffect(() => { if (section) root.current?.querySelector(`#${section}`)?.scrollIntoView({ block: 'start' }) }, [section])
+  // Lists above the section can still load and push it down, so it is held in place until the person scrolls.
+  useEffect(() => {
+    const to = section && root.current?.querySelector(`#${section}`)
+    if (!to) return
+    const hold = () => to.scrollIntoView({ block: 'start' }), grown = new ResizeObserver(hold), stop = () => { grown.disconnect(); for (const e of STOPS) removeEventListener(e, stop, true) }
+    hold(); grown.observe(root.current!)
+    for (const e of STOPS) addEventListener(e, stop, { capture: true, passive: true })
+    const over = setTimeout(stop, 2500)
+    return () => { clearTimeout(over); stop() }
+  }, [section, asked])
   // The list on the left follows what is on screen.
   const [at, setAt] = useState('profile')
   useEffect(() => {
@@ -82,7 +95,7 @@ export function SettingsPage({ section }: { section?: string }) {
           <h2>Cloud backup</h2>
           <p className="help">For your saves, the hours you played, and the achievements that the launcher keeps itself.</p>
           {connected ? <>
-            <div className="row"><div><b>{p?.name}</b><p className={c.status === 'error' ? 'bad' : 'help'}>{c.status === 'error' ? c.message : <>{c.account ? `${c.account}. ` : ''}{c.used !== undefined && c.total ? `${bytes(c.used)} of ${bytes(c.total)} used. ` : ''}{c.lastSync ? `Last upload ${ago(c.lastSync)}.` : 'Nothing uploaded yet.'}</>}</p></div>
+            <div className="row"><Logo id={c.provider!} /><div><b>{p?.name}</b><p className={c.status === 'error' ? 'bad' : 'help'}>{c.status === 'error' ? c.message : <>{c.account ? `${c.account}. ` : ''}{c.used !== undefined && c.total ? `${bytes(c.used)} of ${bytes(c.total)} used. ` : ''}{c.lastSync ? `Last upload ${ago(c.lastSync)}.` : 'Nothing uploaded yet.'}</>}</p></div>
               <div className="actions"><button className="secondary" onClick={() => setChange(true)}>Change</button><button className="secondary" onClick={() => setOff(true)}>Disconnect</button></div></div>
           </> : <>
             <p>{s.cloudBefore && c.status === 'off' ? `This portable launcher used ${s.cloudBefore} before. Connect it on this PC too, and your saves come along.` : 'Pick where your saves should go.'}</p>
@@ -91,6 +104,7 @@ export function SettingsPage({ section }: { section?: string }) {
           </>}
           <Switch label="Upload saves after I play" on={st.uploadAfterPlay} onChange={(v) => set({ uploadAfterPlay: v })} />
           <Switch label="Get newer saves before I play" on={st.fetchBeforePlay} help="If both PCs have new progress, the launcher asks which one to use." onChange={(v) => set({ fetchBeforePlay: v })} />
+          <Switch label="Find saves by itself" on={st.findSaves} help="For games whose save folder nobody has listed. After you play one, the launcher looks for what it wrote, and remembers the place." onChange={(v) => set({ findSaves: v })} />
           <Switch label="Include game settings" on={st.includeConfig} help="Graphics and control settings often differ between PCs, so this is off." onChange={(v) => set({ includeConfig: v })} />
           <div className="row"><div><b>Saves to keep per game</b><p className="help">Older ones are deleted, here and in the cloud.</p></div><Select label="Saves to keep per game" value={String(st.keep)} options={[...new Set([5, 10, 15, 30, 60, 100, st.keep])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: String(n) }))} onChange={(v) => set({ keep: Number(v) })} /></div>
           <FolderName value={st.cloudFolder} onSave={(cloudFolder) => set({ cloudFolder })} />

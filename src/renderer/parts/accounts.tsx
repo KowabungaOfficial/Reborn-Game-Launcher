@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { AccountId, AccountView } from '../../shared/types'
 import { api, useUi } from '../lib'
-import { Avatar } from './people'
+import { Logo } from './logo'
 import { Dialog, Select, Switch } from './bits'
 
 const ABOUT: Record<AccountId, string> = {
@@ -31,7 +31,7 @@ export function Accounts({ short, only }: { short?: boolean; only?: AccountId[] 
   return <>
     <ul className="lines account-lines">{s.accounts.filter((a) => (only ? only.includes(a.id) : a.id !== 'retro')).map((a) => (
       <li key={a.id}>
-        {a.user ? <Avatar name={a.user} src={a.avatar} state={a.status === 'over' ? 'offline' : 'online'} /> : <span className="avatar blank" aria-hidden="true"><i>{a.name[0]}</i></span>}
+        <Logo id={a.id} />
         <div><b>{a.name}</b><small className={a.status === 'over' || (a.message && a.status === 'on') ? 'warn' : 'faint'}>{a.status === 'off' ? ABOUT[a.id] : stateLine(a)}</small></div>
         {a.status === 'off' || a.status === 'over' ? <button className={short ? 'primary' : 'secondary'} onClick={() => signIn(a)}>{a.status === 'over' ? 'Sign in again' : a.how === 'key' ? 'Connect' : a.how === 'app' ? 'Add' : 'Sign in'}</button>
           : !short && <button className="ghost" disabled={a.status === 'working'} onClick={() => setOut(a)}>{a.how === 'key' ? 'Disconnect' : a.how === 'app' ? 'Take off' : 'Sign out'}</button>}

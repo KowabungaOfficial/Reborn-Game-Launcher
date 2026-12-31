@@ -2,6 +2,7 @@ import { DialogHints } from './glyphs'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { GameView, SaveBlock, SaveSummary } from '../../shared/types'
 import { useOutside, when } from '../lib'
+import { Logo } from './logo'
 
 const PATHS = {
   play: 'M7 4.6v14.8c0 .8.9 1.3 1.6.8l11-7.4a1 1 0 0 0 0-1.6l-11-7.4C7.900 3.300 7 3.800 7 4.600Z',
@@ -46,6 +47,7 @@ const PATHS = {
   pc: 'M6 5h12a1 1 0 0 1 1 1v9.500H5V6a1 1 0 0 1 1-1ZM3 18.500h18',
   other: 'm7 8 10 8-5 4.500v-17L17 8 7 16',
   trophy: 'M8 4.500h8v5.200a4 4 0 0 1-8 0V4.500ZM8 6H4.800v1.200A3.300 3.300 0 0 0 8.200 10.500M16 6h3.200v1.200a3.300 3.300 0 0 1-3.400 3.300M12 13.700v3.300M8.500 19.500h7M9.800 19.500c0-1.600.8-2.500 2.200-2.500s2.200.9 2.200 2.500',
+  points: 'M12 2.800a9.200 9.200 0 1 0 0 18.400 9.200 9.200 0 0 0 0-18.400ZM12 7.200l1.500 3 3.300.5-2.400 2.300.6 3.300L12 14.700l-3 1.600.6-3.300-2.400-2.300 3.300-.5Z',
   people: 'M9 11.500a3.200 3.200 0 1 0 0-6.400 3.200 3.200 0 0 0 0 6.400ZM3.500 19c.3-3 2.500-4.700 5.500-4.700s5.200 1.700 5.500 4.700M15.500 5.500a3 3 0 0 1 0 5.700M17 14.600c2 .5 3.300 2 3.500 4.400',
   pause: 'M8.500 6v12M15.500 6v12',
   power: 'M12 4v7.500M7.500 6.800a7 7 0 1 0 9 0',
@@ -62,7 +64,13 @@ export function Icon({ name, fill }: { name: IconName; fill?: boolean }) {
   )
 }
 
-export interface Option { value: string; label: string; note?: string; group?: string; disabled?: boolean }
+/** Achievement Points, with their sign. */
+export function Points({ n, of, plain }: { n: number; of?: number; /** Without a tip, where the word stands beside it. */ plain?: boolean }) {
+  const text = of ? `${n.toLocaleString()} of ${of.toLocaleString()}` : n.toLocaleString()
+  return <span className="points" title={plain ? undefined : `${text} Achievement Points`}><Icon name="points" />{text}</span>
+}
+
+export interface Option { value: string; label: string; note?: string; /** Whose logo stands before it. */ logo?: string; group?: string; disabled?: boolean }
 
 /** A dropdown with headings, that can be used with the keyboard and by typing. */
 export function Select({ value, options, onChange, placeholder = 'Choose…', label, wide, quiet }: {
@@ -101,7 +109,7 @@ export function Select({ value, options, onChange, placeholder = 'Choose…', la
   return (
     <div className={`select${wide ? ' wide' : ''}${quiet ? ' quiet' : ''}`} ref={root}>
       <button type="button" className="select-button" role="combobox" aria-expanded={open} aria-controls={id} aria-label={label} aria-activedescendant={open ? `${id}-${at}` : undefined} onClick={() => (open ? setOpen(false) : show())} onKeyDown={onKey}>
-        <span className={cur ? '' : 'faint'}>{cur?.label ?? placeholder}</span><Icon name="down" />
+        {cur?.logo && <Logo id={cur.logo} small />}<span className={cur ? '' : 'faint'}>{cur?.label ?? placeholder}</span><Icon name="down" />
       </button>
       {open && (
         <div className={`select-list${up ? ' up' : ''}`} role="listbox" id={id} ref={listRef} aria-label={label}>
@@ -109,7 +117,7 @@ export function Select({ value, options, onChange, placeholder = 'Choose…', la
             <div key={o.value} role="presentation">
               {o.group && o.group !== options[i - 1]?.group && <div className="select-group" role="presentation">{o.group}</div>}
               <div id={`${id}-${i}`} role="option" aria-selected={o.value === value} aria-disabled={o.disabled} data-at={i === at} className="option" onPointerMove={() => i !== at && setAt(i)} onClick={() => pick(o)}>
-                <span>{o.label}{o.note && <small>{o.note}</small>}</span>{o.value === value && <Icon name="check" />}
+                {o.logo && <Logo id={o.logo} small />}<span>{o.label}{o.note && <small>{o.note}</small>}</span>{o.value === value && <Icon name="check" />}
               </div>
             </div>
           ))}

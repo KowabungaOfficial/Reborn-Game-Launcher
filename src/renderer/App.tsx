@@ -82,7 +82,8 @@ export function App() {
   sdl.current = s?.platform === 'linux' || !!s?.pads.version
   full.current = s?.settings.padFullReports ?? true
   useEffect(() => { if (wantBatteries && s) return watchPads(() => sdl.current, () => full.current) }, [wantBatteries, s?.platform])
-  useEffect(() => { if (route.page !== 'library') scroller.current?.scrollTo(0, 0) }, [route])
+  // A page starts at its top, unless one of its sections was asked for.
+  useEffect(() => { if (route.page !== 'library' && !(route.page === 'settings' && route.section)) scroller.current?.scrollTo(0, 0) }, [route])
   // Nothing moves while another window, such as a game, is in front.
   useEffect(() => {
     const set = () => { document.documentElement.toggleAttribute('data-away', !document.hasFocus() || s?.run?.phase === 'running') }
@@ -168,7 +169,7 @@ export function App() {
       {big ? <Big route={route} /> : <><Bar route={route} query={query} setQuery={setQuery} search={search} />
       <main ref={scroller} key={route.page} className={s.setupDone && (route.page === 'stores' || route.page === 'chat' || (route.page === 'library' && browse.view === 'details')) ? 'still' : undefined}>
         {!s.setupDone ? <Setup /> : route.page === 'library' ? <Library query={query} clear={() => setQuery('')} />
-          : route.page === 'game' ? <GamePage id={route.id} key={route.id} /> : route.page === 'saves' ? <Saves /> : route.page === 'profile' ? <Profile /> : route.page === 'trophies' ? <Achievements id={route.id} /> : route.page === 'chat' ? <Chat friend={route.friend} /> : route.page === 'stores' ? <Shops store={route.store} url={route.url} key={`${route.store}${route.url}`} /> : <SettingsPage section={route.section} />}
+          : route.page === 'game' ? <GamePage id={route.id} key={route.id} /> : route.page === 'saves' ? <Saves /> : route.page === 'profile' ? <Profile /> : route.page === 'trophies' ? <Achievements id={route.id} /> : route.page === 'chat' ? <Chat friend={route.friend} /> : route.page === 'stores' ? <Shops store={route.store} url={route.url} key={`${route.store}${route.url}`} /> : <SettingsPage section={route.section} asked={route} />}
       </main></>}
       <RunBar />
       {!big && <WindowHints route={route} press={press} />}
@@ -201,7 +202,7 @@ export function App() {
     const r = s!.run
     if (!r) return null
     const g = s!.games.find((x) => x.id === r.gameId)
-    const text = r.phase === 'checking' ? r.note ?? 'Checking saves' : r.phase === 'starting' ? r.note ?? 'Starting' : r.phase === 'running' ? 'Running' : 'Saving your progress'
+    const text = r.phase === 'checking' ? r.note ?? 'Checking saves' : r.phase === 'starting' ? r.note ?? 'Starting' : r.phase === 'running' ? 'Running' : r.note ?? 'Saving your progress'
     return (
       <div className="runbar" role="status">
         <span className={r.phase === 'running' ? 'lamp on' : 'lamp'} /><b>{g?.title}</b><span>{text}{r.phase === 'running' ? `, started ${ago(r.since)}` : '…'}</span>

@@ -2,12 +2,10 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
-import { SevenZip } from '../src/main/archives'
 import { Ea } from '../src/main/online/ea'
 import { GameJolt } from '../src/main/online/gamejolt'
 import { fetchHelper } from '../src/main/online/helpers'
 import { JoltGrid } from '../src/main/online/joltgrid'
-import { unpackAll } from '../src/main/online/pull'
 import { Riot } from '../src/main/online/riot'
 import { Rockstar } from '../src/main/online/rockstar'
 import type { AskSignIn } from '../src/main/online/types'
@@ -16,7 +14,6 @@ import { Vault } from '../src/main/online/vault'
 import { SignInOver } from '../src/main/online/web'
 import { realmSlug, wowTrophies } from '../src/main/online/wow'
 import { distroOf, LINUX_APPS, linuxCommand } from '../src/shared/linux'
-import { zipOf } from './fakes'
 import { fakeWindows } from './helpers'
 
 const dirs: string[] = []
@@ -209,23 +206,24 @@ describe('commands for Linux', () => {
     expect([distroOf(os('bazzite', 'fedora'), true).steam, distroOf(os('fedora', '', 'VARIANT_ID=silverblue'), true).steam]).toEqual([true, undefined])
   })
   it('gets Steam from the system where it has it', () => {
-    expect(cmd('cachyos', 'arch')).toMatch(/multilib[\s\S]*sudo pacman -Syu --needed steam flatpak && \\\nflatpak remote-add/)
+    expect(cmd('cachyos', 'arch')).toMatch(/multilib[\s\S]*sudo pacman -Syu --needed steam$/)
     expect(cmd('ubuntu', 'debian')).toContain('sudo apt install -y /tmp/steam.deb')
     expect(cmd('fedora')).toContain('rpmfusion-nonfree-release-$(rpm -E %fedora)')
-    expect(cmd('nobara', 'fedora')).toMatch(/^sudo dnf install -y steam flatpak &&/)
-    expect(cmd('opensuse-tumbleweed', 'suse')).toContain('zypper --non-interactive install steam flatpak')
+    expect(cmd('nobara', 'fedora')).toMatch(/^sudo dnf install -y steam$/)
+    expect(cmd('opensuse-tumbleweed', 'suse')).toContain('zypper --non-interactive install steam')
     for (const id of ['cachyos arch', 'ubuntu debian', 'fedora', 'void']) expect(cmd(id.split(' ')[0]!, id.split(' ')[1])).not.toContain('com.valvesoftware.Steam')
   })
   it('takes everything from Flathub elsewhere', () => {
     expect(cmd('alma', 'rhel centos fedora')).toContain('com.valvesoftware.Steam')
-    expect(cmd('silverblue', 'fedora', '', true)).toBe('flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo && \\\nflatpak install --user -y flathub com.valvesoftware.Steam io.itch.itch')
-    expect(cmd('steamos', 'arch')).not.toMatch(/sudo|valvesoftware/)
-    expect(cmd('nixos')).toContain('programs.steam.enable = true;\nenvironment.systemPackages = with pkgs; [ itch ];')
+    expect(cmd('silverblue', 'fedora', '', true)).toBe('flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo && \\\nflatpak install --user -y flathub com.valvesoftware.Steam')
+    expect(cmd('steamos', 'arch')).toBe('')
+    expect(cmd('nixos')).toContain('programs.steam.enable = true;')
   })
   it('only has what was chosen', () => {
     const d = distroOf(os('arch'))
     expect(linuxCommand(d, [])).toEqual({ text: '', how: 'terminal' })
-    expect(linuxCommand(d, ['itch']).text).toBe('sudo pacman -Syu --needed flatpak && \\\nflatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo && \\\nflatpak install --user -y flathub io.itch.itch')
+    // The stores that work without their own apps aren't offered.
+    expect(all).toEqual(['steam'])
     expect(linuxCommand(d, ['steam']).text).toMatch(/pacman -Syu --needed steam$/)
   })
 })
@@ -240,12 +238,10 @@ describe('a store’s own setup', () => {
     for (const bad of ['Valid|CN="Y", O="Y Ltd", C=US', 'NotSigned|', 'HashMismatch|CN="X", O="X Corp"']) await expect(fetchHelper(h, { dir, fetch: net(exe), env: env(bad) })).rejects.toThrow('isn’t signed by its maker')
     expect(await fs.readdir(dir)).toEqual([])
   })
-  it('can be an MSI, or come in an archive', async () => {
+  it('can be an MSI', async () => {
     const dir = await tmp(), ok = env('Valid|O="X Corp"'), msi = Buffer.concat([Buffer.from('d0cf11e0', 'hex'), Buffer.alloc(2000)])
     expect(path.basename(await fetchHelper({ ...h, file: 'x.msi' }, { dir, fetch: net(msi), env: ok }))).toBe('x.msi')
     await expect(fetchHelper({ ...h, file: 'x.msi' }, { dir, fetch: net(exe), env: ok })).rejects.toThrow('isn’t a program')
-    const zip = await zipOf([{ name: 'x-setup.exe', data: exe }]), seven = new SevenZip(path.resolve('vendor/linux/7zip/7zz'))
-    expect(await fs.readFile(await fetchHelper({ ...h, zip: true }, { dir, fetch: net(zip), env: ok, unzip: (a, to) => unpackAll(seven, a, to) }))).toEqual(exe)
-    expect((await fs.readdir(dir)).sort()).toEqual(['x-setup.exe', 'x.msi'])
+    expect(await fs.readdir(dir)).toEqual(['x.msi'])
   })
 })

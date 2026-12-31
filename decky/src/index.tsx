@@ -188,6 +188,7 @@ function Content() {
   </>
 }
 
+const Cup = () => <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 4.5h8v5.2a4 4 0 0 1-8 0V4.5ZM8 6H4.800v1.200A3.300 3.300 0 0 0 8.200 10.500M16 6h3.200v1.200a3.300 3.300 0 0 1-3.400 3.300M12 13.700v3.300M8.500 19.500h7M9.800 19.500c0-1.600.8-2.500 2.200-2.500s2.200.9 2.200 2.500" /></svg>
 const Sign = () => <svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2.4" opacity=".55" /><rect x="13" y="3" width="8" height="8" rx="2.4" /><rect x="3" y="13" width="8" height="8" rx="2.4" opacity=".55" /><rect x="13" y="13" width="8" height="8" rx="2.4" opacity=".55" /></svg>
 
 export default definePlugin(() => {
@@ -196,7 +197,8 @@ export default definePlugin(() => {
   const note = addEventListener<[LinkNote]>('note', (n) => {
     // Whoever reads this conversation right now sees it there.
     if (n.friend && n.friend === now.friend) return
-    toaster.toast({ title: n.title, body: n.text, icon: <Sign />, duration: n.friend ? 7000 : 5000, onClick: () => { if (n.friend) show(n.friend); Navigation.OpenQuickAccessMenu(QuickAccessTab.Decky) } })
+    const medal = n.kind === 'medal'
+    toaster.toast({ title: medal ? 'Achievement unlocked' : n.title, body: medal ? n.title : n.text, icon: medal ? <Cup /> : <Sign />, duration: n.friend ? 7000 : 5000, playSound: medal || undefined, onClick: () => { if (n.friend) show(n.friend); Navigation.OpenQuickAccessMenu(QuickAccessTab.Decky) } })
   })
   return {
     name: 'Reborn Game Launcher',

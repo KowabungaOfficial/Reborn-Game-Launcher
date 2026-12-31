@@ -9,8 +9,7 @@ import type { Meterable } from './types'
 import { HttpError } from './web'
 
 export type HelperId = 'ea' | 'ubisoft' | 'battlenet' | 'rockstar'
-/** `zip`: the setup comes inside an archive. */
-export interface Helper { name: string; url: string; file: string; args: string[]; signer: RegExp; zip?: boolean }
+export interface Helper { name: string; url: string; file: string; args: string[]; signer: RegExp }
 
 /** The stores' own apps. Games need them to start, because they check that the game is yours. Always from the store itself. */
 export const HELPERS: Record<HelperId, Helper> = {
@@ -43,7 +42,7 @@ export async function findHelper(id: HelperId, env: Env): Promise<string | undef
 }
 
 /** Gets the store's installer and makes sure that it really is the store's. */
-export async function fetchHelper(what: HelperId | Helper, o: { dir: string; fetch: Fetch; env: Env; signal?: AbortSignal; tell?(m: Meterable): void; unzip?(archive: string, dir: string): Promise<void> }): Promise<string> {
+export async function fetchHelper(what: HelperId | Helper, o: { dir: string; fetch: Fetch; env: Env; signal?: AbortSignal; tell?(m: Meterable): void }): Promise<string> {
   const h = typeof what === 'string' ? HELPERS[what] : what, file = path.join(o.dir, h.file), stop = () => { if (o.signal?.aborted) throw new Error('stopped') }
   o.tell?.({ note: `Getting ${h.name}` })
   const r = await o.fetch(h.url, { signal: o.signal, cache: 'no-store' } as RequestInit).catch(() => { stop(); throw new HttpError(0, `${h.name.replace(/^the /, 'The ')} can’t be downloaded right now.`) })
@@ -51,15 +50,7 @@ export async function fetchHelper(what: HelperId | Helper, o: { dir: string; fet
   const bits: Uint8Array[] = [], total = Number(r.headers.get('content-length')) || 0
   let n = 0
   try { for await (const c of r.body as any as AsyncIterable<Uint8Array>) { bits.push(c); n += c.length; if (n > 600 * MB) throw new Error('too large'); if (total) o.tell?.({ note: `Getting ${h.name}`, share: n / total }) } } catch { stop(); throw new HttpError(0, `The download of ${h.name} was cut off.`) }
-  let data = Buffer.concat(bits, n)
-  if (h.zip && data.toString('latin1', 0, 2) === 'PK') {
-    const archive = `${file}.zip`, dir = `${file}.unpacked`
-    await writeAtomic(archive, data)
-    await fs.rm(dir, { recursive: true, force: true })
-    await o.unzip!(archive, dir)
-    data = await fs.readFile(path.join(dir, h.file)).catch(() => Buffer.alloc(0))
-    await Promise.all([fs.rm(archive, { force: true }), fs.rm(dir, { recursive: true, force: true })])
-  }
+  const data = Buffer.concat(bits, n)
   if (data.length < 1000 || (/\.msi$/i.test(h.file) ? data.readUInt32BE(0) !== 0xd0cf11e0 : data.toString('latin1', 0, 2) !== 'MZ')) throw new Error(`What came instead of ${h.name} isn’t a program. Try again later.`)
   await writeAtomic(file, data)
   if (o.env.platform === 'win32') {

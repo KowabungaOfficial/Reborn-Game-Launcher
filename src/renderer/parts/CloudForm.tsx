@@ -4,7 +4,7 @@ import type { ConnectMethod } from '../../shared/types'
 import { api, useUi } from '../lib'
 import { Icon, Select } from './bits'
 
-const OPTIONS = PROVIDER_GROUPS.flatMap((g) => PROVIDERS.filter((p) => p.group === g.id).map((p) => ({ value: p.id, label: p.name, group: g.label })))
+const OPTIONS = PROVIDER_GROUPS.flatMap((g) => PROVIDERS.filter((p) => p.group === g.id).map((p) => ({ value: p.id, label: p.name, group: g.label, logo: p.id })))
 
 /** The cloud dropdown, and whatever the chosen cloud needs to connect. */
 export function CloudForm({ onDone }: { onDone?(): void }) {

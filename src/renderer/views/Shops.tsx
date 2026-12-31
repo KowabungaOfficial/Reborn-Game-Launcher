@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { ShopLook, StoreId } from '../../shared/types'
 import { SHOPS, shopById, type Shop } from '../../shared/shops'
+import { Logo } from '../parts/logo'
 import { api, fromName, useUi } from '../lib'
 import { ItchForm } from '../parts/accounts'
 import { downloadOf, progressLine } from '../parts/downloads'
@@ -98,12 +99,12 @@ export function Shops({ store, url }: { store?: StoreId | 'mystore'; url?: strin
   return <WebShops store={next} url={next === store ? url : undefined} own={() => setOwn(true)} />
 }
 function ShopList({ now, pick }: { now: string; pick(id: StoreId | 'mystore'): void }) {
-  const { s, go } = useUi(), one = (id: StoreId | 'mystore', name: string) => <button key={id} aria-current={id === now ? 'page' : undefined} onClick={() => pick(id)}>{name}</button>
+  const { s, go } = useUi(), one = (id: StoreId | 'mystore', name: string) => <button key={id} aria-current={id === now ? 'page' : undefined} onClick={() => pick(id)}><Logo id={id === 'amazon' ? 'luna' : id} small />{name}</button>
   return <nav aria-label="Stores">{one('mystore', s.ownStore.places.length ? s.ownStore.name : 'Your own store')}<i className="shop-line" aria-hidden="true" />{SHOPS.map((x) => one(x.id, x.name))}<button className="shop-apps" onClick={() => go({ page: 'settings', section: 'launchers' })}><Icon name="download" />Get a launcher</button></nav>
 }
 function ShopSelect({ now, pick }: { now: string; pick(id: StoreId | 'mystore'): void }) {
   const { s } = useUi()
-  return <Select label="Store" value={now} options={[{ value: 'mystore', label: s.ownStore.places.length ? s.ownStore.name : 'Your own store' }, ...SHOPS.map((x) => ({ value: x.id as string, label: x.name }))]} onChange={(v) => pick(v as StoreId)} />
+  return <Select label="Store" value={now} options={[{ value: 'mystore', label: s.ownStore.places.length ? s.ownStore.name : 'Your own store', logo: 'mystore' }, ...SHOPS.map((x) => ({ value: x.id as string, label: x.name, logo: x.id === 'amazon' ? 'luna' : x.id }))]} onChange={(v) => pick(v as StoreId)} />
 }
 
 function WebShops({ store, url, own }: { store?: StoreId; url?: string; own(): void }) {

@@ -17,6 +17,8 @@ export interface SaveSubject {
   prefix?: string
   storeRoot?: string
   savePaths?: string[]
+  /** Those of them that the launcher found itself. */
+  savesFound?: string[]
   /** Saves of an emulator game: their folders, under names that mean the same on every PC, and what is in them. */
   spots?: { slug: string; dirs: Record<string, string>; stem?: string; hits(): Promise<string[]> }
 }
@@ -35,12 +37,14 @@ export interface Space {
 }
 
 export interface SaveFile { abs: string; name: string; size: number; mtime: number }
-export interface Place { path: string; custom: boolean; files: number; size: number }
+export interface Place { path: string; custom: boolean; /** The launcher found it by itself. */ found?: boolean; files: number; size: number }
 export interface Located { files: SaveFile[]; places: Place[]; registry: string[]; known: boolean }
 
 const MAX_FILES = 30_000
 const MAX_BYTES = 8 * 1024 ** 3
 const IGNORE = /^(steam_autocloud\.vdf|desktop\.ini|thumbs\.db|\.ds_store)$/i
+/** Written anew each time a game runs, and never part of a save. */
+const LOGS = /\.(log|dmp|mdmp)$|^(output_log|player-prev).*$/i, LOG_DIRS = /^(logs?|crash(es|reports?|dumps?)?|crashpad|.*cache|shaders?|unity|temp)$/i
 
 export async function spacesFor(g: SaveSubject, env: Env): Promise<Space[]> {
   if (g.spots) {
@@ -217,22 +221,23 @@ export async function locate(g: SaveSubject, entry: ManifestGame | null, env: En
   const placeSeen = new Set<string>()
   let bytes = 0
 
-  const visit = async (p: string, onFile: (abs: string, size: number, mtime: number) => void, depth = 0): Promise<void> => {
+  const found = new Set(g.savesFound ?? [])
+  const visit = async (p: string, onFile: (abs: string, size: number, mtime: number) => void, depth = 0, tidy = false): Promise<void> => {
     const st = await fs.lstat(p).catch(() => null)
     if (!st || st.isSymbolicLink()) return
     if (st.isDirectory()) {
-      if (depth < 24) for (const e of await list(p)) await visit(path.join(p, e.name), onFile, depth + 1)
-    } else if (st.isFile() && !IGNORE.test(path.basename(p))) onFile(p, st.size, Math.floor(st.mtimeMs / 1000) * 1000)
+      if (depth < 24) for (const e of await list(p)) if (!tidy || !e.isDirectory() || !LOG_DIRS.test(e.name)) await visit(path.join(p, e.name), onFile, depth + 1, tidy)
+    } else if (st.isFile() && !IGNORE.test(path.basename(p)) && !(tidy && LOGS.test(path.basename(p)))) onFile(p, st.size, Math.floor(st.mtimeMs / 1000) * 1000)
   }
 
   const emuHits = g.spots ? [...(await g.spots.hits()), ...(opt.also ?? [])] : []
   // Asking for the saves can settle where they are, so the folders are read afterwards.
   if (g.spots) spaces.splice(0, spaces.length, ...(await spacesFor(g, env)))
   const tokenRoots = spaces.flatMap((s) => Object.values(s.dirs))
-  const take = async (hit: string, w: number, isCustom: boolean) => {
+  const take = async (hit: string, w: number, isCustom: boolean, as = hit) => {
     // A whole game or a whole home folder is never "the save".
     if (tokenRoots.some((r) => isInside(r, hit, win))) return
-    const place: Place = { path: hit, custom: isCustom, files: 0, size: 0 }
+    const place: Place = places.find((x) => as !== hit && x.path === as) ?? { path: as, custom: isCustom, files: 0, size: 0, found: found.has(as) || undefined }
     await visit(hit, (abs, size, mtime) => {
       place.files++
       place.size += size
@@ -242,8 +247,8 @@ export async function locate(g: SaveSubject, entry: ManifestGame | null, env: En
       bytes += size
       files.set(key, { abs, name: portableName(abs, spaces, custom, win, g.spots?.stem), size, mtime, w })
       if (files.size > MAX_FILES || bytes > MAX_BYTES) throw new Error('The save folder holds too much to be saves. Check the save locations.')
-    })
-    const key = win ? hit.toLowerCase() : hit
+    }, 0, found.has(as))
+    const key = win ? as.toLowerCase() : as
     if (!placeSeen.has(key)) { placeSeen.add(key); places.push(place) }
   }
 
@@ -261,7 +266,12 @@ export async function locate(g: SaveSubject, entry: ManifestGame | null, env: En
   // "Saves/*.dat" also matches "Saves/settings.dat"; the more exact entry decides.
   for (const [k, w] of settingsOnly) { const f = files.get(k); if (f && w > f.w) files.delete(k) }
   for (const h of new Set(emuHits)) await take(h, 5, false)
-  for (const c of custom) await take(c, 1000, true)
+  for (const c of custom) {
+    // All files that are called alike, such as SAVE1.DAT and SAVE2.DAT.
+    const name = path.basename(c), alike = found.has(c) && name.includes('*') ? await expand(path.dirname(c), [name], win) : [c]
+    for (const x of alike) await take(x, 1000, true, c)
+    if (!alike.length) places.push({ path: c, custom: true, files: 0, size: 0, found: true })
+  }
 
   // Folders inside other listed folders add nothing to what the person sees.
   const shown = places.filter((a) => a.files > 0 || a.custom).filter((a, _, all) => !all.some((b) => b !== a && b.custom === a.custom && a.path !== b.path && isInside(a.path, b.path, win)))

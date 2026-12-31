@@ -11,10 +11,9 @@ export function distroOf(text: string, image = false): Distro {
   return { name, family, id, steam: family === 'steamos' || /bazzite/.test(`${id} ${v('VARIANT_ID').toLowerCase()} ${v('IMAGE_ID').toLowerCase()}`) || undefined }
 }
 
-/** Launchers that have a version for Linux. All of them are on Flathub, and Valve has Steam in most systems' own lists. */
+/** Launchers that have a version for Linux and that this one still needs. They are on Flathub, and Valve has Steam in most systems' own lists. */
 export const LINUX_APPS = [
   { id: 'steam', name: 'Steam', about: 'Valve’s own app. Steam games need it.', flatpak: 'com.valvesoftware.Steam', bin: ['steam'], nix: '' },
-  { id: 'itch', name: 'itch', about: 'itch.io’s own app.', flatpak: 'io.itch.itch', bin: ['itch'], nix: 'itch' },
 ] as const
 
 const FUSION = (part: string) => `https://mirrors.rpmfusion.org/${part}/fedora/rpmfusion-${part}-release-$(rpm -E %fedora).noarch.rpm`

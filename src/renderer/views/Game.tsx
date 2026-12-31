@@ -3,7 +3,7 @@ import type { GameView, SnapshotView } from '../../shared/types'
 import { ago, api, bytes, fromName, playtime, useLoad, useUi, when } from '../lib'
 import { PickExe } from '../parts/adding'
 import { PlayerSelect } from '../parts/emulators'
-import { Blocks, Cover, Dialog, Icon, saveLine, Select, Switch } from '../parts/bits'
+import { Blocks, Cover, Dialog, Icon, Points, saveLine, Select, Switch } from '../parts/bits'
 import { downloadOf, DownloadButtons, Meter, progressLine } from '../parts/downloads'
 import { ModPanel } from '../parts/offers'
 import { PlayingNow } from '../parts/people'
@@ -43,7 +43,7 @@ export function GamePage({ id }: { id: string }) {
         <div className="game-head">
           <h1>{g.title}</h1>
           <p>{playtime(g.minutes, g.lastPlayed)}{g.lastPlayed ? `, last ${ago(g.lastPlayed)}` : ''}. {g.missing ? (g.system ? 'Its file is gone.' : 'Not installed any more.') : g.away && g.source === 'mystore' ? `In ${s.ownStore.name}, not installed.${g.shelf ? ` ${bytes(g.shelf.size)}.` : ''}` : g.away ? `In your ${fromName(g)} account, not installed.` : g.system ? `${fromName(g)}${plays ? `, plays with ${plays}` : ''}.` : `From ${fromName(g)}.`}</p>
-          {g.trophies && <p className="with-icon"><Icon name="trophy" /><button className="link plain" onClick={() => go({ page: 'trophies', id })}>{g.trophies.unlocked} of {g.trophies.total} achievements</button></p>}
+          {g.trophies && <p className="with-icon"><Icon name="trophy" /><button className="link plain" onClick={() => go({ page: 'trophies', id })}>{g.trophies.unlocked} of {g.trophies.total} achievements</button>{!!g.trophies.max && <Points n={g.trophies.points ?? 0} of={g.trophies.max} />}</p>}
           {g.deck && ((s.device.name && !s.device.handheld) || g.deck !== 'unsupported') && <p className={`deck-note ${g.deck}`}><Icon name={g.deck === 'verified' ? 'check' : g.deck === 'playable' ? 'info' : 'close'} />{g.deck === 'verified' ? `Verified on Steam Deck${s.device.handheld && s.device.name !== 'Steam Deck' ? ', so it suits a handheld' : ''}` : g.deck === 'playable' ? 'Playable on Steam Deck' : 'Not supported on Steam Deck, says Valve'}</p>}
           {s.platform === 'linux' && <ProtonDbLine id={id} />}
           <PlayingNow id={id} />
@@ -74,11 +74,11 @@ export function GamePage({ id }: { id: string }) {
         {!!g.save.blocks.length && <Blocks blocks={g.save.blocks} keep={s.settings.keep} />}
         {!!saves?.length && <SaveList saves={saves} onRestore={setRestore} disabled={running || g.save.state === 'working'} />}
         {g.sharedSave && <p className="quiet-note">{g.sharedSave} hold the saves of all its games. They are backed up together, and going back to an older save changes every game on them.</p>}
-        {!saves?.length && <p className="quiet-note">{g.noSaves ?? (g.save.state === 'unknown-location' ? 'Nobody has listed where this game keeps its saves yet. Add the folder yourself below.' : 'Your first save shows up here after you play, or when you press “Back up now”.')}</p>}
+        {!saves?.length && <p className="quiet-note">{g.noSaves ?? (g.save.state === 'unknown-location' ? g.away ? 'Nobody has listed where this game keeps its saves yet.' : !s.settings.findSaves ? 'Nobody has listed where this game keeps its saves yet. Add the folder yourself below.' : g.saveLooked ? 'The launcher looked for its saves after you played, and isn’t sure yet. It looks again the next time, or you can add the folder yourself below.' : 'Nobody has listed where this game keeps its saves yet. The launcher looks for them after you play it.' : 'Your first save shows up here after you play, or when you press “Back up now”.')}</p>}
         {!cloud && !!saves?.length && <p className="quiet-note">These copies are only on this PC. <button className="link" onClick={() => go({ page: 'settings', section: 'cloud' })}>Choose a cloud</button></p>}
         <details className="where" open={g.save.state === 'unknown-location' || undefined}>
           <summary>Save locations</summary>
-          {where.length ? <ul className="lines">{where.map((l) => <li key={l.path}><div><button className="link path" title="Open" onClick={() => void api.openPath(l.path)}>{l.path}</button><small className="faint">{l.files ? `${l.files} ${l.files === 1 ? 'file' : 'files'}, ${bytes(l.size)}` : l.path.startsWith('HKEY') ? 'Windows registry' : 'Empty'}</small></div>{l.custom && <button className="ghost" onClick={() => void api.removeSavePath(id, l.path).then(() => setPlaceRev((n) => n + 1), fail)}>Remove</button>}</li>)}</ul>
+          {where.length ? <ul className="lines">{where.map((l) => <li key={l.path}><div><button className="link path" title="Open" onClick={() => void api.openPath(l.path)}>{l.path}</button><small className="faint">{l.files ? `${l.files} ${l.files === 1 ? 'file' : 'files'}, ${bytes(l.size)}` : l.path.startsWith('HKEY') ? 'Windows registry' : 'Empty'}{l.found ? '. Found after you played' : ''}</small></div>{l.custom && <button className="ghost" onClick={() => void api.removeSavePath(id, l.path).then(() => setPlaceRev((n) => n + 1), fail)}>Remove</button>}</li>)}</ul>
             : <p className="quiet-note">{s.saveData.ready ? 'No save files on this PC right now.' : s.saveData.message}</p>}
           <div className="actions"><button className="secondary" onClick={() => addPlace('folder')}>Add a folder</button><button className="secondary" onClick={() => addPlace('file')}>Add a file</button></div>
         </details>

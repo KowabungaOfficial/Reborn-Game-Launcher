@@ -4,6 +4,7 @@ import type { StoreId } from '../../shared/types'
 import { api, useUi } from '../lib'
 import { focus, inFront, live, steer, type Press } from '../gamepad'
 import { Icon } from '../parts/bits'
+import { Logo } from '../parts/logo'
 import { OwnStore } from '../parts/ownstore'
 import { OnPage, openOwn, ownFirst, useLook, usePage, useShop } from './Shops'
 
@@ -22,7 +23,7 @@ export function BigShops(p: BigShopsProps) {
   return own ? <BigOwn {...p} leave={(id, go) => { localStorage.setItem('shop', id); setOwn(false); setMode(go ? 'page' : 'list') }} /> : <BigWeb {...p} own={(go) => { setOwn(true); setMode(go ? 'own' : 'list') }} />
 }
 function BigList({ now, pick }: { now: string; pick(id: StoreId | 'mystore'): void }) {
-  const { s } = useUi(), one = (id: StoreId | 'mystore', name: string) => <button key={id} aria-current={id === now ? 'page' : undefined} onClick={() => pick(id)}>{name}</button>
+  const { s } = useUi(), one = (id: StoreId | 'mystore', name: string) => <button key={id} aria-current={id === now ? 'page' : undefined} onClick={() => pick(id)}><Logo id={id === 'amazon' ? 'luna' : id} small />{name}</button>
   return <nav aria-label="Stores">{one('mystore', s.ownStore.places.length ? s.ownStore.name : 'Your own store')}{SHOPS.map((x) => one(x.id, x.name))}</nav>
 }
 

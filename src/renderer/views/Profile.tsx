@@ -2,7 +2,10 @@ import type { CSSProperties } from 'react'
 import { providerById } from '../../shared/providers'
 import { ago, api, hours, useLoad, useTick, useUi } from '../lib'
 import { Avatar, useMe } from '../parts/people'
-import { Cover, Icon } from '../parts/bits'
+import { Cover, Icon, Points } from '../parts/bits'
+
+/** Large, with the words below. */
+export const PointsTotal = ({ n }: { n: number }) => <span className="points-sum"><Points n={n} plain /><small>Achievement {n === 1 ? 'Point' : 'Points'}</small></span>
 
 /** You: how long you played, and since when that is safe. */
 export function Profile({ open }: { /** Fullscreen: what happens when a game is chosen. There are no links to other pages then. */ open?(id: string): void } = {}) {
@@ -19,6 +22,7 @@ export function Profile({ open }: { /** Fullscreen: what happens when a game is 
       <header className="profile-head">
         <Avatar name={me.name} src={me.avatar} state={me.state} size="big" />
         <div><h1>{me.name}</h1><p className={me.playing ? 'good' : ''}>{me.playing ? `Playing ${me.playing}${s.me.since ? `, started ${ago(s.me.since)}` : ''}` : me.signed ? 'Online' : 'Sign in to a store to see your friends here.'}</p></div>
+        {open ? <PointsTotal n={me.points} /> : <button className="points-total" onClick={() => go({ page: 'trophies' })}><PointsTotal n={me.points} /></button>}
         <button className="secondary" onClick={editProfile}><Icon name="pen" />Edit</button>
         {!me.signed && !open && <button className="primary" onClick={() => go({ page: 'settings', section: 'accounts' })}>Add accounts</button>}
       </header>

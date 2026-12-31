@@ -26,7 +26,7 @@ export interface LinkState {
 }
 export interface LinkChat { id: string; name: string; messages: { id: string; mine: boolean; text: string; at: number; state?: 'sending' | 'failed'; invite?: string }[]; loading: boolean; error?: string; limit: number }
 /** Something to show over a game. */
-export interface LinkNote { title: string; text: string; kind: 'chat' | 'invite' | 'info' | 'good' | 'bad'; friend?: string }
+export interface LinkNote { title: string; text: string; kind: 'chat' | 'invite' | 'info' | 'good' | 'bad' | 'medal'; friend?: string }
 export type LinkDo = 'play' | 'download' | 'backup' | 'chat' | 'say' | 'invite' | 'open' | 'options'
 /** From the plugin. */
 export interface LinkAsk { id: number; do: LinkDo; args: unknown[] }

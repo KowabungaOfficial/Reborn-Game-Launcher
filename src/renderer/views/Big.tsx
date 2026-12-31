@@ -6,7 +6,7 @@ import { Glyph, useButtons } from '../parts/glyphs'
 import { Batteries } from '../parts/Batteries'
 import { downloadOf, DownloadList, Meter, progressLine, shortLine } from '../parts/downloads'
 import { Avatar, Friends, NameButton, useMe } from '../parts/people'
-import { Cover, Icon, saveLine } from '../parts/bits'
+import { Cover, Icon, Points, saveLine } from '../parts/bits'
 import { GamePage } from './Game'
 import { Achievements } from './Achievements'
 import { Profile } from './Profile'
@@ -156,7 +156,7 @@ export function Big({ route }: { route: Route }) {
     <div className={`tv${quiet ? ' quiet' : ''}`} ref={root}>
       <Backdrop g={g} />
       <header className="big-bar">
-        <div className="big-start"><button className="big-me" tabIndex={-1} aria-label={`${me.name}, ${me.line}. Friends${unread ? `, ${unread} unread` : ''}`} onClick={() => setLayer('friends')}>{!!unread && <i className="badge unread">{unread}</i>}<Avatar name={me.name} src={me.avatar} state={me.state} /><span><b>{me.name}</b><small className={me.playing ? 'good' : ''}>{me.line}</small></span></button><NameButton big /></div>
+        <div className="big-start"><button className="big-me" tabIndex={-1} aria-label={`${me.name}, ${me.line}. Friends${unread ? `, ${unread} unread` : ''}`} onClick={() => setLayer('friends')}>{!!unread && <i className="badge unread">{unread}</i>}<Avatar name={me.name} src={me.avatar} state={me.state} /><span><b>{me.name}</b><small className={me.playing ? 'good' : ''}>{me.line}</small></span><Points n={me.points} /></button><NameButton big /></div>
         <Clock />
         <div className="big-end"><Batteries big /><button className="tool" tabIndex={-1} aria-label={waiting ? `Menu, ${waiting} waiting` : 'Menu'} onClick={() => setLayer('menu')}><Icon name="more" />{!!waiting && <span className="badge">{waiting}</span>}</button></div>
       </header>

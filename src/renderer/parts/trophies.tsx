@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { MedalChoice, MedalSource, TrophyList, TrophyView } from '../../shared/types'
 import { ago, api, useUi, web } from '../lib'
-import { Dialog, Icon } from './bits'
+import { Dialog, Icon, Points } from './bits'
 
 const share = (n: number) => `${n < 1 ? '<1' : Math.round(n)}%`
 
@@ -35,7 +35,7 @@ export function Trophies({ id }: { id: string }) {
   const { got, open } = sortTrophies(list.items), n = list.items.length, rows = got.slice(0, 4), all = () => go({ page: 'trophies', id })
   return (
     <div className="panel trophies">
-      <header className="panel-head"><div><h2>Achievements</h2><p>{got.length === n ? `All ${n} unlocked` : `${got.length} of ${n} unlocked`}</p></div>{list.source ? <button className="ghost" onClick={() => setChoose(true)}>Change the list</button> : list.page && <button className="ghost" onClick={() => void api.openLink(list.page!)}>RetroAchievements</button>}</header>
+      <header className="panel-head"><div><h2>Achievements</h2><p>{got.length === n ? `All ${n} unlocked` : `${got.length} of ${n} unlocked`}<Points n={got.reduce((x, t) => x + (t.points ?? 0), 0)} of={list.items.reduce((x, t) => x + (t.points ?? 0), 0)} /></p></div>{list.source ? <button className="ghost" onClick={() => setChoose(true)}>Change the list</button> : list.page && <button className="ghost" onClick={() => void api.openLink(list.page!)}>RetroAchievements</button>}</header>
       <progress max={n} value={got.length} aria-label={`${got.length} of ${n} unlocked`} />
       <ul className="trophy-list">{[...rows, ...open.slice(0, Math.max(0, 4 - rows.length))].map((t) => <TrophyRow key={t.id} t={t} />)}</ul>
       <button className="link" onClick={all}>{list.source?.hand ? `Show all ${n}, and tick them off` : `Show all ${n}`}</button>
@@ -58,7 +58,7 @@ export function TrophyRow({ t, tick, bare }: { t: TrophyView; tick?(on: boolean)
   const secret = t.hidden && !t.done && !bare
   return <li className={t.done ? '' : 'locked'}><Badge t={bare ? { ...t, hidden: false } : t} />
     <div><b>{secret ? 'Hidden achievement' : t.name}</b><small>{secret ? 'It shows itself when you unlock it.' : t.about}</small>{!t.done && !!t.share && <progress max={1} value={t.share} aria-label={share(t.share * 100)} />}</div>
-    <span>{tick && !t.done ? <button className="secondary" aria-label={`Tick off ${secret ? 'this hidden achievement' : t.name}`} onClick={() => tick(true)}><Icon name="check" />Tick off</button> : <>{t.done ? (t.at ? ago(t.at) : 'Unlocked') : 'Locked'}{tick && <button className="link" aria-label={`Take back ${t.name}`} onClick={() => tick(false)}>Undo</button>}</>}{t.rarity !== undefined && <small>{share(t.rarity)} of players</small>}</span></li>
+    <span className="when">{tick && !t.done ? <button className="secondary" aria-label={`Tick off ${secret ? 'this hidden achievement' : t.name}`} onClick={() => tick(true)}><Icon name="check" />Tick off</button> : <>{t.done ? (t.at ? ago(t.at) : 'Unlocked') : 'Locked'}{tick && <button className="link" aria-label={`Take back ${t.name}`} onClick={() => tick(false)}>Undo</button>}</>}{t.rarity !== undefined && <small>{share(t.rarity)} of players</small>}</span>{t.points !== undefined && <Points n={t.points} />}</li>
 }
 
 /** Another list for a game, by its name, by a link or from a file. */

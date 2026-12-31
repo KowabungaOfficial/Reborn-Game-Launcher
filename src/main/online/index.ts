@@ -1,9 +1,10 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import type { AccountId, AccountView, FriendView, Game, InstallPlan, LaunchSpec, MeView, ProfileView, Settings, StoreId, TrophyList, TrophyPage } from '../../shared/types'
+import type { AccountId, AccountView, FriendView, Game, InstallPlan, LaunchSpec, MeView, ProfileView, Settings, StoreId, TrophyFrom, TrophyList, TrophyPage } from '../../shared/types'
 import { errorText, normTitle } from '../../shared/util'
 import type { SevenZip } from '../archives'
 import type { Env } from '../env'
+import { steamRoot } from '../stores/steam'
 import { exists, isDir, isFile, isInside, list, pathKey, readJson, writeAtomic } from '../fsx'
 import { toWine } from '../parts'
 import type { Library } from '../library'
@@ -90,7 +91,7 @@ export interface OnlineHost {
   /** Achievements that the launcher keeps itself. */
   medals: Pick<MedalHost, 'steam' | 'windows' | 'emulator'>
   /** Something was unlocked in the running game. */
-  medal(g: Game, name: string, about?: string, icon?: string): void
+  medal(g: Game, t: Trophy): void
   /** Puts a setup program on the launcher's list of installers. */
   installer(file: string, title: string): Promise<void>
   openUrl(url: string): Promise<void>
@@ -187,7 +188,7 @@ export class Online {
     this.medals = new Medals({
       ...h.medals, dir: path.join(h.dir, 'medals'), device: h.device, fetch: f, env: h.env, changed: h.changed, wanted: () => h.settings().medals, recomps: () => h.settings().recomps,
       retro: { on: () => this.has('retro'), page: (id) => this.retro.page(id), title: (id) => this.retro.about(id), trophies: (id) => this.retro.trophies(id) },
-      unlocked: (g, t, l) => { void this.trophies.put(g.id, 'own', l.items).then(() => h.changed()); if (h.settings().medalNotes) h.medal(g, t.name, t.about, t.icon) },
+      unlocked: (g, t, l) => void this.took(g, this.asOwn(g, l), [t.id]),
     })
     this.epicStatus = new EpicStatus(() => this.epic.key(), () => this.mixFriends())
     const ears = (from: AccountId) => ({ heard: (friend: string, l: Line) => this.chats.heard(from, friend, l), waiting: (friend: string, unread: number, at = Date.now(), hint?: string) => this.chats.waiting(from, friend, unread, at, hint) })
@@ -271,7 +272,7 @@ export class Online {
     // Never the name of the Windows or Linux account: that is often a person's real one.
     const { profileName, profilePicture: pic } = this.h.settings(), usual = a?.user ?? 'Player'
     const avatar = typeof pic === 'number' ? `art://me/${pic}` : pic === 'none' ? undefined : ((pic && all.find((x) => x.id === pic)) || a)?.avatar
-    return { name: profileName || usual, usual, avatar, from: a?.id, playing: this.playing?.title, since: this.playing?.since }
+    return { name: profileName || usual, usual, avatar, from: a?.id, points: this.trophies.score, playing: this.playing?.title, since: this.playing?.since }
   }
 
   /** Rockstar's site has the friends and the achievements, its launcher has the games. */
@@ -436,19 +437,21 @@ export class Online {
   }
 
   /** What the store has. If it has none, or isn't signed in, what the launcher keeps itself. */
-  private async fetchTrophies(g: Game): Promise<Omit<TrophyList, 'at'> | null> {
+  private async fetchTrophies(g: Game): Promise<(Omit<TrophyList, 'at'> & { real?: boolean }) | null> {
     const r = await this.storeTrophies(g)
-    if (r?.items.length) return r
+    // Xbox and Epic give points themselves.
+    if (r?.items.length) return { ...r, real: r.from === 'xbox' || r.from === 'epic' }
     const own = await this.medals.of(g)
     return own ? this.asOwn(g, own) : r
   }
-  private asOwn(g: Game, l: MedalList): Omit<TrophyList, 'at'> {
+  private asOwn(g: Game, l: MedalList): Omit<TrophyList, 'at'> & { real?: boolean } {
     const s = this.storeOf(g), k = l.source, store = s && TROPHY_SHOPS.includes(s.id) && !this.has(s.id) && !['battlenet', 'riot'].includes(s.id) ? this.shop(s.id).name : undefined
     const note = k.kind === 'retro' ? undefined : k.kind === 'emulator' ? `Read from ${k.name}, which keeps them on this PC.` : [
       store ? `Sign in to ${store} to see what you unlocked there.` : k.kind === 'steam' ? `The list comes from Steam${normTitle(k.name) === normTitle(g.customTitle || g.title) ? '' : `, for “${k.name}”`}.` : undefined,
       k.kind === 'game' ? 'The game itself reports what you unlock.' : k.auto ? 'The game reports what you unlock. You can also tick them off yourself.' : 'This game doesn’t report what you unlock, so tick them off yourself.', `What you unlock is only kept in this launcher${this.medals.clouded ? ' and backed up to your cloud' : ''}.`,
     ].filter(Boolean).join(' ')
-    return { from: k.kind === 'retro' ? 'retro' : 'own', items: l.items, note, page: l.page, source: k }
+    // Games of the Xbox 360 bring their points along, also as recompiled ones.
+    return { from: k.kind === 'retro' ? 'retro' : 'own', items: l.items, note, page: l.page, source: k, real: (k.kind === 'emulator' && k.name === 'Xenia') || (k.kind === 'game' && l.items.every((t) => t.points !== undefined)) || undefined }
   }
   private async storeTrophies(g: Game): Promise<{ from: AccountId; items: Trophy[]; note?: string; page?: string } | null> {
     if (g.emu) {
@@ -489,11 +492,27 @@ export class Online {
   private async keep(g: Game): Promise<TrophyList | null> {
     const kept = await this.trophies.list(g.id), r = await this.fetchTrophies(g)
     if (!r) { if (kept?.from !== 'own') return kept; await this.trophies.put(g.id, 'own', []); this.h.changed(); return null }
-    await this.trophies.put(g.id, r.from, r.items)
+    await this.store(g, r)
     this.h.changed()
-    return { ...r, at: Date.now() }
+    const { real: _real, ...list } = r
+    return { ...list, items: (await this.trophies.list(g.id))!.items, at: Date.now() }
   }
-  async tick(id: string, medal: string, on: boolean) { const g = this.games.get(id); if (!g) return null; await this.medals.tick(g, medal, on); return this.keep(g) }
+  private store(g: Game, r: { from: TrophyFrom; items: Trophy[]; real?: boolean }) { return this.trophies.put(g.id, r.from, r.items, { key: hourKey(g), real: r.real }) }
+  /** Notes what was unlocked a moment ago, and shows it. */
+  private async took(g: Game, r: { from: TrophyFrom; items: Trophy[]; real?: boolean }, ids: string[]) {
+    await this.store(g, r)
+    this.h.changed()
+    if (!this.h.settings().medalNotes) return
+    for (const t of (await this.trophies.list(g.id))!.items) if (ids.includes(t.id)) this.h.medal(g, t)
+  }
+  async tick(id: string, medal: string, on: boolean) {
+    const g = this.games.get(id)
+    if (!g) return null
+    await this.medals.tick(g, medal, on)
+    const l = await this.keep(g), t = on && l?.items.find((x) => x.id === medal)
+    if (t && this.h.settings().medalNotes) this.h.medal(g, t)
+    return l
+  }
   async pickMedals(id: string, choice?: { kind: 'steam' | 'retro' | 'game' | 'none'; id: string; title?: string }) { const g = this.games.get(id); if (!g) return null; await this.medals.pick(g, choice); return this.keep(g) }
   async medalFile(id: string, file: string) { const g = this.games.get(id); if (!g) return null; await this.medals.pickFile(g, file); return this.keep(g) }
 
@@ -516,7 +535,7 @@ export class Online {
         const own = await this.medals.of(g).catch(() => undefined)
         if (own === undefined) return // no connection: another time
         if (g.emu) this.seenEmu.add(g.id)
-        if (own) { await this.trophies.put(g.id, 'own', own.items); this.h.changed() }
+        if (own) { await this.store(g, this.asOwn(g, own)); this.h.changed() }
         await new Promise((r) => setTimeout(r, own?.source.kind === 'emulator' ? 5 : 1500))
       }
     } finally { this.looking = false }
@@ -524,35 +543,84 @@ export class Online {
   }
 
   /** What was unlocked while playing. The stores need a moment to hear of it. */
-  private async newTrophies(g: Game) {
-    const had = await this.trophies.list(g.id)
-    await new Promise((r) => setTimeout(r, 8000))
-    const r = await this.fetchTrophies(g).catch(() => null)
+  private async newTrophies(g: Game) { await new Promise((r) => setTimeout(r, 8000)); await this.freshTrophies(g) }
+  private async freshTrophies(g: Game) {
+    const had = await this.trophies.list(g.id), r = await this.fetchTrophies(g).catch(() => null)
     if (!r) return
-    const fresh = await this.trophies.put(g.id, r.from, r.items)
-    this.h.changed()
-    if (had && fresh.length) this.h.toast('good', fresh.length === 1 ? `Achievement unlocked: ${fresh[0]!.name}` : `${fresh.length} achievements unlocked in ${g.customTitle || g.title}.`)
+    const fresh = await this.store(g, r)
+    if (fresh.length || had?.items.length !== r.items.length) this.h.changed()
+    if (had && this.h.settings().medalNotes) for (const t of fresh.sort((a, b) => (a.at ?? 0) - (b.at ?? 0)).slice(-8)) this.h.medal(g, t)
+  }
+  /** While a game of a store runs, its service is asked now and then. Steam's app writes a file as soon as something is unlocked. */
+  follow(g: Game): () => void {
+    const s = this.storeOf(g), retro = !!g.emu && this.has('retro') && this.retro.covers(g.emu)
+    if (!this.h.settings().medalNotes || !(retro || (s && TROPHY_SHOPS.includes(s.id) && this.has(s.id) && !['battlenet', 'riot', 'rockstar'].includes(s.id)))) return () => {}
+    let over = false, asked = Date.now(), seen: number | undefined, busy = false
+    const every = retro || s?.id === 'steam' ? 45_000 : 90_000
+    const first = this.trophies.list(g.id).then((l) => (l ? undefined : this.freshTrophies(g))).catch(() => {}) // what was there before isn't news
+    const timer = setInterval(() => void (async () => {
+      if (over || busy) return
+      busy = true
+      try {
+        await first
+        const file = s?.id === 'steam' ? await this.steamStats(s.ref) : undefined, moved = file !== undefined && seen !== undefined && file !== seen
+        seen = file ?? seen
+        if (!moved && Date.now() - asked < every) return
+        if (moved) await new Promise((r) => setTimeout(r, 1500))
+        asked = Date.now()
+        if (!over) await this.freshTrophies(g)
+      } catch { /* the next time */ } finally { busy = false }
+    })(), 3000)
+    timer.unref?.()
+    return () => { over = true; clearInterval(timer) }
+  }
+  /** When Steam's app last noted something about the player in this game. */
+  private async steamStats(app: string): Promise<number | undefined> {
+    const root = await steamRoot(this.h.env), dir = root && path.join(root, 'appcache', 'stats')
+    if (!dir) return undefined
+    let last: number | undefined
+    for (const f of await list(dir)) if (f.name.startsWith('UserGameStats_') && f.name.endsWith(`_${app}.bin`)) last = Math.max(last ?? 0, (await fs.stat(path.join(dir, f.name)).catch(() => null))?.mtimeMs ?? 0)
+    return last
   }
 
   private async loadTrophies(ids: ShopId[]) {
     if (ids.includes('steam') && this.accounts.steam.status === 'on') await this.guard('steam', async () => {
       const played = [...this.games.values()].filter((g) => g.source === 'steam' && (g.owned || !g.missing) && (g.playedMinutes || !g.missing))
       const m = await this.steam.progress(played.map((g) => g.sourceId))
-      for (const g of played) { const x = m.get(g.sourceId); if (x) this.trophies.count(g.id, x.unlocked, x.total, 'steam') }
+      for (const g of played) { const x = m.get(g.sourceId); if (x) this.trophies.count(g.id, x.unlocked, x.total, 'steam', hourKey(g)) }
       await this.trophies.save()
       this.h.changed()
     })
     // The whole list, for what was played lately. The others follow when their page is opened.
     const when = (g: Game) => Math.max(g.lastPlayed ?? 0, this.hours.of(g).last ?? 0)
-    const todo = [...this.games.values()].filter((g) => { const s = this.storeOf(g); return s && TROPHY_SHOPS.includes(s.id) && ids.includes(s.id) && (g.owned || !g.missing) && (when(g) || g.playedMinutes || (!g.missing && s.id !== 'steam')) }).sort((a, b) => when(b) - when(a)).slice(0, 40)
-    for (const g of todo) {
+    const all = [...this.games.values()].filter((g) => { const s = this.storeOf(g); return s && TROPHY_SHOPS.includes(s.id) && ids.includes(s.id) && (g.owned || !g.missing) && (when(g) || g.playedMinutes || (!g.missing && s.id !== 'steam')) }).sort((a, b) => when(b) - when(a))
+    for (const g of all.slice(0, 40)) {
       if (this.stopped) return
       const kept = await this.trophies.list(g.id)
       if (kept && kept.at > Math.max(when(g), Date.now() - 7 * 24 * HOUR)) continue
-      const r = await this.fetchTrophies(g).catch(() => null)
-      if (r) await this.trophies.put(g.id, r.from, r.items)
-      this.h.changed()
+      await this.quietly(g)
     }
+    void this.fill(all.slice(40))
+  }
+  private async quietly(g: Game) { const r = await this.fetchTrophies(g).catch(() => null); if (r) await this.store(g, r); this.h.changed(); return !!r }
+
+  private filling = new Map<string, Game>()
+  /** All other games, slowly and only once: their points count too. */
+  private async fill(games: Game[]) {
+    const going = this.filling.size > 0
+    for (const g of games) this.filling.set(g.id, g)
+    if (going) return
+    let bad = 0
+    for (const [id, g] of this.filling) {
+      if (this.stopped || bad > 5) break
+      const c = this.trophies.counts[id]
+      // Nothing is unlocked there, or everything about it is known.
+      if (!this.games.has(id) || (c ? !c.unlocked || !(await this.trophies.behind(id)) : !!(await this.trophies.list(id)))) { this.filling.delete(id); continue }
+      bad = (await this.quietly(g)) ? 0 : bad + 1
+      this.filling.delete(id)
+      await new Promise((r) => setTimeout(r, 1500))
+    }
+    this.filling.clear()
   }
 
   private reading = false
@@ -571,16 +639,17 @@ export class Online {
           if (!g.emu || g.missing || !this.retro.covers(g.emu)) continue
           // A broken file only costs this game its match. No connection ends the search until the next time.
           const m = await this.retro.match({ ...g.emu, title: g.customTitle || g.title }).catch((e) => { if (e instanceof HttpError || e instanceof SignInOver) throw e; return null })
-          if (m) { by.set(m.id, [...(by.get(m.id) ?? []), g]); if (!this.trophies.counts[g.id]) this.trophies.count(g.id, 0, m.total, 'retro') }
+          if (m) { by.set(m.id, [...(by.get(m.id) ?? []), g]); if (!this.trophies.counts[g.id]) this.trophies.count(g.id, 0, m.total, 'retro', hourKey(g)) }
           if (++n % 25 === 0) this.h.changed()
         }
         return true
       })
       if (!through) return
       const mine = await this.guard('retro', () => this.retro.progress())
-      for (const p of mine ?? []) for (const g of by.get(p.id) ?? []) this.trophies.count(g.id, p.unlocked, p.total, 'retro')
+      for (const p of mine ?? []) for (const g of by.get(p.id) ?? []) this.trophies.count(g.id, p.unlocked, p.total, 'retro', hourKey(g))
       await this.trophies.save()
       this.h.changed()
+      void this.fill([...by.values()].flat())
     } finally { this.reading = false }
     if (this.again && !this.stopped) { this.again = false; return this.lookAtRoms() }
   }
@@ -606,9 +675,9 @@ export class Online {
 
   trophyPage(): TrophyPage {
     const here = new Map([...this.games.values()].filter((g) => !g.hidden && (!g.missing || g.owned)).map((g) => [g.id, g.customTitle || g.title]))
-    const games = Object.entries(this.trophies.counts).filter(([id, c]) => here.has(id) && c.total > 0).map(([id, c]) => ({ id, title: here.get(id)!, unlocked: c.unlocked, total: c.total, last: c.last, from: c.from }))
+    const games = Object.entries(this.trophies.counts).filter(([id, c]) => here.has(id) && c.total > 0).map(([id, c]) => ({ id, title: here.get(id)!, unlocked: c.unlocked, total: c.total, last: c.last, from: c.from, points: c.points, max: c.max }))
     return {
-      unlocked: games.reduce((n, c) => n + c.unlocked, 0), total: games.reduce((n, c) => n + c.total, 0), perfect: games.filter((c) => c.unlocked === c.total).length, games,
+      points: this.trophies.score, unlocked: games.reduce((n, c) => n + c.unlocked, 0), total: games.reduce((n, c) => n + c.total, 0), perfect: games.filter((c) => c.unlocked === c.total).length, games,
       recent: this.trophies.recent.filter((r) => here.has(r.game)).slice(0, 12).map((r) => ({ ...r, gameId: r.game, game: here.get(r.game)! })),
       own: games.filter((c) => c.from === 'own').length, devices: this.medals.devices, backedUp: this.medals.synced, backupError: this.medals.error,
     }

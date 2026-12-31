@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { AccountId, FriendView } from '../../shared/types'
 import { ago, api, useTick, useUi, web } from '../lib'
-import { Dialog, Icon, Pop } from './bits'
+import { Dialog, Icon, Points, Pop } from './bits'
 
 /** Who they are, or the first letters of the name when there is no picture. */
 export function Avatar({ name, src, state, size }: { name: string; src?: string; state?: FriendView['state']; size?: 'big' | 'small' }) {
@@ -28,29 +28,37 @@ export function ProfileForm({ first }: { first?: boolean }) {
   const [name, setName] = useState(own)
   useEffect(() => setName(own), [own])
   const save = (n = name) => { if (n.trim() !== own) void api.setProfile({ name: n }).catch(fail) }
-  // The names and pictures of the accounts, each only once.
-  const named = s.accounts.filter((a, i, all) => a.user && all.findIndex((x) => x.user === a.user) === i), faces = s.accounts.filter((a) => a.user && a.avatar)
-  const pic = st.profilePicture, chosen = typeof pic === 'number' ? 'own' : pic === 'none' ? 'none' : faces.find((a) => a.avatar === s.me.avatar)?.id
+  // The names of the accounts, each only once.
+  const named = s.accounts.filter((a, i, all) => a.user && all.findIndex((x) => x.user === a.user) === i), [picture, setPicture] = useState(false)
   return <>
     <div className="profile-form">
-      <Avatar name={name.trim() || s.me.usual} src={me.avatar} size="big" />
+      <button type="button" className="face-now" aria-label="Change your picture" title="Change your picture" onClick={() => setPicture(true)}><Avatar name={name.trim() || s.me.usual} src={me.avatar} size="big" /><Icon name="pen" /></button>
       <label className="field"><span>Name</span><input autoFocus={first} data-first={first ? '' : undefined} spellCheck={false} autoComplete="off" maxLength={32} placeholder={s.me.usual} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => save()} onKeyDown={(e) => { if (e.key === 'Enter') { save(); if (!document.documentElement.hasAttribute('data-big')) e.currentTarget.blur() } }} /></label>
     </div>
     {named.some((a) => a.user !== own) && <div className="name-picks">{named.map((a) => <button key={a.id} className="secondary" aria-pressed={(own || s.me.usual) === a.user} onClick={() => { setName(a.user!); save(a.user!) }}>{a.user}<small>{a.name}</small></button>)}</div>}
     <p className="quiet-note">Only this launcher shows it. Your friends see the name of your account in each store.</p>
-    <h3>Picture</h3>
-    <div className="faces">
-      {faces.map((a) => <button key={a.id} className="face" aria-pressed={chosen === a.id} aria-label={`The picture from ${a.name}`} title={`From ${a.name}`} onClick={() => void api.setProfile({ picture: a.id }).catch(fail)}><Avatar name={a.user!} src={a.avatar} size="big" /></button>)}
-      <button className="face" aria-pressed={chosen === 'none' || (!me.avatar && !faces.length)} aria-label="No picture, only letters" title="No picture" onClick={() => void api.setProfile({ picture: 'none' }).catch(fail)}><Avatar name={name.trim() || s.me.usual} size="big" /></button>
-      <button className="secondary" onClick={() => void api.pickPicture().catch(fail)}>{chosen === 'own' ? 'Choose another picture' : 'Choose a picture'}</button>
-    </div>
+    {picture && <PictureDialog name={name.trim() || s.me.usual} onClose={() => setPicture(false)} />}
   </>
+}
+
+/** Opens from the circle next to the name: a file, the picture of an account, or none. */
+function PictureDialog({ name, onClose }: { name: string; onClose(): void }) {
+  const { s, fail } = useUi(), me = useMe(), pic = s.settings.profilePicture
+  const faces = s.accounts.filter((a) => a.user && a.avatar), chosen = typeof pic === 'number' ? 'own' : pic === 'none' ? 'none' : faces.find((a) => a.avatar === s.me.avatar)?.id
+  const set = (picture: AccountId | 'none') => void api.setProfile({ picture }).then(onClose, fail)
+  return <Dialog title="Your picture" onClose={onClose} actions={<button className="primary" autoFocus data-first="" onClick={() => void api.pickPicture().then((ok) => { if (ok) onClose() }, fail)}><Icon name="folder" />Choose a picture</button>}>
+    <div className="faces">
+      {chosen === 'own' && <span className="face" aria-current="true"><Avatar name={name} src={me.avatar} size="big" /><small>Yours</small></span>}
+      {faces.map((a) => <button key={a.id} className="face" aria-pressed={chosen === a.id} aria-label={`The picture from ${a.name}`} onClick={() => set(a.id)}><Avatar name={a.user!} src={a.avatar} size="big" /><small>{SERVICE[a.id]}</small></button>)}
+      <button className="face" aria-pressed={chosen === 'none' || (!me.avatar && !faces.length)} aria-label="No picture, only letters" onClick={() => set('none')}><Avatar name={name} size="big" /><small>Letters</small></button>
+    </div>
+  </Dialog>
 }
 
 export function ProfileDialog({ onClose }: { onClose(): void }) {
   return <Dialog title="Your name and picture" onClose={onClose} actions={<button className="primary" onClick={onClose}>Done</button>}>
     <ProfileForm first />
-    <p className="quiet-note">You can change both at any time under Settings, Profile.</p>
+    <p className="quiet-note">Click the circle to change the picture. Both are also under Settings, Profile.</p>
   </Dialog>
 }
 
@@ -67,9 +75,9 @@ export function MeChip({ short }: { short?: boolean }) {
   const me = useMe(), once = !s.settings.nameAsked && !short, playing = s.friends.filter((f) => f.state === 'playing').length, unread = s.chats.reduce((n, c) => n + c.unread, 0)
   return (
     <Pop icon="people" label="Friends" className="people" face={(open, flip) => <>
-      <button type="button" className={`me${once ? ' once' : ''}${open ? ' on' : ''}${short ? ' short' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-label={`${me.name}, ${me.line}. Friends${playing ? `, ${playing} playing` : ''}${unread ? `, ${unread} unread` : ''}`} data-tip={short ? `${me.name}, ${me.line.toLowerCase()}` : undefined} onClick={flip}>
+      <button type="button" className={`me${once ? ' once' : ''}${open ? ' on' : ''}${short ? ' short' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-label={`${me.name}, ${me.line}, ${me.points.toLocaleString()} Achievement Points. Friends${playing ? `, ${playing} playing` : ''}${unread ? `, ${unread} unread` : ''}`} data-tip={short ? `${me.name}, ${me.line.toLowerCase()}` : undefined} onClick={flip}>
         <Avatar name={me.name} src={me.avatar} state={me.state} />
-        <span className="me-text"><b>{me.name}</b><small className={me.playing ? 'good' : ''}>{me.line}</small></span>
+        <span className="me-text"><span><b>{me.name}</b><Points n={me.points} /></span><small className={me.playing ? 'good' : ''}>{me.line}</small></span>
         {unread ? <span className="badge unread" title={`${unread} unread ${unread === 1 ? 'message' : 'messages'}`}>{unread}</span> : !!playing && <span className="badge" title={`${playing} ${playing === 1 ? 'friend is' : 'friends are'} playing`}>{playing}</span>}
       </button>
       {once && <NameButton />}
@@ -92,7 +100,7 @@ export function Friends({ close, big }: { close(): void; big?: { profile(): void
   return <>
     <button className="people-me" role="menuitem" data-first={!!big || undefined} onClick={() => { if (big) return big.profile(); close(); go({ page: 'profile' }) }}>
       <Avatar name={me.name} src={me.avatar} state={me.state} size="big" />
-      <span><b>{me.name}</b><small className={me.playing ? 'good' : ''}>{me.playing ? me.line : me.signed ? me.line : 'Not signed in'}</small></span><em>Profile</em>
+      <span><b>{me.name}</b><small className={me.playing ? 'good' : ''}>{me.playing ? me.line : me.signed ? me.line : 'Not signed in'}</small><Points n={me.points} /></span><em>Profile</em>
     </button>
     {!!s.friends.length && <button className="people-chat" role="menuitem" onClick={() => { if (big) return big.chat(); close(); go({ page: 'chat' }) }}><Icon name="chat" />Messages{!!s.chats.some((c) => c.unread) && <i className="count">{s.chats.reduce((n, c) => n + c.unread, 0)}</i>}</button>}
     {over.map((a) => <p key={a.id} className="people-note warn">Your sign-in to {a.name} is over. <button className="link" onClick={() => { close(); go({ page: 'settings', section: 'accounts' }) }}>Sign in again</button></p>)}

@@ -64,13 +64,15 @@ export interface Desk {
   front(window: number): Promise<boolean>
   /** Lets the next program come to the front, also when another one starts it, as Steam does. */
   allow(): void
+  /** Where the window in front is, in real pixels. */
+  rect(): { x: number; y: number; width: number; height: number } | undefined
   /** Windows' Xbox mode, also called full screen experience: no desktop and no taskbar. */
   xboxMode(): boolean
 }
 /** Asks Windows itself, without another program. */
 export function openDesk(koffiFile: string): Desk {
   const koffi = require(koffiFile), user = koffi.load('user32.dll')
-  const now = user.func('intptr_t GetForegroundWindow()'), allow = user.func('int AllowSetForegroundWindow(uint32_t process)'), front = user.func('int SetForegroundWindow(intptr_t w)'), small = user.func('int IsIconic(intptr_t w)'), show = user.func('int ShowWindow(intptr_t w, int how)'), send = user.func('uint32_t SendInput(uint32_t n, void *input, int size)')
+  const now = user.func('intptr_t GetForegroundWindow()'), allow = user.func('int AllowSetForegroundWindow(uint32_t process)'), rect = user.func('int GetWindowRect(intptr_t w, void *rect)'), front = user.func('int SetForegroundWindow(intptr_t w)'), small = user.func('int IsIconic(intptr_t w)'), show = user.func('int ShowWindow(intptr_t w, int how)'), send = user.func('uint32_t SendInput(uint32_t n, void *input, int size)')
   let state: ((i: number, out: Buffer) => number) | undefined, mode: (() => number) | undefined
   for (const dll of ['xinput1_4.dll', 'xinput9_1_0.dll']) try { state ??= koffi.load(dll).func('uint32_t XInputGetState(uint32_t user, void *state)') } catch { /* the next one */ }
   try { mode = koffi.load('api-ms-win-gaming-experience-l1-1-0.dll').func('int IsGamingFullScreenExperienceActive()') } catch { /* an older Windows */ }
@@ -99,6 +101,7 @@ export function openDesk(koffiFile: string): Desk {
       return Number(now()) === w
     },
     allow: () => void allow(0xffffffff),
+    rect() { const b = Buffer.alloc(16); if (!rect(now(), b)) return undefined; const [x, y, r, d] = [0, 4, 8, 12].map((i) => b.readInt32LE(i)) as [number, number, number, number]; return r > x && d > y ? { x, y, width: r - x, height: d - y } : undefined },
     xboxMode: () => { try { return !!mode?.() } catch { return false } },
   }
 }

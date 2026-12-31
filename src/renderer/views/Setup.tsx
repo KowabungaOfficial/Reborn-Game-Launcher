@@ -3,12 +3,13 @@ import type { StoreId, StoreView } from '../../shared/types'
 import { api, useUi } from '../lib'
 import { Accounts } from '../parts/accounts'
 import { CloudForm } from '../parts/CloudForm'
+import { Logo } from '../parts/logo'
 
 export function StoreChecks({ stores, on, set }: { stores: StoreView[]; on: Set<StoreId>; set(s: Set<StoreId>): void }) {
   const flip = (id: StoreId) => { const n = new Set(on); if (n.has(id)) n.delete(id); else n.add(id); set(n) }
   const row = (s: StoreView) => (
     <li key={s.id}><label className={s.found ? '' : 'absent'}>
-      <input type="checkbox" checked={on.has(s.id)} onChange={() => flip(s.id)} /><span>{s.name}</span>
+      <input type="checkbox" checked={on.has(s.id)} onChange={() => flip(s.id)} /><Logo id={s.id} small /><span>{s.name}</span>
       <small>{s.error ? 'Couldn’t be checked' : !s.found ? 'Not found' : s.count === 1 ? '1 game' : `${s.count} games`}</small>
     </label></li>
   )

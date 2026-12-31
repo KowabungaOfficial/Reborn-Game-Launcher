@@ -1,3 +1,4 @@
+import type { CardPlace } from './card'
 import type { Colors, Look } from './colors'
 import type { PadInfo, PadKind, PadState, RawState } from './pad'
 import type { Distro } from './linux'
@@ -129,6 +130,15 @@ export interface Game extends FoundGame {
   partsDone?: Record<string, string>
   /** Extra save folders or files the person added. */
   savePaths?: string[]
+  /** Those of them that the launcher found after the game was played. */
+  savesFound?: string[]
+  /** Found, and then taken off by the person. */
+  savesNot?: string[]
+  /** Small saves that Unity keeps in Windows' registry. */
+  saveKeys?: string[]
+  /** Not certain enough yet, and how often it was looked for. */
+  saveHints?: Record<string, number>
+  saveLooked?: number
   /** Back up and upload after playing. */
   saveAuto?: boolean
   /** Fetch a newer cloud save before playing. Unset means: decide per game. */
@@ -159,6 +169,8 @@ export interface GameView {
   player?: string
   /** All games of its emulator share these saves, such as a memory card. */
   sharedSave?: string
+  /** Its saves were looked for after playing, and weren't found yet. */
+  saveLooked?: boolean
   /** Why saves can't be backed up. */
   noSaves?: string
   installDir: string
@@ -181,7 +193,7 @@ export interface GameView {
   own: boolean
   outdated: boolean
   uninstalls: boolean
-  trophies?: { unlocked: number; total: number }
+  trophies?: { unlocked: number; total: number; points?: number; max?: number }
   needsExe: boolean
   directExe?: string
   /** What the game's setup put into the start menu, and which of it Play starts. */
@@ -224,6 +236,8 @@ export interface SnapshotMeta {
   /** Uploaded while another PC had newer progress. Never treated as the latest save. */
   diverged?: boolean
   minutes?: number
+  /** Where the launcher found them, so that other PCs don't have to look. */
+  places?: string[]
 }
 
 export interface SnapshotView {
@@ -241,7 +255,7 @@ export interface SnapshotView {
   diverged: boolean
 }
 
-export interface SaveLocation { path: string; files: number; size: number; custom: boolean }
+export interface SaveLocation { path: string; files: number; size: number; custom: boolean; found?: boolean }
 
 export interface ConflictInfo {
   gameId: string
@@ -359,6 +373,11 @@ export interface Settings {
   medals: boolean
   /** Say so when something is unlocked in a running game. */
   medalNotes: boolean
+  medalSound: boolean
+  /** Where on the screen. */
+  medalPlace: CardPlace
+  /** Look for the saves of games that nobody has listed, after they were played. */
+  findSaves: boolean
   /** Recompiled games may report their achievements to the launcher. */
   recomps: boolean
   /** Whose achievements in World of Warcraft are shown. */
@@ -430,7 +449,7 @@ export interface ChooserView { title: string; folder: boolean; many: boolean; at
 export interface ChooserList { path: string; up?: string; places: { name: string; path: string }[]; rows: { name: string; dir: boolean; size?: number }[] }
 /** An invite that just came in. */
 export interface InviteNotice { id: string; friend: string; name: string; avatar?: string; title: string; gameId?: string; joins: boolean; line?: string; at: number }
-export interface MeView { name: string; /** What stands there without a name of one's own. */ usual: string; avatar?: string; from?: AccountId; playing?: string; since?: number }
+export interface MeView { name: string; /** Achievement Points. */ points: number; /** What stands there without a name of one's own. */ usual: string; avatar?: string; from?: AccountId; playing?: string; since?: number }
 
 export interface TrophyView { id: string; name: string; about?: string; icon?: string; gray?: string; at?: number; done: boolean; hidden?: boolean; rarity?: number; points?: number; share?: number }
 /** "own": kept by the launcher itself. */
@@ -441,11 +460,13 @@ export interface MedalSource { kind: 'steam' | 'retro' | 'file' | 'game' | 'emul
 export interface MedalChoice { kind: 'steam' | 'retro' | 'game'; id: string; title: string; note: string }
 /** The page with all achievements. */
 export interface TrophyPage {
+  /** Achievement Points, also of games that aren't here any more. */
+  points: number
   unlocked: number
   total: number
   perfect: number
-  games: { id: string; title: string; unlocked: number; total: number; last?: number; from?: TrophyFrom }[]
-  recent: { gameId: string; game: string; name: string; about?: string; icon?: string; at: number; rarity?: number }[]
+  games: { id: string; title: string; unlocked: number; total: number; last?: number; from?: TrophyFrom; points?: number; max?: number }[]
+  recent: { gameId: string; game: string; name: string; about?: string; icon?: string; at: number; rarity?: number; points?: number }[]
   /** Those that only the launcher knows, in the cloud. */
   own: number
   devices: number
@@ -886,11 +907,14 @@ export interface Api {
   medalPick(id: string, choice?: MedalChoice | null): Promise<TrophyList | null>
   /** A list from a file. */
   medalFile(id: string): Promise<TrophyList | null>
+  /** Shows what an unlocked achievement looks like. */
+  medalTry(): Promise<void>
   profile(): Promise<ProfileView>
   /** An empty name goes back to the usual one. */
   setProfile(p: { name?: string; picture?: AccountId | 'none' }): Promise<void>
   /** The person picks a picture of their own. */
-  pickPicture(): Promise<void>
+  /** False: nothing was chosen. */
+  pickPicture(): Promise<boolean>
   /** What other PCs call this one, for example in the list of saves. */
   setDeviceName(name: string): Promise<void>
   /** Linux: how well the game runs with Proton, from protondb.com. */
