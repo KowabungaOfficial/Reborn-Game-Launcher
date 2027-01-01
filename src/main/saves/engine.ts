@@ -213,6 +213,7 @@ export class SaveEngine {
         const made = this.slugMap(slugOf(g)).size > before
         await this.pruneLocal(slugOf(g))
         const r = this.cloud && !here && !(listed && this.isSettled(g, cur)) ? await this.push(g, cur) : { uploaded: false, conflict: !!this.sync[g.id]?.conflict && !!this.cloud }
+        if (r.uploaded) await this.pruneLocal(slugOf(g))
         return { made, ...r }
       } finally { await cur.cleanup() }
     }))
@@ -543,7 +544,9 @@ export class SaveEngine {
   // ------------------------------------------------------------ tidying up
 
   private async pruneLocal(slug: string) {
-    const all = [...this.slugMap(slug).values()].filter((k) => k.local).sort(newestFirst)
+    // The copy made last always stays, also when the files in it are older than the other copies.
+    const all = [...this.slugMap(slug).values()].filter((k) => k.local).sort(newestFirst), last = Math.max(...all.map((k) => k.meta.createdAt))
+    all.sort((a, b) => Number(b.meta.createdAt === last) - Number(a.meta.createdAt === last))
     const remote = this.remote.get(slug) ?? new Set()
     const old = [
       ...all.filter((k) => k.meta.reason !== 'before-restore').slice(this.o.keep()),

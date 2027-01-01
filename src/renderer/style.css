@@ -296,7 +296,7 @@ kbd.small { width: 2.1em; height: 1.5em; border-radius: .75em; } kbd.small.word 
 [data-big] .toasts { bottom: 74px; }
 
 @media (max-width: 1380px) { .tools .gap { width: 8px; } .me { padding-right: 8px; } }
-@media (max-width: 1160px) { .me { padding: 0 9px 0 4px; } .me-text b, .me-text small { display: none; } }
+@media (max-width: 1160px) { .me { padding: 0 4px; } .me .me-text { display: none; } }
 @media (max-width: 1080px) { .bar { gap: var(--s2); } .tool { width: 32px; height: 32px; } .bar .batteries { gap: 8px; } .bar .batteries li:nth-child(n + 4) { display: none; } }
 @media (max-width: 960px) { main > section.settings { grid-template-columns: 1fr; } .settings nav { position: static; } .settings nav a { display: none; } .save-rows li { grid-template-columns: 1fr auto; } .save-rows .blocks { display: none; } .rows-head, .row-open { grid-template-columns: minmax(180px, 2fr) 1fr 1fr; } .rows-head > :nth-child(2), .row-open > :nth-child(2), .rows-head > :nth-child(5), .row-open > :nth-child(5), .rows-head > :nth-child(6), .row-open > :nth-child(6) { display: none; } main > section.split { grid-template-columns: 230px minmax(0, 1fr); } }
 @media (max-width: 760px) { .mod-facts { grid-template-columns: 1fr; } }

@@ -35,7 +35,7 @@ export function bend(): () => void {
     for (const [k, v] of Object.entries({ x: 0, y: 0, width: w, height: h, filterUnits: 'userSpaceOnUse', primitiveUnits: 'userSpaceOnUse', 'color-interpolation-filters': 'sRGB' })) f.setAttribute(k, String(v))
     const img = document.createElementNS(NS, 'feImage'), move = document.createElementNS(NS, 'feDisplacementMap'), deep = Math.min(h / 2, 20)
     for (const [k, v] of Object.entries({ href: map(w, h, Math.min(h / 2, 30), deep), x: 0, y: 0, width: w, height: h, result: 'm', preserveAspectRatio: 'none' })) img.setAttribute(k, String(v))
-    for (const [k, v] of Object.entries({ in: 'SourceGraphic', in2: 'm', scale: 74, xChannelSelector: 'R', yChannelSelector: 'G' })) move.setAttribute(k, String(v))
+    for (const [k, v] of Object.entries({ in: 'SourceGraphic', in2: 'm', scale: 60, xChannelSelector: 'R', yChannelSelector: 'G' })) move.setAttribute(k, String(v))
     f.replaceChildren(img, move)
     e.style.setProperty('--lens', `url(#${f.id})`)
     filters.set(e, { f, w, h })

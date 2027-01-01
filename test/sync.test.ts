@@ -160,6 +160,10 @@ describe.each(['webdav', 's3', 'folder'] as const)('two PCs through %s', (kind) 
     expect((await a.cloud.list('', true)).length).toBe(6) // a zip and a json each
     const fresh = (await a.engine.snapshots(a.g))[0]!
     expect(fresh).toMatchObject({ current: true, cloud: true })
+    // A save whose files are older than all copies, such as one from a friend: it isn't thrown away again right after it was copied.
+    await put(a.file, 'from long ago', t0 - 50 * HOUR); await a.engine.backup(a.g, 'after-play')
+    expect(a.engine.summary(a.g).blocks).toHaveLength(3)
+    expect((await a.engine.snapshots(a.g)).filter((x) => x.current)).toHaveLength(1)
   })
 
   it('keeps copies on this PC and only the newest save in the cloud', async () => {
