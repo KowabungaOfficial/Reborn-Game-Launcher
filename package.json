@@ -1,7 +1,7 @@
 {
   "name": "reborn-game-launcher",
   "productName": "Reborn Game Launcher",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "A game launcher that keeps your saves in the cloud you choose.",
   "license": "MIT",
   "private": true,

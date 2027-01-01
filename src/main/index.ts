@@ -5,10 +5,10 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { METHODS, type Handlers } from '../shared/methods'
-import type { AppState, Ask, ChooserView, CloudView, ConflictInfo, EmuGame, Game, GameView, PartView, PlayResult, ProtonBuild, RunView, Settings, StoreId, Toast, TrophyView } from '../shared/types'
+import type { AppState, Ask, ChooserView, CloudView, ConflictInfo, EmuGame, Game, GameView, PartView, PlayResult, ProtonBuild, RecompInfo, RunView, Settings, StoreId, Toast, TrophyView } from '../shared/types'
 import { providerById } from '../shared/providers'
 import { systemName } from '../shared/systems'
-import { errorText } from '../shared/util'
+import { errorText, normTitle } from '../shared/util'
 import { ARCHIVE, SevenZip } from './archives'
 import { connect, guessFolder, openCloud, type CloudConfig, type ConnectUi } from './cloud/connect'
 import { Rclone } from './cloud/rclone'
@@ -31,11 +31,12 @@ import { Batteries } from './batteries'
 import { Carry } from './carry'
 import { Library } from './library'
 import { Mods } from './mods'
+import { Recomps, savePlaces } from './recomps'
 import { Online } from './online'
 import { askSignIn, forgetSignIn, keepSignIn, plainAgent } from './online/window'
 import { kind as pictureKind, WebPictures } from './pictures'
 import { bundledParts, downloadParts, fromWine, makeSkeleton, PartInstaller, preparePrefix, runInPrefix, toWine, type Part } from './parts'
-import { follow, linuxProcesses, needsProton, parseLaunchOptions, start, type Session } from './play'
+import { follow, linuxProcesses, lone, needsProton, parseLaunchOptions, start, type Session } from './play'
 import { prefixEnv } from './prefix'
 import { FAMILIES, prefixRoot, Protons, setSteamTool, steamTool } from './proton'
 import { compareVersions, Releases } from './releases'
@@ -123,6 +124,7 @@ let stored: Stored
 let rc: Rclone
 let env: ReturnType<typeof realEnv>
 let library: Library
+let recomps: Recomps
 let batteries: Batteries
 let carry: Carry
 let db: SaveDatabase
@@ -187,6 +189,8 @@ function push() {
     pushTook = performance.now() - t
   }, Math.max(60, Math.min(1000, pushTook * 4)))
 }
+/** Right away: the window opens the page of a game that it doesn't know yet. */
+function pushNow() { if (win && !win.isDestroyed()) tellState([win.webContents]) }
 function tellState(to: (WebContents | Pane)[]) {
   const s = state(), games = JSON.stringify(s.games), friends = JSON.stringify(s.friends)
   for (const w of to) {
@@ -220,8 +224,12 @@ const engineGame = (g: Game): EngineGame => isEmu(g) ? emuGame(g) : ({
 /** What the community's list says about a game, and what was found on this PC. */
 const knownSaves = (g: EngineGame): ManifestGame | null => {
   if (g.spots) return null
-  const m = db.find(g), keys = library.games.get(g.id)?.saveKeys
+  const m = withRecomp(g, db.find(g)), keys = library.games.get(g.id)?.saveKeys
   return keys?.length ? { title: g.title, files: [], ...m, registry: [...(m?.registry ?? []), ...keys.map((k) => ({ p: k.replace(/\\/g, '/'), t: 's' as const }))] } : m
+}
+const withRecomp = (g: EngineGame, m: ManifestGame | null): ManifestGame | null => {
+  const own = savePlaces(library.games.get(g.id)?.recomp?.saves)
+  return own.length ? { title: g.title, registry: [], ...m, files: [...own, ...(m?.files ?? [])] } : m
 }
 const noSavesYet = (g: Game) => !g.emu && !g.missing && !g.savePaths?.length && !g.saveKeys?.length
 /** Games whose saves another PC found already. */
@@ -235,8 +243,8 @@ async function learnSaves(g: Game, since: number): Promise<void> {
   if (!stored.settings.findSaves || !noSavesYet(g)) return
   const e = engineGame(g), known = await engine.locations(e)
   if (known.some((p) => p.files || p.path.startsWith('HKEY'))) return
-  const exe = g.launch?.kind === 'exe' ? [g.launch.exe] : [], said = await engineNames(g.installDir, [...exe, ...(await findExes(g.installDir, g.title, env.platform, 6)).map((x) => x.path)])
-  const guesses = await findSaves({ g: e, env, since, names: said.names, others: [...library.games.values()].filter((x) => x.id !== g.id && !x.emu).map((x) => x.title), not: g.savesNot, away: [dataDir, pcDir], hints: g.saveHints, shared: !!g.inPrefix })
+  const exe = g.launch?.kind === 'exe' ? [g.launch.exe] : [], said = await engineNames(lone(g) ? '' : g.installDir, [...exe, ...(lone(g) ? [] : await findExes(g.installDir, g.title, env.platform, 6)).map((x) => x.path)])
+  const guesses = await findSaves({ g: lone(g) ? { ...e, installDir: '' } : e, env, since, names: said.names, others: [...library.games.values()].filter((x) => x.id !== g.id && !x.emu).map((x) => x.title), not: g.savesNot, away: [dataDir, pcDir], hints: g.saveHints, shared: !!g.inPrefix })
   // Where the list knows a place, only something very certain counts: maybe nothing was saved yet.
   const sure = guesses.filter((x) => x.score >= SURE + (db.find(e)?.files.some((f) => f.t !== 'c') ? 2 : 0)).slice(0, 3).map((x) => x.path)
   if (sure.length) { g.savePaths = sure; g.savesFound = sure }
@@ -278,12 +286,12 @@ function gameView(g: Game): GameView {
   const steamWindows = LINUX && g.source === 'steam' && (!!g.prefix || steamTools.has(g.id))
   const time = online.minutes(g), away = !!g.missing && !!g.owned && (g.source === 'mystore' || !!stored.settings.stores?.includes(g.source as StoreId)), web = online.trophies.counts[g.id]
   return {
-    id: g.id, title: g.customTitle || g.title, source: g.source, installDir: g.installDir, minutes: Math.round(Math.max(g.playedMinutes ?? 0, g.trackedMinutes, time.minutes)),
+    id: g.id, title: g.customTitle || g.title, source: g.source, recomp: g.recomp && { game: g.recomp.game, system: g.recomp.system }, installDir: g.installDir, minutes: Math.round(Math.max(g.playedMinutes ?? 0, g.trackedMinutes, time.minutes)),
     lastPlayed: Math.max(g.lastPlayed ?? 0, g.trackedLast ?? 0, time.last ?? 0) || undefined, addedAt: g.addedAt, favorite: !!g.favorite, hidden: !!g.hidden, missing: !!g.missing && !away,
     away, canInstall: away && !g.needs, needs: g.needs, opensIn: away ? ({ ea: 'the EA app', ubisoft: 'Ubisoft Connect', battlenet: 'Battle.net', xbox: 'the Xbox app', rockstar: 'the Rockstar Games Launcher' } as Record<string, string>)[g.source] : undefined, own: !!g.own && !g.missing, outdated: !!g.newer && !g.missing, uninstalls: !g.missing && (!!g.own || g.source === 'steam' || (g.source === 'rockstar' && !!g.ids?.length) || (!LINUX && ['xbox', 'battlenet', 'riot'].includes(g.source))), trophies: web && { unlocked: web.unlocked, total: web.total, points: web.points, max: web.max },
     needsExe: !g.launch && !g.emu && !g.missing, system: g.emu?.system, rom: g.emu?.rom, player: g.emu?.player, noSaves: emu?.none, saveLooked: !!g.saveLooked || undefined, sharedSave: g.savePaths?.length ? undefined : emu?.shared, directExe: g.launch?.kind === 'exe' && !/galaxyclient|battle\.net\.exe/i.test(g.launch.exe) ? g.launch.exe : undefined, starts: g.own?.starts?.map((x) => x.name), start: g.own?.starts && Math.max(-1, g.own.starts.findIndex((x) => g.launch?.kind === 'exe' && g.launch.exe === x.exe && (g.launch.args ?? '') === (x.args ?? ''))), launchOptions: g.launchOptions ?? '', winePrefix: g.winePrefix,
     runner: needsProton(g, env) ? 'proton' : steamWindows ? 'steam' : undefined, proton: g.proton, noUmu: g.noUmu, steamTool: steamTools.get(g.id),
-    saveAuto: wantsAuto(g), savePull: wantsPull(g), steamCloud: steamCloud(g), deck: (LINUX || device.handheld) && !g.emu ? ratings.of(g.steamAppId ?? db.find(engineGame(g))?.steam) : undefined, inSteam: inSteam.games.has(g.id) || undefined, cover: g.emu || away ? `art://cover/${encodeURIComponent(g.id)}?v=${g.cover ?? 0}` : art('cover'), hero: art('hero'), save: engine.summary(engineGame(g)), shelf: online.shelf(g),
+    saveAuto: wantsAuto(g), savePull: wantsPull(g), steamCloud: steamCloud(g), deck: (LINUX || device.handheld) && !g.emu ? ratings.of(g.steamAppId ?? db.find(engineGame(g))?.steam) : undefined, inSteam: inSteam.games.has(g.id) || undefined, cover: g.emu || away || boxed(g) ? `art://cover/${encodeURIComponent(g.id)}?v=${g.cover ?? 0}` : art('cover'), hero: art('hero'), save: engine.summary(engineGame(g)), shelf: online.shelf(g),
   }
 }
 
@@ -320,12 +328,32 @@ const game = (id: string) => { const g = library.games.get(id); if (!g) throw ne
 
 // ---------------------------------------------------------------- library
 
+/** What is known about a PC version of a console game. */
+async function recompOf(dir: string, exe: string): Promise<RecompInfo | undefined> {
+  const r = await recomps.identify(dir, [exe]).catch(() => null)
+  return r ? { game: r.game, system: r.system, repo: r.repo, saves: r.saves } : undefined
+}
+/** Its box is the one of the console game. */
+const boxed = (g: Game): EmuGame | undefined => (!g.emu && g.recomp?.game && g.recomp.system ? { system: g.recomp.system, rom: '', name: g.recomp.game, saveName: '' } : undefined)
+const asConsole = (g: Game): Game => { const emu = boxed(g); return emu ? { ...g, emu, title: emu.name, customTitle: undefined } : g }
+/** The box in the game's article at Wikipedia, for consoles that the collection of boxes doesn't have. */
+async function articleBox(title: string): Promise<Buffer | null> {
+  const bare = (t: string) => normTitle(t.replace(/ \([^)]*\)$/, '')), year = /\((\d{4})\)$/.exec(title)?.[1]
+  const same = (await artwork.look({ title } as Game, 'cover', 'wikipedia', undefined, title)).pictures.filter((p) => p.note && bare(p.note) === bare(title)), hit = same.find((p) => year && p.note!.includes(year)) ?? same[0]
+  return hit ? artwork.get('wikipedia', hit.url) : null
+}
+/** The number of a game at Steam, by its own name or by the one of the game that it was made from. */
+const atSteam = (g: Game): string | undefined => db.find(engineGame(g))?.steam ?? (g.recomp?.game && (!g.recomp.system || ALSO_ON_STEAM.includes(g.recomp.system)) ? db.find({ title: g.recomp.game, source: 'manual', sourceId: '' })?.steam : undefined)
+const ALSO_ON_STEAM = ['switch', 'ps4', 'ps3', 'xbox360', 'vita', 'wiiu', '3ds']
+
 async function rescan() {
   if (scanning) return
   scanning = true
   push()
   try {
     let { added } = await library.scan(stored.settings.stores ?? [])
+    // Added from a folder before the launcher knew this game.
+    for (const g of library.games.values()) if ((g.source === 'folder' || g.source === 'manual') && !g.recomp && !g.missing && g.launch?.kind === 'exe') g.recomp = await recompOf(g.installDir, g.launch.exe)
     added += await emus.rescan()
     await library.save()
     if (stored.setupDone) newStores = library.stores.filter((s) => s.found && !s.enabled && !stored.settings.askedStores.includes(s.id)).map((s) => s.id)
@@ -840,11 +868,12 @@ const handlers: Handlers = {
   rescan,
   pickFolder: async (title, startAt) => (await pick({ title, defaultPath: startAt, properties: ['openDirectory', 'createDirectory'] }))[0] ?? null,
   pickExe: async (dir) => (await pick({ title: 'Choose the program that starts the game', defaultPath: dir, properties: ['openFile'], filters: exeFilter }))[0] ?? null,
-  scanFolder: async (dir) => { if (!(await isDir(dir))) throw new Error('That folder doesn’t exist.'); return scanGameFolder(dir, env.platform, (d) => library.hasDir(d)) },
+  scanFolder: async (dir) => { if (!(await isDir(dir))) throw new Error('That folder doesn’t exist.'); return recomps.candidates(await scanGameFolder(dir, env.platform, (d) => library.hasDir(d)), (d, exe) => (exe ? library.hasProgram(exe) : library.hasDir(d))) },
   async addFolderGames(dir, picks) {
     const ok = []
-    for (const p of picks) if (p?.exe && (await isFile(p.exe)) && (await isDir(p.dir))) ok.push(p)
-    await library.addPicks(ok)
+    for (const p of picks) if (p?.exe && (await isFile(p.exe)) && (await isDir(p.dir))) ok.push({ ...p, recomp: await recompOf(p.dir, p.exe) })
+    await library.addPicks(ok.filter((p) => !p.alone))
+    await library.addPicks(ok.filter((p) => p.alone), 'manual')
     if (!stored.settings.gameFolders.some((f) => pathKey(f, !LINUX) === pathKey(dir, !LINUX))) stored.settings.gameFolders.push(dir)
     await saveStored()
     await refreshLinux()
@@ -855,11 +884,15 @@ const handlers: Handlers = {
   async forgetFolder(dir) { stored.settings.gameFolders = stored.settings.gameFolders.filter((f) => f !== dir); await saveStored(); push() },
   async addGame(title, file) {
     if (!(await isFile(file))) throw new Error('That program doesn’t exist.')
-    const [id] = await library.addPicks([{ dir: path.dirname(file), title, exe: file }], 'manual')
+    const [id] = await library.addPicks([{ dir: path.dirname(file), title, exe: file, recomp: await recompOf(path.dirname(file), file) }], 'manual')
     await refreshLinux()
-    push()
+    pushNow()
     void fetchCovers()
     return id!
+  },
+  async recompOf(file) {
+    const r = (await isFile(file)) ? await recomps.identify(path.dirname(file), [file]).catch(() => null) : null
+    return r && { title: r.name, recomp: { game: r.game, system: r.system } }
   },
   listExes: async (id) => findExes(game(id).installDir, game(id).title, env.platform, 6),
   async updateGame(id, p) {
@@ -1235,8 +1268,12 @@ const handlers: Handlers = {
   },
   async artConnect(source, values) { await artwork.connect(source, values, (p) => askSignIn(win, p, alone() ? stage : undefined)); push() },
   async artForget(source) { await artwork.forget(source); if (source === 'steamgriddb') await forgetSignIn(GRIDDB_PARTITION); push() },
-  async artFor(id, kind) { return artwork.for(game(id), kind === 'hero' ? 'hero' : 'cover') },
-  artLook: (id, kind, source, want, words) => artwork.look(game(id), kind === 'hero' ? 'hero' : 'cover', source, want ? String(want) : undefined, words ? String(words) : undefined),
+  async artFor(id, kind) { return artwork.for(asConsole(game(id)), kind === 'hero' ? 'hero' : 'cover') },
+  artLook(id, kind, source, want, words) {
+    // SteamGridDB knows the PC versions by their own names. The others know the console game.
+    const g = game(id), own = source === 'steamgriddb' && g.recomp ? g.customTitle || g.title : undefined
+    return artwork.look(own ? g : asConsole(g), kind === 'hero' ? 'hero' : 'cover', source, want ? String(want) : undefined, words ? String(words) : own)
+  },
   async artUse(id, kind, source, url) {
     const g = game(id), b = await artwork.get(source, String(url))
     await covers.setCustom(g, (kind === 'cover' && b.length > 900_000 && smallCover(b)) || b, kind === 'hero' ? 'hero' : 'cover')
@@ -1503,7 +1540,7 @@ function startGame(id: string) {
 const DECKY_SETUP = 'https://github.com/SteamDeckHomebrew/decky-installer/releases/latest/download/user_install_script.sh'
 const pluginDir = path.join(__dirname, '..', 'decky')
 let pluginVersion = '', pluginSum = ''
-const steamIdOf = (g: Game) => g.steamAppId ?? db.find(engineGame(g))?.steam
+const steamIdOf = (g: Game) => g.steamAppId ?? atSteam(g)
 const gameMinutes = (g: Game) => Math.round(Math.max(g.playedMinutes ?? 0, g.trackedMinutes, online.minutes(g).minutes))
 const played = (g: Game) => Math.max(g.lastPlayed ?? 0, g.trackedLast ?? 0, online.minutes(g).last ?? 0)
 
@@ -1709,7 +1746,8 @@ async function drawArt(url: string): Promise<Picture> {
   let data = g ? await fs.readFile(covers.file(id, kind)).catch(() => null) : null
   if (!data && g?.emu && !g.customTitle) { const b = await carry.saved(g, kind); if (b) { await writeAtomic(covers.file(id, kind), b.data); data = await fs.readFile(covers.file(id, kind)).catch(() => null); g[kind] = b.at; if (b.chosen) { if (kind === 'cover') g.customCover = true; else g.customHero = true } void library.save() } }
   // Box art of emulator games is fetched the first time their cover comes on screen.
-  if (!data && g?.emu && kind === 'cover' && (await boxArt.get(id, g.customTitle ? { ...g.emu, name: g.customTitle, tags: undefined } : g.emu, g.customTitle || g.title, covers.file(id, kind)))) data = await fs.readFile(covers.file(id, kind)).catch(() => null)
+  const box = g && (g.emu ?? boxed(g)), renamed = g?.emu && g.customTitle
+  if (!data && box && kind === 'cover' && (await boxArt.get(id, renamed ? { ...box, name: renamed, tags: undefined } : box, renamed || g.recomp?.game || g.title, covers.file(id, kind)))) data = await fs.readFile(covers.file(id, kind)).catch(() => null)
   // Games that aren't installed get theirs the same way, or a large account would load a thousand pictures at once.
   if (!data && g?.owned && g.missing && (await covers.ensure(g, [kind]).catch(() => false))) { data = await fs.readFile(covers.file(id, kind)).catch(() => null); void library.save(); if (kind === 'hero') push() }
   return data ? { status: 200, type: 'image/jpeg', data } : none
@@ -1756,14 +1794,16 @@ async function main() {
   const key = await secret()
   rc = new Rclone(process.env.RGL_RCLONE || tool('rclone', 'rclone'), path.join(pcDir, 'rclone.conf'), key)
   await saveStored()
-  library = new Library(dataDir, env)
+  recomps = new Recomps({ dir: dataDir, env, fetch: fetchNet, mine: (exe) => samePath(exe, process.env.APPIMAGE ?? process.execPath, !LINUX), places: async () => ({ folders: [gamesDir()], drives: [...new Set((LINUX ? await otherDrives() : [env.home.slice(0, 3) + 'Games', ...(await windowsDrives(env.home, isDir))]).map((d) => path.dirname(d)))] }) })
+  await recomps.init()
+  library = new Library(dataDir, env, [recomps.store(() => emus.view().folders)])
   await library.load()
   if (stored.settings.stores) stored.settings.stores = stored.settings.stores.filter((s) => library.stores.some((x) => x.id === s))
   db = new SaveDatabase(dataDir, path.join(__dirname, 'manifest-worker.cjs'), fetchNet, process.env.RGL_MANIFEST_URL)
   await db.load()
   engine = new SaveEngine({ dir: dataDir, pcDir, env, device: stored.device, lookup: knownSaves, keep: () => (stored.settings.copies ? stored.settings.keep : 1), cloudCopies: () => stored.settings.copies, includeConfig: () => false, changed: push })
   await engine.init()
-  covers = new Covers(path.join(dataDir, 'covers'), fetchNet, (g) => db.find(engineGame(g))?.steam, async (g) => (g.source === 'gog' ? online.gog.art(g.sourceId) : { hero: g.heroUrl }), smallCover)
+  covers = new Covers(path.join(dataDir, 'covers'), fetchNet, atSteam, async (g) => (g.source === 'gog' ? online.gog.art(g.sourceId) : { hero: g.heroUrl }), smallCover)
   ratings = new Ratings(path.join(dataDir, 'deck.json'), fetchNet)
   await ratings.init()
   protonDb = new ProtonDb(path.join(dataDir, 'protondb.json'), fetchNet)
@@ -1775,9 +1815,11 @@ async function main() {
     dir: path.join(dataDir, 'art'), fetch: fetchNet, shrink: smallCover,
     // Games that also came out on Steam have a cover there. The older consoles have their own.
     async other(g, title) {
-      const steam = ['switch', 'ps4', 'ps3', 'xbox360', 'vita', 'wiiu', '3ds'].includes(g.system) ? db.find({ title, source: 'manual', sourceId: '' })?.steam : undefined
+      const steam = ALSO_ON_STEAM.includes(g.system) ? db.find({ title, source: 'manual', sourceId: '' })?.steam : undefined
       const r = steam ? await fetchNet(`https://shared.steamstatic.com/store_item_assets/steam/apps/${steam}/library_600x900.jpg`).catch(() => null) : null
       if (r?.ok) return Buffer.from(await r.arrayBuffer())
+      // A PC version of a console game.
+      if (!g.rom) return articleBox(title)
       const icon = ['ps4', 'vita'].includes(g.system) ? path.join(path.dirname(g.rom), 'sce_sys', 'icon0.png') : g.system === 'ps3' ? path.join(path.dirname(path.dirname(g.rom)), 'ICON0.PNG') : ''
       return icon ? fs.readFile(icon).catch(() => null) : null
     },
@@ -1927,7 +1969,7 @@ async function main() {
   const connected = stored.cloud ? useCloud(stored.cloud, false) : undefined
   push()
   if (stored.settings.updateNotices && (!DEV || process.env.RGL_UPDATE_TEST)) void updater.watch()
-  await mods.refreshList().catch(() => {})
+  await Promise.all([mods.refreshList().catch(() => {}), recomps.refresh().catch(() => {})])
   if (stored.setupDone) await rescan()
   online.start()
   await updateSaveData()

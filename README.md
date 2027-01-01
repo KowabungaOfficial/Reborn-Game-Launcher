@@ -58,6 +58,10 @@ Screenshots
     <td width="50%" valign="top"><a href="docs/screenshots/emulators.jpg"><img src="docs/screenshots/emulators.jpg" alt="The import window, with an emulator picked for each console"></a><br>Import emulator games in one step, sorted by console.</td>
   </tr>
   <tr>
+    <td width="50%" valign="top"><a href="docs/screenshots/recompiled.jpg"><img src="docs/screenshots/recompiled.jpg" alt="The games found in a folder, with four recompiled games named and their programs picked"></a><br>Recompiled console games are recognised, and their programs are picked for you.</td>
+    <td width="50%" valign="top"><a href="docs/screenshots/first-start.jpg"><img src="docs/screenshots/first-start.jpg" alt="The first start, with the stores and recompiled games that were found on this PC"></a><br>The first start finds the stores and recompiled games on your PC.</td>
+  </tr>
+  <tr>
     <td width="50%" valign="top"><a href="docs/screenshots/proton.jpg"><img src="docs/screenshots/proton.jpg" alt="The Proton settings with a list of versions to download"></a><br>On Linux: GE-Proton by default, or any other version.</td>
     <td width="50%" valign="top"><a href="docs/screenshots/mod-offer.jpg"><img src="docs/screenshots/mod-offer.jpg" alt="The offer to install Sunset Overdrive Reborn, with what it fixes and adds"></a><br>It offers Reborn mods for games you have, and says what they fix.</td>
   </tr>
@@ -71,7 +75,7 @@ Screenshots
   </tr>
 </table>
 
-The games and friends in the pictures are made up. Click a picture to see it larger.
+The friends in the pictures are made up, and so are the games, apart from Sunset Overdrive and the recompiled ones. Click a picture to see it larger.
 
 
 Installation
@@ -298,9 +302,45 @@ Finding games
 - **Stores:** Steam, Epic Games, GOG Galaxy, GOG offline installers, EA app, Origin, Ubisoft Connect, Battle.net, Xbox app
   (Windows), Rockstar Games, Riot Client (Windows), Amazon Games, ZOOM Platform, Game Jolt, itch.io and Humble App. On Linux, the
   Windows stores are looked for inside your Wine and Proton prefixes. If a store appears later, the launcher asks about it.
-- **Folders:** choose a folder with one folder per game, then pick the right program for each game.
+- **Folders:** choose a folder with one folder per game, then pick the right program for each game. Recompiled games are
+  [recognised](#recompiled-games), so their program is picked already.
 - **Installers:** choose any number of setup programs, zip, 7z or rar archives, or ISO images. They run one after another with
   their own setup windows, so you pick the drive there. Afterwards you pick each game's program.
+
+
+
+Recompiled games
+-------
+
+Recompiled games and ports, such as Zelda 64: Recompiled, Unleashed Recompiled or Ship of Harkinian, are PC versions of console games. They
+come as a folder without a store, so the launcher looks for them itself:
+
+- **By itself:** **Recompiled games** is in the list of stores, at the first start and under Settings, Stores and folders. The launcher looks into the
+  folders of RecompLauncher (with the hours you played there), Quiver Launcher, GithubLauncher, N64RecompLauncher and ReComp Launcher, games that you added
+  to Steam yourself, AppImages and Flatpaks, and the usual folders on all drives: `Games`, `Recomp Library`, `Downloads`, the desktop and your ROM folders.
+- **When you import:** if you scan a folder or add one game, it gets its proper name, and the right program is picked. A folder with several
+  AppImages, or the folder of another launcher, becomes one entry for each game.
+- **What comes along:** the box of the original game as its cover, its saves for the cloud, and its achievements if its makers wrote them down.
+
+This is how a game is recognised, in this order:
+
+1. `recomplauncher.json` next to the program. Its makers put it there, and it says which program to start and where the saves are.
+   [RecompLauncher](https://github.com/elripalda/RecompLauncher) describes the file for every launcher.
+2. The name of its program, from the list [`recomps.json`](recomps.json). Short names such as `pd.exe` only count if the folder says the same.
+3. A name with "Recomp" or "Recompiled" in it.
+
+The launcher reads `recomps.json` from this repository, so adding a game needs no new version:
+
+| Field | Meaning |
+| --- | --- |
+| `name`, `repo` | What it is called, and its project on GitHub |
+| `game`, `console` | The original game and its console, for the cover |
+| `programs` | The names of its programs, without `.exe` or `.AppImage` |
+| `saves` | Where its saves are. `{install}` is its own folder, `{config}`, `{local}`, `{documents}` and `{home}` are the usual ones |
+| `near` | Endings of files that lie next to the real one, if other programs have the same name |
+| `common` | The name is an ordinary word, so the folder has to say the same |
+
+The launcher doesn't come with these games and doesn't download them. Most of them ask for your own copy of the original.
 
 
 Emulator games
@@ -699,7 +739,9 @@ Bluetooth and controllers comes from [Wine](https://www.winehq.org)'s interface 
 [`native/batteries`](native/batteries). [HeadsetControl](https://github.com/Sapd/HeadsetControl) (GPL 3) isn't part of the launcher; it is downloaded from its
 own page if you ask for it.
 
-How recompiled games report achievements follows the documentation of [Recomp Achievements](https://github.com/elripalda/RecompAchievements). How
+How recompiled games are found was learned from [RecompLauncher](https://github.com/elripalda/RecompLauncher) (GPL 3), which also describes the file
+`recomplauncher.json`, [N64RecompLauncher](https://github.com/SirDiabo/N64RecompLauncher) (MIT) and [ReComp Launcher](https://github.com/ZakyPew/ReCompLauncher)
+(GPL 3). The code and the list are the launcher's own. How recompiled games report achievements follows the documentation of [Recomp Achievements](https://github.com/elripalda/RecompAchievements). How
 emulators keep theirs was looked up in [RPCS3](https://github.com/RPCS3/rpcs3) (GPL 2), [shadPS4](https://github.com/shadps4-emu/shadPS4) (GPL 2) and
 [Xenia Canary](https://github.com/xenia-canary/xenia-canary) (BSD), and the fixes for games on Linux come from
 [umu](https://github.com/Open-Wine-Components/umu-protonfixes).

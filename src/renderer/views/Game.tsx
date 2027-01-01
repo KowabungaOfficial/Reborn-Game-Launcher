@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { GameView, SnapshotView } from '../../shared/types'
-import { ago, api, bytes, fromName, playtime, useLoad, useUi, when } from '../lib'
+import { ago, api, bytes, fromName, playtime, recompLine, useLoad, useUi, when } from '../lib'
 import { PickExe } from '../parts/adding'
 import { PlayerSelect } from '../parts/emulators'
 import { Blocks, Cover, Dialog, Icon, Points, saveLine, Select, Switch } from '../parts/bits'
@@ -43,7 +43,7 @@ export function GamePage({ id }: { id: string }) {
         <button className="art-play" title={`${g.away ? 'Download' : 'Play'} ${g.title}`} aria-label={`${g.away ? 'Download' : 'Play'} ${g.title}`} disabled={(!!s.run && !g.away) || g.missing || !!g.needs || !!down} onClick={(e) => { if (e.detail < 2) play(id) }}><Cover g={g} /></button>
         <div className="game-head">
           <h1>{g.title}</h1>
-          <p>{playtime(g.minutes, g.lastPlayed)}{g.lastPlayed ? `, last ${ago(g.lastPlayed)}` : ''}. {g.missing ? (g.system ? 'Its file is gone.' : 'Not installed any more.') : g.away && g.source === 'mystore' ? `In ${s.ownStore.name}, not installed.${g.shelf ? ` ${bytes(g.shelf.size)}.` : ''}` : g.away ? `In your ${fromName(g)} account, not installed.` : g.system ? `${fromName(g)}${plays ? `, plays with ${plays}` : ''}.` : `From ${fromName(g)}.`}</p>
+          <p>{playtime(g.minutes, g.lastPlayed)}{g.lastPlayed ? `, last ${ago(g.lastPlayed)}` : ''}. {g.missing ? (g.system ? 'Its file is gone.' : 'Not installed any more.') : g.away && g.source === 'mystore' ? `In ${s.ownStore.name}, not installed.${g.shelf ? ` ${bytes(g.shelf.size)}.` : ''}` : g.away ? `In your ${fromName(g)} account, not installed.` : g.system ? `${fromName(g)}${plays ? `, plays with ${plays}` : ''}.` : g.recomp ? `${recompLine(g.recomp)}.` : `From ${fromName(g)}.`}</p>
           {g.trophies && <p className="with-icon"><Icon name="trophy" /><button className="link plain" onClick={() => go({ page: 'trophies', id })}>{g.trophies.unlocked} of {g.trophies.total} achievements</button>{!!g.trophies.max && <Points n={g.trophies.points ?? 0} of={g.trophies.max} />}</p>}
           {g.deck && ((s.device.name && !s.device.handheld) || g.deck !== 'unsupported') && <p className={`deck-note ${g.deck}`}><Icon name={g.deck === 'verified' ? 'check' : g.deck === 'playable' ? 'info' : 'close'} />{g.deck === 'verified' ? `Verified on Steam Deck${s.device.handheld && s.device.name !== 'Steam Deck' ? ', so it suits a handheld' : ''}` : g.deck === 'playable' ? 'Playable on Steam Deck' : 'Not supported on Steam Deck, says Valve'}</p>}
           {s.platform === 'linux' && <ProtonDbLine id={id} />}

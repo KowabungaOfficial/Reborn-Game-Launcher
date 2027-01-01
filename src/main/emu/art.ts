@@ -14,7 +14,8 @@ const fileName = (n: string) => n.replace(/[&*/:`<>?\\|"]/g, '_')
 /** How collections write a title: "The Legend of Zelda: The Minish Cap" is "Legend of Zelda, The - The Minish Cap (USA)". */
 const listedAs = (title: string) => { const [a, ...rest] = title.split(': '); return `${[a!.replace(/^(The|A|An) (.+)$/, '$2, $1'), ...rest].join(' - ')} (USA)` }
 
-const titleKey = (t: string) => normTitle(t.replace(/^(the|an?) /i, ''))
+/** "&" is "_" in the collection, and some write "and". */
+const titleKey = (t: string) => normTitle(t.replace(/^(the|an?) /i, '').replace(/ (&|_|and) /gi, ' '))
 
 interface Listing { at: number; names: string[] }
 

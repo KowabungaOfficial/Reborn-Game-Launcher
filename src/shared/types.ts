@@ -8,6 +8,19 @@ import type { LaunchTool } from './launch'
 export type StoreId =
   | 'steam' | 'epic' | 'gog' | 'gog-offline' | 'ea' | 'origin' | 'ubisoft' | 'battlenet' | 'xbox'
   | 'rockstar' | 'amazon' | 'zoom' | 'gamejolt' | 'itch' | 'riot' | 'humble'
+  /** Not a store: recompiled console games, wherever they are on this PC. */
+  | 'recomp'
+
+/** A PC version of a console game. */
+export interface RecompInfo {
+  /** What the game is called on its console. */
+  game?: string
+  system?: string
+  /** Its project on GitHub. */
+  repo?: string
+  /** Where its makers say that the saves are: {install}, {data}, {config} and so on. */
+  saves?: string[]
+}
 
 /** "mystore": the person's own store, made of folders with installers. */
 export type GameSource = StoreId | 'folder' | 'manual' | 'emulator' | 'mystore'
@@ -40,6 +53,7 @@ export interface FoundGame {
   heroFile?: string
   /** Other numbers that the store knows this game by. */
   ids?: string[]
+  recomp?: RecompInfo
   /** Minutes and time reported by the store. */
   playedMinutes?: number
   lastPlayed?: number
@@ -166,6 +180,7 @@ export interface GameView {
   id: string
   title: string
   source: GameSource
+  recomp?: RecompInfo
   /** Emulator games: the console, and what plays them. */
   system?: string
   rom?: string
@@ -282,9 +297,13 @@ export interface FolderCandidate {
   title: string
   exes: { path: string; label: string; size: number; likely: boolean }[]
   alreadyAdded: boolean
+  /** A PC version of a console game: its program is picked already. */
+  recomp?: RecompInfo
+  /** One of several games in the same folder. */
+  alone?: boolean
 }
 
-export interface FolderPick { dir: string; title: string; exe: string }
+export interface FolderPick { dir: string; title: string; exe: string; alone?: boolean }
 
 export type ConnectMethod = 'signin' | 'folder'
 
@@ -803,6 +822,8 @@ export interface Api {
   addEmulator(system?: string): Promise<string | null>
   removeEmulator(key: string): Promise<void>
   addGame(title: string, exe: string): Promise<string>
+  /** Is this program a PC version of a console game? */
+  recompOf(exe: string): Promise<{ title: string; recomp: RecompInfo } | null>
   listExes(gameId: string): Promise<FolderCandidate['exes']>
   updateGame(id: string, patch: Partial<Pick<Game, 'customTitle' | 'favorite' | 'hidden' | 'launchOptions' | 'winePrefix' | 'proton' | 'noUmu' | 'saveAuto' | 'savePull'>>): Promise<void>
   setExe(id: string, exe: string): Promise<void>

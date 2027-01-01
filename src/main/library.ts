@@ -1,11 +1,12 @@
 import path from 'node:path'
-import type { FolderPick, FoundGame, Game, GameSource, StoreId, StoreView } from '../shared/types'
+import type { FolderPick, FoundGame, Game, GameSource, RecompInfo, StoreId, StoreView } from '../shared/types'
 import { errorText } from '../shared/util'
 import type { Env } from './env'
 import { isDir, pathKey, readJson, subdirs, writeAtomic } from './fsx'
 import { createHash } from 'node:crypto'
 import { findPrefixes, prefixEnv } from './prefix'
 import { steamLibraries, steamRoot } from './stores/steam'
+import { lone } from './play'
 import { STORES, type Store } from './stores'
 import type { Owned } from './online/types'
 
@@ -29,16 +30,16 @@ export class Library {
   stores: StoreView[]
   private file: string
 
-  constructor(private dir: string, private env: Env) {
+  constructor(private dir: string, private env: Env, /** Places that aren't a store, looked at last. */ private extra: Store[] = []) {
     this.file = path.join(dir, 'library.json')
     this.stores = this.available().map((s) => ({ id: s.id, name: s.name, found: false, enabled: false, count: 0 }))
   }
 
   /** The same list on both systems. On Linux, Windows stores are looked for inside Wine prefixes. */
   private available(): Store[] {
-    if (this.env.platform === 'win32') return STORES.filter((s) => s.platforms.includes('win32'))
+    if (this.env.platform === 'win32') return [...STORES.filter((s) => s.platforms.includes('win32')), ...this.extra]
     const native = STORES.filter((s) => s.platforms.includes('linux'))
-    return [...native, ...STORES.filter((s) => !s.platforms.includes('linux') && s.id !== 'xbox' && s.id !== 'riot')]
+    return [...native, ...STORES.filter((s) => !s.platforms.includes('linux') && s.id !== 'xbox' && s.id !== 'riot'), ...this.extra]
   }
 
   /** Prefixes of games that were set up by hand, so stores installed next to them are found too. */
@@ -54,7 +55,7 @@ export class Library {
 
   async load() {
     const j = await readJson<{ games: Game[] }>(this.file)
-    const known = new Set<string>([...STORES.map((s) => s.id), 'folder', 'manual', 'emulator', 'mystore'])
+    const known = new Set<string>([...STORES.map((s) => s.id), 'recomp', 'folder', 'manual', 'emulator', 'mystore'])
     // Games of launchers that this one no longer looks into are left out.
     for (const g of j?.games ?? []) if (g?.id && g.title && known.has(g.source)) this.games.set(g.id, g)
   }
@@ -76,7 +77,7 @@ export class Library {
           here = here || (s.id === 'xbox' && mine.length > 0)
           if (here) games.push(...(await s.scan(env, mine)))
         }
-        if (s.platforms.includes('win32') && !['steam', 'itch'].includes(s.id)) for (const p of prefixes) {
+        if (s.platforms.includes('win32') && !['steam', 'itch', 'recomp'].includes(s.id)) for (const p of prefixes) {
           if (!(await s.detect(p.env))) continue
           here = true
           const tag = createHash('sha256').update(p.prefix).digest('hex').slice(0, 6)
@@ -86,7 +87,7 @@ export class Library {
       } catch (e) { return { s, here: false, games: [], error: errorText(e) } }
     }))
     const views = results.map(({ s, here, games, error }): StoreView => {
-      const own = games.filter((g) => {
+      const own = s.id === 'recomp' ? games.filter((g) => this.fresh(g, taken)) : games.filter((g) => {
         const k = pathKey(g.installDir, this.env.platform === 'win32')
         return !taken.has(k) && !!taken.add(k)
       })
@@ -95,6 +96,14 @@ export class Library {
     })
     this.stores = views
     return { views, found }
+  }
+
+  /** A game that was found on the disk, and that no store and no folder has brought already. */
+  private fresh(f: FoundGame, taken: Set<string>): boolean {
+    const win = this.env.platform === 'win32', key = (p: string) => pathKey(p, win), exe = f.launch?.kind === 'exe' && !f.launch.argv ? key(f.launch.exe) : undefined, dir = exe && lone(f) ? undefined : key(f.installDir)
+    if ((dir && taken.has(dir)) || [...this.games.values()].some((g) => g.source !== 'recomp' && !g.missing && !!g.installDir && ((dir && !lone(g) && key(g.installDir) === dir) || (exe && g.launch?.kind === 'exe' && key(g.launch.exe) === exe)))) return false
+    if (dir) taken.add(dir)
+    return true
   }
 
   /** Brings the library in line with what the chosen stores have installed. */
@@ -168,10 +177,11 @@ export class Library {
 
   hasDir(dir: string) {
     const win = this.env.platform === 'win32', k = pathKey(dir, win)
-    return [...this.games.values()].some((g) => !g.missing && pathKey(g.installDir, win) === k)
+    return [...this.games.values()].some((g) => !g.missing && !lone(g) && pathKey(g.installDir, win) === k)
   }
+  hasProgram(exe: string) { const win = this.env.platform === 'win32', k = pathKey(exe, win); return [...this.games.values()].some((g) => !g.missing && g.launch?.kind === 'exe' && pathKey(g.launch.exe, win) === k) }
 
-  async addPicks(picks: FolderPick[], source: 'folder' | 'manual' = 'folder'): Promise<string[]> {
+  async addPicks(picks: (FolderPick & { recomp?: RecompInfo })[], source: 'folder' | 'manual' = 'folder'): Promise<string[]> {
     const ids: string[] = []
     for (const p of picks) {
       const id = `${source}:${pathKey(source === 'manual' ? p.exe : p.dir, this.env.platform === 'win32')}`
@@ -179,7 +189,7 @@ export class Library {
       this.games.set(id, {
         ...(old ?? { addedAt: Date.now(), trackedMinutes: 0 }),
         id, source, sourceId: id.slice(source.length + 1), title: p.title.trim() || path.basename(p.dir), installDir: p.dir,
-        launch: { kind: 'exe', exe: p.exe, cwd: path.dirname(p.exe) }, launchPicked: true, missing: false,
+        launch: { kind: 'exe', exe: p.exe, cwd: path.dirname(p.exe) }, launchPicked: true, missing: false, recomp: p.recomp,
       })
       ids.push(id)
     }

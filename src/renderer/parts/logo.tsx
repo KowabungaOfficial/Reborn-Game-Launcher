@@ -5,7 +5,7 @@ import { Icon, type IconName } from './bits'
 const PICTURES = Object.fromEntries(Object.entries(import.meta.glob<string>('../logos/*.{svg,webp}', { eager: true, query: '?url', import: 'default' })).map(([f, url]) => [/([\w-]+)\.\w+$/.exec(f)![1]!, url]))
 const MARKS: Record<string, { d: string; tint?: string }> = marks
 /** What has no logo, because it isn't a company's. */
-const OWN: Record<string, IconName> = { mystore: 'shop', webdav: 'globe', s3: 'cloud', folder: 'folder', recomp: 'trophy', own: 'trophy' }
+const OWN: Record<string, IconName> = { mystore: 'shop', webdav: 'globe', s3: 'cloud', folder: 'folder', recomp: 'cartridge', recompmedals: 'trophy', own: 'trophy' }
 const SAME: Record<string, string> = { 'gog-offline': 'gog' }
 
 /** The logo of a store, an account, a cloud or an emulator. The name stands beside it, so it says nothing by itself. */

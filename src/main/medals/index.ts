@@ -143,7 +143,7 @@ export class Medals {
   }
   /** Finds the list by the game's number or name. Nothing found is remembered for two weeks. */
   private async look(g: Game): Promise<string | undefined> {
-    const k = hourKey(g), old = this.looked[k], title = g.customTitle || g.title
+    const k = hourKey(g), old = this.looked[k], title = g.customTitle || g.recomp?.game || g.title
     if (old && Date.now() - old.at < (old.id ? 90 : 14) * DAY) return old.id || undefined
     const known = this.h.steam(g) ?? (await this.ears.asks(g))?.app
     let hit = known ? { id: known, title } : undefined
@@ -197,6 +197,7 @@ export class Medals {
       return { items: await this.h.retro.trophies(Number(link.id)), page: this.h.retro.page(Number(link.id)), source: { kind: 'retro', name: link.title ?? 'RetroAchievements', hand: false, picked: true } }
     }
     await this.fromFiles(g).catch(() => {})
+    await this.told(g).catch(() => {})
     const made = this.own(g, 'game')
     if (made && !link) return this.show(g, 'game', made, { kind: 'game', name: 'The game’s own list', hand: false, picked: false })
     if (link?.kind === 'file') return this.show(g, `file:${link.id}`, this.own(g, `file:${link.id}`) ?? [], { kind: 'file', name: link.title ?? 'A list from a file', hand: true, picked: true })
@@ -204,7 +205,18 @@ export class Medals {
     if (!app) return null
     const l = await this.steamList(app), key = `steam:${app}`, more = [...this.got(g, key)].filter(([id, x]) => x[1] && x[2] === 'game' && !l.items.some((m) => m.id === id)).map(([id]): Medal => ({ id, name: spoken(id) }))
     // What a game reported counts, also when the list doesn't know it.
-    return l.items.length || more.length ? this.show(g, key, [...l.items, ...more], { kind: 'steam', name: link?.title ?? this.looked[hourKey(g)]?.title ?? (g.customTitle || g.title), hand: true, picked: !!link }) : null
+    return l.items.length || more.length ? this.show(g, key, [...l.items, ...more], { kind: 'steam', name: link?.title ?? this.looked[hourKey(g)]?.title ?? (g.customTitle || g.recomp?.game || g.title), hand: true, picked: !!link }) : null
+  }
+  /** The makers of a recompiled game can write its achievements into the file next to it. */
+  private async told(g: Game): Promise<void> {
+    if (g.emu || g.missing || !g.installDir || g.launch?.kind !== 'exe') return
+    const text = await readText(path.join(g.installDir, 'recomplauncher.json'))
+    if (!text || text.length > 3_000_000) return
+    const items = readList(JSON.parse(text)), have = this.own(g, 'game') ?? [], now = [...items, ...have.filter((m) => !items.some((x) => x.id === m.id))]
+    if (!items.length || JSON.stringify(now) === JSON.stringify(have)) return
+    ;(this.row(g).lists ??= {}).game = now
+    await this.save()
+    this.soon()
   }
   private show(g: Which, key: string, medals: Medal[], source: MedalSource): MedalList {
     const got = this.got(g, key), auto = [...got.values()].some((x) => x[2] === 'game')
@@ -228,7 +240,7 @@ export class Medals {
   }
   /** Lists that a game could have. Words can also be a link to a game's page at Steam or RetroAchievements. */
   async choices(g: Game, words?: string): Promise<MedalChoice[]> {
-    const t = words?.trim() || g.customTitle || g.title
+    const t = words?.trim() || g.customTitle || g.recomp?.game || g.title
     const ra = /retroachievements\.org\/game\/(\d+)/i.exec(t)?.[1], app = /steam(?:powered|community)\.com\/(?:app|stats)\/(\d+)/i.exec(t)?.[1]
     if (ra) {
       if (!this.h.retro.on()) throw new Error('Connect RetroAchievements in the settings first.')

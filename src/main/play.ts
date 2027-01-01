@@ -71,9 +71,13 @@ export async function linuxProcesses(): Promise<Proc[]> {
 
 export const NOT_THE_GAME = /^(steam|steamwebhelper|reaper|galaxyclient.*|epicgameslauncher|eadesktop|upc|ubisoftconnect|battle\.net|unitycrashhandler.*|crashreport.*|easyanticheat.*|beservice.*)(\.exe)?$/i
 
-export function belongsTo(p: Proc, g: Pick<Game, 'installDir' | 'steamAppId' | 'source'>, env: Env, exeNames: Set<string>): boolean {
+/** An AppImage is a whole game in one file, and its folder often holds many of them. */
+export const lone = (g: Pick<Game, 'launch'>) => g.launch?.kind === 'exe' && /\.appimage$/i.test(g.launch.exe)
+
+export function belongsTo(p: Proc, g: Pick<Game, 'installDir' | 'steamAppId' | 'source' | 'launch'>, env: Env, exeNames: Set<string>): boolean {
   if (p.pid === process.pid || NOT_THE_GAME.test(p.name)) return false
   const win = env.platform === 'win32'
+  if (lone(g) && g.launch?.kind === 'exe') return p.exe === g.launch.exe || !!p.extra?.split('\0').includes(g.launch.exe)
   if (p.exe && isInside(p.exe, g.installDir, win)) return true
   // Programs started as administrator hide their path; go by name.
   if (win) return !p.exe && exeNames.has(p.name.toLowerCase())

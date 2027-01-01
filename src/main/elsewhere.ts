@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { Game } from '../shared/types'
 import type { Env } from './env'
 import { list, pathKey } from './fsx'
-import { belongsTo, endsAlike, NOT_THE_GAME, type Proc } from './play'
+import { belongsTo, endsAlike, lone, NOT_THE_GAME, type Proc } from './play'
 
 /** What runs right now. It is asked for all day long, so only new programs are looked at closely. */
 export type Look = () => Promise<Proc[]>
@@ -115,9 +115,12 @@ export class Elsewhere {
 
   private finder() {
     const { env } = this.o, win = env.platform === 'win32', up = win ? path.win32.dirname : path.posix.dirname
-    const dirs = new Map<string, Game>(), steam = new Map<string, Game>(), games: Game[] = []
+    const dirs = new Map<string, Game>(), steam = new Map<string, Game>(), files = new Map<string, Game>(), apps = new Map<string, Game>(), games: Game[] = []
     for (const g of this.o.games()) {
-      if (g.emu || g.missing || !g.installDir || tooBroad(g.installDir, env)) continue
+      if (g.emu || g.missing || !g.installDir) continue
+      if (g.launch?.kind === 'exe' && lone(g)) { files.set(g.launch.exe, g); continue }
+      if (g.recomp && g.launch?.kind === 'exe' && g.launch.argv?.[0] === 'run') { apps.set(g.launch.argv[1]!, g); continue }
+      if (tooBroad(g.installDir, env)) continue
       games.push(g)
       dirs.set(pathKey(g.installDir, win), g)
       if (g.source === 'steam' && g.steamAppId) steam.set(g.steamAppId, g)
@@ -128,7 +131,7 @@ export class Elsewhere {
       if (!p.exe || p.pid === process.pid || NOT_THE_GAME.test(p.name)) return undefined
       const emulator = emulators.get(p.app ?? pathKey(p.exe, win))
       if (emulator) return { emulator }
-      const g = above(p.exe)
+      const g = (p.app && apps.get(p.app)) || files.get(p.exe) || above(p.exe)
       if (g) return { game: g }
       if (win || !p.extra) return undefined
       const [tag, ...cmd] = p.extra.split('\0'), s = steam.get(tag!.slice(6))

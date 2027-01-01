@@ -46,6 +46,7 @@ const PATHS = {
   pen: 'm4.500 19.500 1-4L16 5a2.100 2.100 0 0 1 3 3L8.500 18.500l-4 1ZM14 7l3 3',
   pc: 'M6 5h12a1 1 0 0 1 1 1v9.500H5V6a1 1 0 0 1 1-1ZM3 18.500h18',
   other: 'm7 8 10 8-5 4.500v-17L17 8 7 16',
+  cartridge: 'M6.5 4h11A1.5 1.5 0 0 1 19 5.5V18h-2v2.500H7V18H5V5.500A1.500 1.500 0 0 1 6.500 4ZM8.500 7.500h7v5.500h-7zM10 18v2.500M14 18v2.500',
   trophy: 'M8 4.500h8v5.200a4 4 0 0 1-8 0V4.500ZM8 6H4.800v1.200A3.300 3.300 0 0 0 8.200 10.500M16 6h3.200v1.200a3.300 3.300 0 0 1-3.400 3.300M12 13.700v3.300M8.500 19.500h7M9.800 19.500c0-1.600.8-2.500 2.200-2.500s2.200.9 2.200 2.500',
   points: 'M12 2.800a9.200 9.200 0 1 0 0 18.400 9.200 9.200 0 0 0 0-18.400ZM12 7.200l1.500 3 3.300.5-2.400 2.300.6 3.300L12 14.700l-3 1.600.6-3.300-2.400-2.300 3.300-.5Z',
   people: 'M9 11.500a3.200 3.200 0 1 0 0-6.400 3.200 3.200 0 0 0 0 6.400ZM3.500 19c.3-3 2.500-4.700 5.500-4.700s5.200 1.700 5.500 4.700M15.500 5.500a3 3 0 0 1 0 5.700M17 14.600c2 .5 3.300 2 3.500 4.400',
@@ -222,9 +223,10 @@ function BoxCover({ g, small }: { g: Pick<GameView, 'title' | 'cover'>; small?: 
   </div>
 }
 
-export function Cover({ g, small }: { g: Pick<GameView, 'title' | 'cover' | 'system'>; small?: boolean }) {
+export function Cover({ g, small }: { g: Pick<GameView, 'title' | 'cover' | 'system' | 'recomp'>; small?: boolean }) {
   const [bad, setBad] = useState<string>()
-  if (g.system) return <BoxCover g={g} small={small} />
+  // Console games have boxes of every shape.
+  if (g.system || g.recomp?.system) return <BoxCover g={g} small={small} />
   return <div className={small ? 'cover small' : 'cover'}>{g.cover && bad !== g.cover ? <img src={g.cover} alt="" loading="lazy" draggable={false} onError={() => setBad(g.cover)} /> : <Sprite title={g.title} />}</div>
 }
 

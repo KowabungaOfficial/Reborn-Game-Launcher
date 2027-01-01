@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { systemName } from '../shared/systems'
-import type { Api, AppState, GameSource, GameView, StoreId } from '../shared/types'
+import type { Api, AppState, GameSource, GameView, RecompInfo, StoreId } from '../shared/types'
 
 declare global { interface Window { api: Api } }
 export const api = window.api
@@ -194,8 +194,10 @@ export const hours = (min: number) => { const h = min / 60; return h < 10 ? Stri
 
 const SOURCES: Record<GameSource, string> = {
   steam: 'Steam', epic: 'Epic Games', gog: 'GOG Galaxy', 'gog-offline': 'GOG offline', ea: 'EA app', origin: 'Origin', ubisoft: 'Ubisoft Connect', battlenet: 'Battle.net', xbox: 'Xbox app',
-  rockstar: 'Rockstar Games', amazon: 'Amazon Games', zoom: 'ZOOM Platform', gamejolt: 'Game Jolt', riot: 'Riot Client', itch: 'itch.io', humble: 'Humble App', mystore: 'My store', folder: 'Your folders', manual: 'Added by you', emulator: 'Emulators',
+  rockstar: 'Rockstar Games', amazon: 'Amazon Games', zoom: 'ZOOM Platform', gamejolt: 'Game Jolt', riot: 'Riot Client', itch: 'itch.io', humble: 'Humble App', recomp: 'Recompiled games', mystore: 'My store', folder: 'Your folders', manual: 'Added by you', emulator: 'Emulators',
 }
+/** "PC version of Banjo-Kazooie (Nintendo 64)" */
+export const recompLine = (r: RecompInfo) => r.game ? `PC version of ${r.game}${r.system ? ` (${systemName(r.system)})` : ''}` : r.system ? `PC version of a game for ${systemName(r.system)}` : 'Recompiled console game'
 /** Emulator games are listed by their console. */
 export const fromKey = (g: Pick<GameView, 'source' | 'system'>) => (g.system ? `sys:${g.system}` : g.source)
 export const sourceName = (key: string) => (key.startsWith('sys:') ? systemName(key.slice(4)) : SOURCES[key as GameSource] ?? key)

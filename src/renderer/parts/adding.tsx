@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { FolderCandidate } from '../../shared/types'
-import { api, bytes, useLoad, useUi } from '../lib'
+import type { FolderCandidate, RecompInfo } from '../../shared/types'
+import { api, bytes, recompLine, useLoad, useUi } from '../lib'
 import { Dialog, Icon, Select, type Option } from './bits'
 
 const BROWSE = '\0browse'
@@ -25,7 +25,7 @@ export function FolderScan({ dir: first, onClose }: { dir?: string; onClose(): v
   const [busy, setBusy] = useState(false)
   const load = async (d: string) => {
     setDir(d); setRows(undefined); setBusy(true)
-    try { setRows((await api.scanFolder(d)).map((c) => ({ ...c, on: !c.alreadyAdded }))) } catch (e) { fail(e); onClose() } finally { setBusy(false) }
+    try { setRows((await api.scanFolder(d)).map((c) => ({ ...c, on: !c.alreadyAdded, exe: c.recomp && c.exes[0]?.likely ? c.exes[0].path : undefined }))) } catch (e) { fail(e); onClose() } finally { setBusy(false) }
   }
   const ask = () => void api.pickFolder('Choose the folder that holds your games', dir).then((d) => (d ? load(d) : !rows && onClose()))
   useEffect(() => { if (first) void load(first); else ask() }, [])
@@ -38,18 +38,19 @@ export function FolderScan({ dir: first, onClose }: { dir?: string; onClose(): v
     <Dialog wide title="Games in this folder" onClose={onClose} actions={<>
       <span className="grow faint">{open.length ? `${open.length} still ${open.length === 1 ? 'needs' : 'need'} a program` : ''}</span>
       {open.some((r) => r.exes.some((e) => e.likely)) && <button className="secondary" onClick={() => setRows((r) => r!.map((x) => (x.on && !x.exe ? { ...x, exe: x.exes.find((e) => e.likely)?.path } : x)))}>Use the likely ones</button>}
-      <button className="primary" disabled={!ready.length} onClick={() => void api.addFolderGames(dir, ready.map((r) => ({ dir: r.dir, title: r.title, exe: r.exe! }))).then(onClose, fail)}>{ready.length ? `Add ${ready.length} ${ready.length === 1 ? 'game' : 'games'}` : 'Add games'}</button>
+      <button className="primary" disabled={!ready.length} onClick={() => void api.addFolderGames(dir, ready.map((r) => ({ dir: r.dir, title: r.title, exe: r.exe!, alone: r.alone }))).then(onClose, fail)}>{ready.length ? `Add ${ready.length} ${ready.length === 1 ? 'game' : 'games'}` : 'Add games'}</button>
     </>}>
       <div className="path-line"><Icon name="folder" /><span>{dir}</span><button className="link" onClick={ask}>Change</button></div>
       {busy && <p className="quiet-note">Looking for games…</p>}
       {rows && !rows.length && <p className="quiet-note">No programs were found in this folder. Pick the folder that has one folder per game.</p>}
       {!!fresh.length && <>
-        <p>Pick the program that starts each game. Untick what isn’t a game.</p>
+        <p>Pick the program that starts each game. Untick what isn’t a game.{fresh.some((r) => r.recomp) && ' PC versions of console games are picked already.'}</p>
         <ul className="picks">
           {rows!.map((r, i) => r.alreadyAdded ? null : (
-            <li key={r.dir} className={r.on ? '' : 'off'}>
+            <li key={`${r.dir}\n${r.alone ? r.exes[0]?.path : ''}`} className={r.on ? '' : 'off'}>
               <input type="checkbox" checked={r.on} aria-label={`Add ${r.title}`} onChange={(e) => set(i, { on: e.target.checked })} />
               <input className="title-input" value={r.title} aria-label="Name" disabled={!r.on} onChange={(e) => set(i, { title: e.target.value })} />
+              {r.recomp && <small className="faint made"><Icon name="cartridge" />{recompLine(r.recomp)}</small>}
               {r.on && <ExeSelect dir={r.dir} exes={r.exes} value={r.exe} onChange={(exe) => set(i, { exe })} />}
             </li>
           ))}
@@ -64,9 +65,13 @@ export function AddOne({ onClose }: { onClose(): void }) {
   const { fail, go } = useUi()
   const [exe, setExe] = useState('')
   const [title, setTitle] = useState('')
-  const pick = () => void api.pickExe().then((p) => {
+  const [is, setIs] = useState<RecompInfo>()
+  const pick = () => void api.pickExe().then(async (p) => {
     if (!p) return
+    const known = await api.recompOf(p).catch(() => null)
     setExe(p)
+    setIs(known?.recomp)
+    if (known) return setTitle((t) => t || known.title)
     const parts = p.split(/[\\/]/)
     if (!title) setTitle((/^(game|start|launcher|play)\b/i.test(parts.at(-1)!) ? parts.at(-2)! : parts.at(-1)!.replace(/\.\w+$/, '')).replace(/[_.]+/g, ' '))
   })
@@ -74,6 +79,7 @@ export function AddOne({ onClose }: { onClose(): void }) {
     <Dialog title="Add one game" onClose={onClose} actions={<button className="primary" disabled={!exe || !title.trim()} onClick={() => void api.addGame(title, exe).then((id) => { onClose(); go({ page: 'game', id }) }, fail)}>Add game</button>}>
       <label className="field"><span>Program</span><div className="with-button"><input readOnly value={exe} placeholder="Nothing chosen" /><button className="secondary" onClick={pick}>Choose…</button></div></label>
       <label className="field"><span>Name</span><input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+      {is && <p className="faint made"><Icon name="cartridge" />{recompLine(is)}</p>}
     </Dialog>
   )
 }
