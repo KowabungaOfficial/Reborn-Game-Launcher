@@ -18,8 +18,8 @@
   "devDependencies": {
     "@decky/api": "^1.2.0",
     "@decky/ui": "^5.0.4",
-    "@fontsource-variable/source-sans-3": "^6.0.2",
     "@fontsource/geist": "^5.3.1",
+    "@fontsource/source-sans-3": "^6.0.2",
     "@types/node": "^26.6.12",
     "@types/picomatch": "^4.0.3",
     "@types/react": "^19.3.4",

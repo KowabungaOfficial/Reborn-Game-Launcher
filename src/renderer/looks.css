@@ -32,7 +32,7 @@
   --sheet: rgb(from var(--head) r g b / .52); --sheen: rgb(255 255 255 / .75); --rim: rgb(255 255 255 / .85); --on: #7bd325; --on2: #3fa40c;
 }
 /* a letter in Frutiger's spirit, as wide as the usual one */
-:root[data-style='aero'] body { font-family: 'Source Sans 3 Variable', Geist, system-ui, sans-serif; font-size-adjust: .525; }
+:root[data-style='aero'] body { font-family: 'Source Sans 3', Geist, system-ui, sans-serif; font-size-adjust: .525; }
 :root[data-style='aero'] .primary, :root[data-style='aero'] .play-dot, :root[data-style='aero'] .segments button[aria-selected='true'], :root[data-style='aero'] .badge, :root[data-style='aero'] .versus em { background: var(--gel), var(--blue); box-shadow: var(--gel-edge); }
 :root[data-style='aero'] .primary:hover:enabled, :root[data-style='aero'] .play-dot:hover:enabled { background: var(--gel), var(--blue-down); box-shadow: var(--gel-edge), 0 0 18px rgb(from var(--blue) r g b / .55); }
 :root[data-style='aero'][data-theme='light'] :is(.primary, .segments button[aria-selected='true']):not(.tv *) { text-shadow: 0 1px 1px rgb(0 50 100 / .45); } :root[data-style='aero'] .tv :is(.primary, .segments button) { text-shadow: none; }
